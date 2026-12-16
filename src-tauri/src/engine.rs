@@ -10,9 +10,9 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
-use crate::i18n::{es, tr};
 use crate::accounts::{claude_info, codex_info, ToolInfo};
 use crate::folders::Folders;
+use crate::i18n::{es, tr};
 use crate::limits::LimitStat;
 use crate::pricing::PriceTable;
 use crate::providers::{gemini, LimitWindow, Live};
@@ -194,13 +194,7 @@ impl Core {
         for pl in &places {
             let c = local.claude.get(&pl.id);
             let x = local.codex.get(&pl.id);
-            accounts.push(Account {
-                id: pl.id.clone(),
-                name: pl.name.clone(),
-                normal: pl.id.is_empty(),
-                claude: tool_view(c, pl.own_claude),
-                codex: tool_view(x, pl.own_codex),
-            });
+            accounts.push(Account { id: pl.id.clone(), name: pl.name.clone(), normal: pl.id.is_empty(), claude: tool_view(c, pl.own_claude), codex: tool_view(x, pl.own_codex) });
             for (i, (own, info)) in [(pl.own_claude, c), (pl.own_codex, x)].into_iter().enumerate() {
                 let Some(info) = info.filter(|_| own) else { continue };
                 per_tool[i].push(ProviderProfile {
@@ -228,11 +222,8 @@ impl Core {
                 live: ProfileLive { windows: l.windows.clone(), extra: l.extra.clone(), fetched_at: Some(*at) },
             })
             .collect();
-        let providers = Providers {
-            claude: provider("Claude", claude, None),
-            codex: provider("Codex", codex, None),
-            gemini: provider("Gemini", gemini, local.gemini_error.clone()),
-        };
+        let providers =
+            Providers { claude: provider("Claude", claude, None), codex: provider("Codex", codex, None), gemini: provider("Gemini", gemini, local.gemini_error.clone()) };
         drop(local);
         let usage = lock(&self.usage);
         AppState {
@@ -395,7 +386,10 @@ pub fn state_for(app: &AppHandle) -> AppState {
         .iter()
         .filter(|p| std::path::Path::new(p).exists())
         .take(5)
-        .map(|p| Recent { path: p.clone(), name: std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().trim_end_matches(".code-workspace").to_string()).unwrap_or_else(|| p.clone()) })
+        .map(|p| Recent {
+            path: p.clone(),
+            name: std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().trim_end_matches(".code-workspace").to_string()).unwrap_or_else(|| p.clone()),
+        })
         .collect();
     s
 }

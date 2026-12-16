@@ -2,8 +2,9 @@
 //!  - a 5 h or weekly limit gets close (80 % and 95 %), and a limit that got close has reset;
 //!  - "use it or lose it": a weekly limit resets within a few hours with plenty left;
 //!  - the weekly summary (tokens and estimated cost of last week), once a week.
+//!
 //! Each one is told once (per account and reset time, or per week), also across restarts:
-//! what was already told is kept in avisos.json.
+//! what was already told is kept in alerts.json.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -100,10 +101,7 @@ pub fn evaluate(st: &mut NotifyState, s: &Value, now: i64) -> Vec<(String, Strin
                             format!("Te queda el {left} % y se reinicia en {when}. Lo que no uses esta semana se pierde."),
                         )
                     } else {
-                        (
-                            format!("{name}{who}: use your {}", label.to_lowercase()),
-                            format!("{left}% left and it resets in {when}. What you do not use this week is lost."),
-                        )
+                        (format!("{name}{who}: use your {}", label.to_lowercase()), format!("{left}% left and it resets in {when}. What you do not use this week is lost."))
                     });
                 }
                 let told = st.sent.get(&key).copied().unwrap_or(0);
@@ -133,7 +131,11 @@ pub fn tok_txt(n: i64) -> String {
     let f = |v: f64, en: &str, es_unit: &str| {
         let t = format!("{v:.1}");
         let t = t.trim_end_matches(".0");
-        if sp { format!("{} {es_unit}", t.replace('.', ",")) } else { format!("{t}{en}") }
+        if sp {
+            format!("{} {es_unit}", t.replace('.', ","))
+        } else {
+            format!("{t}{en}")
+        }
     };
     match n {
         n if n >= 1_000_000_000 => f(n as f64 / 1e9, "B", "mil M"),
@@ -145,7 +147,11 @@ pub fn tok_txt(n: i64) -> String {
 
 fn usd_txt(v: f64) -> String {
     let t = if v >= 100.0 { format!("${v:.0}") } else { format!("${v:.2}") };
-    if es() { t.replace('.', ",") } else { t }
+    if es() {
+        t.replace('.', ",")
+    } else {
+        t
+    }
 }
 
 /// Tokens (all) and estimated USD of { day: { model: counts } } over `days`.
@@ -340,7 +346,9 @@ mod tests {
 
     #[test]
     fn weekly_summary() {
-        let day = |d: &str| json!({ "claude-opus-5-5": { "in": 1_000_000, "out": 0, "cr": 0, "cw": 0, "n": 1 } }).as_object().cloned().map(|o| (d.to_string(), Value::Object(o))).unwrap();
+        let day = |d: &str| {
+            json!({ "claude-opus-5-5": { "in": 1_000_000, "out": 0, "cr": 0, "cw": 0, "n": 1 } }).as_object().cloned().map(|o| (d.to_string(), Value::Object(o))).unwrap()
+        };
         let claude: serde_json::Map<String, Value> = [day("2026-12-08"), day("2026-12-09"), day("2026-12-02")].into_iter().collect();
         let s = json!({ "lastScanAt": 1, "usage": { "claude": claude, "codex": {}, "gemini": {},
             "projects": { "C:\\p\\vertice": { "claude": { "2026-12-08": claude["2026-12-08"].clone() } } } } });

@@ -1,0 +1,5 @@
+* text=auto eol=lf
+# Windows PowerShell 5.1 reads these: CRLF (and a UTF-8 BOM, kept in the files).
+*.ps1 text eol=crlf
+*.png binary
+*.ico binary

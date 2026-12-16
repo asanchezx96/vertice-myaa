@@ -14,8 +14,8 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::i18n::tr;
 use crate::engine::lock;
+use crate::i18n::tr;
 use crate::util::{log, now_ms, read_json, write_atomic, AppError, Result};
 
 const SUBDIR: &str = "Vertice";
@@ -136,13 +136,7 @@ impl Backup {
 
     pub fn view(&self) -> BackupView {
         let c = lock(&self.cfg).clone();
-        BackupView {
-            saved: c.dir.as_deref().map(list).unwrap_or_default(),
-            dir: c.dir,
-            auto: c.auto,
-            last: c.last,
-            places: places(),
-        }
+        BackupView { saved: c.dir.as_deref().map(list).unwrap_or_default(), dir: c.dir, auto: c.auto, last: c.last, places: places() }
     }
 
     pub fn set(&self, dir: Option<PathBuf>, auto: bool) -> Result<()> {
@@ -167,7 +161,8 @@ impl Backup {
         let dir = c.dir.clone().ok_or(tr("First choose where to save the backup", "Elige primero dónde guardar la copia"))?;
         let snap = self.snapshot();
         let file = dir.join(SUBDIR).join(format!("vertice-{}.json", machine()));
-        write_atomic(&file, &serde_json::to_vec_pretty(&snap)?).map_err(|e| AppError(format!("{} {}: {e}", tr("Could not save the backup in", "No se pudo guardar la copia en"), file.display())))?;
+        write_atomic(&file, &serde_json::to_vec_pretty(&snap)?)
+            .map_err(|e| AppError(format!("{} {}: {e}", tr("Could not save the backup in", "No se pudo guardar la copia en"), file.display())))?;
         c.last = Some(now_ms());
         c.last_sig = Self::sig(&snap);
         self.save_cfg(&c);
@@ -225,7 +220,7 @@ pub fn list(dir: &Path) -> Vec<Saved> {
                 .collect()
         })
         .unwrap_or_default();
-    out.sort_by(|a, b| b.created.cmp(&a.created));
+    out.sort_by_key(|s| std::cmp::Reverse(s.created));
     out
 }
 

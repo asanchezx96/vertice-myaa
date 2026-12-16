@@ -42,10 +42,7 @@ fn age_days(file: &Path) -> Option<i64> {
 }
 
 pub fn format_warning() -> &'static str {
-    tr(
-        "Unrecognized limits format (a new version of the tool?): update Vértice",
-        "Formato de límites no reconocido (¿nueva versión de la herramienta?): actualiza Vértice",
-    )
+    tr("Unrecognized limits format (a new version of the tool?): update Vértice", "Formato de límites no reconocido (¿nueva versión de la herramienta?): actualiza Vértice")
 }
 
 /// A window whose reset time has passed is back at 0 %, whatever the last reading said.
@@ -69,7 +66,11 @@ fn plan_name(raw: &str) -> String {
 /// and in ~/.claude.json for the normal place.
 fn claude_global(dir: &Path) -> PathBuf {
     let p = paths::get();
-    if dir == p.claude_dir { p.claude_global.clone() } else { dir.join(".claude.json") }
+    if dir == p.claude_dir {
+        p.claude_global.clone()
+    } else {
+        dir.join(".claude.json")
+    }
 }
 
 pub fn claude_info(dir: &Path) -> ToolInfo {
@@ -148,15 +149,9 @@ fn newest_logs(sessions: &Path, max: usize) -> Vec<PathBuf> {
         for m in sorted_dirs(&y) {
             for d in sorted_dirs(&m) {
                 let mut files: Vec<(i64, PathBuf)> = fs::read_dir(&d)
-                    .map(|rd| {
-                        rd.flatten()
-                            .map(|e| e.path())
-                            .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
-                            .map(|p| (mtime_ms(&p).unwrap_or(0), p))
-                            .collect()
-                    })
+                    .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "jsonl")).map(|p| (mtime_ms(&p).unwrap_or(0), p)).collect())
                     .unwrap_or_default();
-                files.sort_by(|a, b| b.0.cmp(&a.0));
+                files.sort_by_key(|f| std::cmp::Reverse(f.0));
                 out.extend(files.into_iter().map(|f| f.1));
                 if out.len() >= max {
                     out.truncate(max);
@@ -200,11 +195,7 @@ fn latest_rate_limits(sessions: &Path) -> Option<std::result::Result<(Vec<LimitW
                     0 => key.to_string(),
                     m => format!("{} h", (m as f64 / 60.0).round()),
                 };
-                let resets = w
-                    .get("resets_at")
-                    .and_then(Value::as_i64)
-                    .map(|s| s * 1000)
-                    .or_else(|| w.get("resets_in_seconds").and_then(Value::as_i64).map(|s| at + s * 1000));
+                let resets = w.get("resets_at").and_then(Value::as_i64).map(|s| s * 1000).or_else(|| w.get("resets_in_seconds").and_then(Value::as_i64).map(|s| at + s * 1000));
                 windows.push(window(key, label, pct, resets, mins_opt, Some(at)));
             }
             if !windows.is_empty() {
@@ -274,4 +265,3 @@ mod tests {
         fs::remove_dir_all(&dir).ok();
     }
 }
-

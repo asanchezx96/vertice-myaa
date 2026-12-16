@@ -1,4 +1,4 @@
-﻿# Builds Vértice (Tauri) and installs it for your user:
+﻿# Builds Vértice (Tauri + Vite) and installs it for your user:
 #   - %LOCALAPPDATA%\Programs\Vertice\vertice.exe
 #   - desktop and Start menu shortcuts (panel and widget)
 #   - if "Start with Windows" was on, points it to the installed copy
@@ -15,8 +15,14 @@ $dest = Join-Path $env:LOCALAPPDATA 'Programs\Vertice'
 $exe = Join-Path $dest 'vertice.exe'
 
 if (-not $NoBuild) {
-    Push-Location $src
-    try { cargo build --release; if ($LASTEXITCODE) { throw 'The build failed' } } finally { Pop-Location }
+    # The pages are TypeScript built with Vite; the Tauri CLI builds them (npm run build) and
+    # then the Rust app with the pages embedded.
+    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) { throw 'Node.js is needed to build Vertice: https://nodejs.org' }
+    Push-Location $PSScriptRoot
+    try {
+        if (-not (Test-Path 'node_modules')) { npm ci; if ($LASTEXITCODE) { throw 'npm ci failed' } }
+        npx tauri build --no-bundle; if ($LASTEXITCODE) { throw 'The build failed' }
+    } finally { Pop-Location }
 }
 $built = Join-Path $src 'target\release\vertice.exe'
 if (-not (Test-Path $built)) { throw "$built does not exist" }

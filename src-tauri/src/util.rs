@@ -9,8 +9,7 @@ use serde_json::Value;
 
 /// Error type for everything the UI can see: a plain message in the interface language
 /// (see i18n.rs).
-#[derive(Debug)]
-#[derive(specta::Type)]
+#[derive(Debug, specta::Type)]
 pub struct AppError(pub String);
 
 impl std::fmt::Display for AppError {
@@ -25,19 +24,29 @@ impl serde::Serialize for AppError {
     }
 }
 impl From<io::Error> for AppError {
-    fn from(e: io::Error) -> Self { AppError(e.to_string()) }
+    fn from(e: io::Error) -> Self {
+        AppError(e.to_string())
+    }
 }
 impl From<serde_json::Error> for AppError {
-    fn from(e: serde_json::Error) -> Self { AppError(format!("{}: {e}", crate::i18n::tr("Invalid JSON", "JSON no válido"))) }
+    fn from(e: serde_json::Error) -> Self {
+        AppError(format!("{}: {e}", crate::i18n::tr("Invalid JSON", "JSON no válido")))
+    }
 }
 impl From<tauri::Error> for AppError {
-    fn from(e: tauri::Error) -> Self { AppError(e.to_string()) }
+    fn from(e: tauri::Error) -> Self {
+        AppError(e.to_string())
+    }
 }
 impl From<&str> for AppError {
-    fn from(s: &str) -> Self { AppError(s.to_string()) }
+    fn from(s: &str) -> Self {
+        AppError(s.to_string())
+    }
 }
 impl From<String> for AppError {
-    fn from(s: String) -> Self { AppError(s) }
+    fn from(s: String) -> Self {
+        AppError(s)
+    }
 }
 
 pub type Result<T> = std::result::Result<T, AppError>;
@@ -146,9 +155,7 @@ pub fn iso_to_ms(s: &str) -> Option<i64> {
 /// Payload of a JWT, without checking the signature (only used to read claims we already hold).
 pub fn decode_jwt(token: &str) -> Option<Value> {
     let payload = token.split('.').nth(1)?;
-    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(payload.trim_end_matches('='))
-        .ok()?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
     serde_json::from_slice(&bytes).ok()
 }
 

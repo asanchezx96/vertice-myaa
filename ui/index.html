@@ -1,361 +1,360 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Vértice</title>
-  <link rel="stylesheet" href="styles/tokens.css">
-  <link rel="stylesheet" href="styles/layout.css">
-  <link rel="stylesheet" href="styles/components.css">
-  <link rel="stylesheet" href="styles/views.css">
-</head>
-<body>
-  <aside class="side" aria-label="Main navigation" data-es-aria-label="Navegación principal">
-    <div class="brand">
-      <div class="brand-mark" role="img" aria-label="Vértice"></div>
-      <div class="brand-text">
-        <strong>Vértice</strong>
-        <span data-es="Panel de uso y cuentas">Usage and accounts</span>
-      </div>
-    </div>
-
-    <div class="nav-group">
-      <div class="nav-label" data-es="Resumen">Overview</div>
-      <button class="side-btn on" data-view="summary">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/></svg>
-        <span data-es="Inicio">Home</span>
-      </button>
-      <button class="side-btn" data-view="usage">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M10 20V5M15 20v-7M20 20V8"/></svg>
-        <span data-es="Actividad">Activity</span>
-      </button>
-    </div>
-
-    <div class="nav-group">
-      <div class="nav-label" data-es="Organización">Organization</div>
-      <button class="side-btn" data-view="accounts">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>
-        <span data-es="Cuentas">Accounts</span>
-        <span class="nav-badge" id="badgeAccounts"></span>
-      </button>
-      <button class="side-btn" data-view="folders">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2H10l2 2.2h6.5a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>
-        <span data-es="Proyectos">Projects</span>
-        <span class="nav-badge" id="badgeFolders"></span>
-      </button>
-    </div>
-
-    <div class="side-foot">
-      <button class="side-btn" data-view="settings">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M5.6 18.4l1.6-1.6M16.8 7.2l1.6-1.6"/></svg>
-        <span data-es="Ajustes">Settings</span>
-      </button>
-      <div class="side-status" id="sideStatus" title="Overall status of your limits" data-es-title="Estado general de tus límites">
-        <span class="sdot"></span>
-        <span data-es="Cargando estado…">Loading status…</span>
-      </div>
-    </div>
-  </aside>
-
-  <div class="content">
-    <header class="top">
-      <div class="ttl">
-        <h1 id="title">Home</h1>
-        <p id="subtitle" class="muted"></p>
-      </div>
-      <div class="controls">
-        <div class="seg" id="range" aria-label="Period" data-es-aria-label="Periodo" hidden>
-          <button data-v="1" data-es="Hoy">Today</button>
-          <button data-v="7" class="on" data-es="7 días">7 days</button>
-          <button data-v="30" data-es="30 días">30 days</button>
-          <button data-v="90" data-es="90 días">90 days</button>
+  <head>
+    <meta charset="utf-8" />
+    <title>Vértice</title>
+  </head>
+  <body>
+    <aside class="side" data-i18n-aria-label="page.nav">
+      <div class="brand">
+        <div class="brand-mark" role="img" aria-label="Vértice"></div>
+        <div class="brand-text">
+          <strong>Vértice</strong>
+          <span data-i18n="page.tagline"></span>
         </div>
-        <div class="seg tech-only" id="metric" aria-label="Count type" data-es-aria-label="Tipo de conteo" hidden>
-          <button data-v="all" class="on" title="Includes input, output and cache" data-es-title="Incluye entrada, salida y caché" data-es="Todos">All</button>
-          <button data-v="io" title="Only text sent and received, without cache" data-es-title="Solo texto enviado y recibido, sin caché" data-es="Sin caché">No cache</button>
-        </div>
-        <span id="updated"></span>
-        <button id="refresh" class="btn small" title="Refresh limits and history now" data-es-title="Actualizar límites e historial ahora" data-es="↻ Actualizar">↻ Refresh</button>
       </div>
-    </header>
 
-    <main>
-      <!-- ==================== HOME ==================== -->
-      <section data-view="summary" class="view on">
-        <div id="start"></div>
-        <div class="kpi-strip" id="sumKpis"></div>
-        <div class="cards" id="sumCards"></div>
-        <div class="panel" id="heavy" hidden></div>
-        <div class="panel">
-          <div class="panel-head">
-            <div class="panel-title">
-              <h2 data-es="Tendencia de los últimos 14 días">Last 14 days</h2>
-              <span class="help" tabindex="0" data-help="Each bar is one day. Its height is the total volume of text processed (measured in tokens) and each colour is a tool." data-es-help="Cada barra representa un día. La altura indica el volumen total de texto procesado (medido en tokens) y cada color corresponde a una herramienta.">?</span>
-            </div>
-            <div class="legend" id="sumLegend"></div>
+      <div class="nav-group">
+        <div class="nav-label" data-i18n="page.overview"></div>
+        <button class="side-btn on" data-view="summary">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" />
+          </svg>
+          <span data-i18n="views.summary.title"></span>
+        </button>
+        <button class="side-btn" data-view="usage">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M10 20V5M15 20v-7M20 20V8" /></svg>
+          <span data-i18n="views.usage.title"></span>
+        </button>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-label" data-i18n="page.organization"></div>
+        <button class="side-btn" data-view="accounts">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="8.5" r="3.5" />
+            <path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" />
+          </svg>
+          <span data-i18n="views.accounts.title"></span>
+          <span class="nav-badge" id="badgeAccounts"></span>
+        </button>
+        <button class="side-btn" data-view="folders">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3.5 7.5a2 2 0 0 1 2-2H10l2 2.2h6.5a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+          </svg>
+          <span data-i18n="views.folders.title"></span>
+          <span class="nav-badge" id="badgeFolders"></span>
+        </button>
+      </div>
+
+      <div class="side-foot">
+        <button class="side-btn" data-view="settings">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M5.6 18.4l1.6-1.6M16.8 7.2l1.6-1.6" />
+          </svg>
+          <span data-i18n="views.settings.title"></span>
+        </button>
+        <div class="side-status" id="sideStatus" data-i18n-title="page.statusTitle">
+          <span class="sdot"></span>
+          <span data-i18n="page.loadingStatus"></span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="content">
+      <header class="top">
+        <div class="ttl">
+          <h1 id="title"></h1>
+          <p id="subtitle" class="muted"></p>
+        </div>
+        <div class="controls">
+          <div class="seg" id="range" data-i18n-aria-label="page.period" hidden>
+            <button data-v="1" data-i18n="common.today"></button>
+            <button data-v="7" class="on" data-i18n="page.sevenDays"></button>
+            <button data-v="30" data-i18n="page.thirtyDays"></button>
+            <button data-v="90" data-i18n="page.ninetyDays"></button>
           </div>
-          <div id="sumChart" class="chart small"></div>
-        </div>
-      </section>
-
-      <!-- ==================== ACTIVITY (TABS) ==================== -->
-      <section data-view="usage" class="view">
-        <div class="subtabs" role="tablist" data-tabgroup="usage">
-          <button class="subtab on" role="tab" data-subtab="overview" data-es="Resumen">Overview</button>
-          <button class="subtab" role="tab" data-subtab="projects" data-es="Por proyecto">By project</button>
-          <button class="subtab" role="tab" data-subtab="sessions" data-es="Conversaciones">Conversations</button>
-          <button class="subtab" role="tab" data-subtab="hours" data-es="Horarios">Hours</button>
-          <button class="subtab tech-only" role="tab" data-subtab="models" data-es="Por modelo">By model</button>
-        </div>
-
-        <div class="subpane on" data-subpane="usage:overview">
-          <div class="totals" id="totals"></div>
-          <div class="panel">
-            <div class="panel-head">
-              <h2 data-es="Consumo diario">Daily usage</h2>
-              <div class="legend" id="legend"></div>
-            </div>
-            <div id="chart" class="chart"></div>
+          <div class="seg tech-only" id="metric" data-i18n-aria-label="page.countType" hidden>
+            <button data-v="all" class="on" data-i18n-title="page.allTitle" data-i18n="page.all"></button>
+            <button data-v="io" data-i18n-title="page.noCacheTitle" data-i18n="page.noCache"></button>
           </div>
-          <p class="note tech-hint" data-es="¿Necesitas el desglose por modelo y lectura de caché? Puedes activar &lt;button class=&quot;linkbtn&quot; data-view=&quot;settings&quot; data-go-subtab=&quot;settings:system&quot;&gt;Detalles técnicos&lt;/button&gt; en Ajustes.">Need the breakdown by model and cache reads? Turn on <button class="linkbtn" data-view="settings" data-go-subtab="settings:system">Technical details</button> in Settings.</p>
+          <span id="updated"></span>
+          <button id="refresh" class="btn small" data-i18n-title="page.refreshTitle" data-i18n="top.refresh"></button>
         </div>
+      </header>
 
-        <div class="subpane" data-subpane="usage:projects">
+      <main>
+        <!-- ==================== HOME ==================== -->
+        <section data-view="summary" class="view on">
+          <div id="start"></div>
+          <div class="kpi-strip" id="sumKpis"></div>
+          <div class="cards" id="sumCards"></div>
+          <div class="panel" id="heavy" hidden></div>
           <div class="panel">
             <div class="panel-head">
               <div class="panel-title">
-                <h2 data-es="Actividad por proyecto">Activity by project</h2>
-                <span class="help" tabindex="0" data-help="Folders where you used Claude Code or Codex. Gemini does not record the project folder, so it is not in this list." data-es-help="Muestra las carpetas donde utilizaste Claude Code o Codex. Gemini no registra la carpeta del proyecto, por lo que no aparece en esta lista.">?</span>
+                <h2 data-i18n="page.last14"></h2>
+                <span class="help" tabindex="0" data-i18n-help="page.last14Help">?</span>
               </div>
-              <span class="panel-sub" data-es="Distribución del periodo seleccionado">Breakdown of the selected period</span>
+              <div class="legend" id="sumLegend"></div>
             </div>
-            <div class="table-wrap"><table id="projects" class="ptable"></table></div>
-            <div id="projMore"></div>
+            <div id="sumChart" class="chart small"></div>
           </div>
-        </div>
+        </section>
 
-        <div class="subpane" data-subpane="usage:sessions">
-          <div class="panel">
-            <div class="panel-head">
-              <h2 data-es="Conversaciones con mayor consumo">Most expensive conversations</h2>
-              <span class="panel-sub" data-es="Sesiones con actividad en este periodo">Sessions with activity in this period</span>
-            </div>
-            <div class="table-wrap"><table id="sessions" class="stable"></table></div>
-            <div id="sessMore"></div>
+        <!-- ==================== ACTIVITY (TABS) ==================== -->
+        <section data-view="usage" class="view">
+          <div class="subtabs" role="tablist" data-tabgroup="usage">
+            <button class="subtab on" role="tab" data-subtab="overview" data-i18n="page.usageTabs.overview"></button>
+            <button class="subtab" role="tab" data-subtab="projects" data-i18n="page.usageTabs.projects"></button>
+            <button class="subtab" role="tab" data-subtab="sessions" data-i18n="page.usageTabs.sessions"></button>
+            <button class="subtab" role="tab" data-subtab="hours" data-i18n="page.usageTabs.hours"></button>
+            <button class="subtab tech-only" role="tab" data-subtab="models" data-i18n="page.usageTabs.models"></button>
           </div>
-        </div>
 
-        <div class="subpane" data-subpane="usage:hours">
-          <div class="panel">
-            <div class="panel-head">
-              <h2 data-es="Horarios de mayor actividad">Busiest hours</h2>
-              <span class="panel-sub" id="heatNote"></span>
-            </div>
-            <div id="heat" class="heat"></div>
-          </div>
-        </div>
-
-        <div class="subpane" data-subpane="usage:models">
-          <div class="panel">
-            <div class="panel-head">
-              <h2 data-es="Desglose por modelo">Breakdown by model</h2>
-              <span class="panel-sub" id="tableNote"></span>
-            </div>
-            <div class="table-wrap"><table id="models"></table></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ==================== ACCOUNTS (TABS) ==================== -->
-      <section data-view="accounts" class="view">
-        <div class="subtabs" role="tablist" data-tabgroup="accounts">
-          <button class="subtab on" role="tab" data-subtab="list" data-es="Claude y Codex">Claude and Codex</button>
-          <button class="subtab" role="tab" data-subtab="gemini">Gemini</button>
-          <button class="subtab" role="tab" data-subtab="guide" data-es="Cómo funciona">How it works</button>
-        </div>
-
-        <div class="subpane on" data-subpane="accounts:list">
-          <div class="acct-bar">
-            <p class="note" data-es="Administra cuentas separadas (por ejemplo, personal y trabajo) para abrir cada proyecto con la sesión correspondiente.">Manage separate accounts (for example, personal and work) to open each project with the right sign-in.</p>
-            <button class="btn primary" data-a-add data-es="+ Nueva cuenta">+ New account</button>
-          </div>
-          <div id="acctList" class="alist"></div>
-          <div class="callout">
-            <span>🔒</span>
-            <span data-es="&lt;b&gt;Privacidad garantizada:&lt;/b&gt; Vértice nunca solicita ni guarda contraseñas. El inicio de sesión ocurre directamente dentro de Claude Code o Codex."><b>Privacy first:</b> Vértice never asks for or stores passwords. Signing in happens directly inside Claude Code or Codex.</span>
-          </div>
-        </div>
-
-        <div class="subpane" data-subpane="accounts:gemini">
-          <div class="panel" id="acctGemini"></div>
-        </div>
-
-        <div class="subpane" data-subpane="accounts:guide">
-          <div class="panel">
-            <div class="panel-head">
-              <h2 data-es="Cómo configurar una cuenta en 3 pasos">Set up an account in 3 steps</h2>
-              <span class="panel-sub" data-es="Solo se realiza una vez por cuenta">Only once per account</span>
-            </div>
-            <div class="steps">
-              <div class="step">
-                <span class="n">1</span>
-                <span data-es="&lt;b&gt;Crea un perfil de cuenta&lt;/b&gt;&lt;span class=&quot;muted&quot;&gt;Asigna un nombre fácil de reconocer (como «Trabajo» o «Personal») y elige qué herramientas tendrán sesión propia.&lt;/span&gt;"><b>Create an account profile</b><span class="muted">Give it a name you will recognize (such as "Work" or "Personal") and choose which tools get their own sign-in.</span></span>
+          <div class="subpane on" data-subpane="usage:overview">
+            <div class="totals" id="totals"></div>
+            <div class="panel">
+              <div class="panel-head">
+                <h2 data-i18n="page.daily"></h2>
+                <div class="legend" id="legend"></div>
               </div>
-              <div class="step">
-                <span class="n">2</span>
-                <span data-es="&lt;b&gt;Inicia sesión en VS Code&lt;/b&gt;&lt;span class=&quot;muted&quot;&gt;Pulsa «Conectar» para abrir una ventana de VS Code preparada para esa cuenta e inicia sesión en Claude Code o Codex.&lt;/span&gt;"><b>Sign in from VS Code</b><span class="muted">Press "Connect" to open a VS Code window set up for that account and sign in to Claude Code or Codex.</span></span>
+              <div id="chart" class="chart"></div>
+            </div>
+            <p class="note tech-hint" data-i18n="page.techHint"></p>
+          </div>
+
+          <div class="subpane" data-subpane="usage:projects">
+            <div class="panel">
+              <div class="panel-head">
+                <div class="panel-title">
+                  <h2 data-i18n="page.byProject"></h2>
+                  <span class="help" tabindex="0" data-i18n-help="page.byProjectHelp">?</span>
+                </div>
+                <span class="panel-sub" data-i18n="page.byProjectSub"></span>
               </div>
-              <div class="step">
-                <span class="n">3</span>
-                <span data-es="&lt;b&gt;Asocia tus proyectos&lt;/b&gt;&lt;span class=&quot;muted&quot;&gt;En la sección &lt;button class=&quot;linkbtn&quot; data-view=&quot;folders&quot;&gt;Proyectos&lt;/button&gt;, vincula cada carpeta a su cuenta. Al abrirla, usará esa sesión automáticamente.&lt;/span&gt;"><b>Link your projects</b><span class="muted">In <button class="linkbtn" data-view="folders">Projects</button>, link each folder to its account. When you open it, it uses that sign-in automatically.</span></span>
-              </div>
+              <div class="table-wrap"><table id="projects" class="ptable"></table></div>
+              <div id="projMore"></div>
             </div>
           </div>
-        </div>
-      </section>
 
-      <!-- ==================== PROJECTS (TABS) ==================== -->
-      <section data-view="folders" class="view">
-        <div class="subtabs" role="tablist" data-tabgroup="folders">
-          <button class="subtab on" role="tab" data-subtab="mine"><span data-es="Mis proyectos">My projects</span> <span class="tcount" id="tabMineCount">0</span></button>
-          <button class="subtab" role="tab" data-subtab="suggested"><span data-es="Detectados">Detected</span> <span class="tcount" id="tabSuggCount">0</span></button>
-        </div>
-
-        <div class="subpane on" data-subpane="folders:mine">
-          <div class="panel" id="fgroups"></div>
-        </div>
-
-        <div class="subpane" data-subpane="folders:suggested">
-          <div class="panel" id="fsuggest"></div>
-        </div>
-      </section>
-
-      <!-- ==================== SETTINGS (TABS) ==================== -->
-      <section data-view="settings" class="view">
-        <div class="subtabs" role="tablist" data-tabgroup="settings">
-          <button class="subtab on" role="tab" data-subtab="general" data-es="General y avisos">General and alerts</button>
-          <button class="subtab" role="tab" data-subtab="shortcuts" data-es="Accesos rápidos">Shortcuts</button>
-          <button class="subtab" role="tab" data-subtab="backup" data-es="Copia de seguridad">Backup</button>
-          <button class="subtab" role="tab" data-subtab="system" data-es="Sistema y privacidad">System and privacy</button>
-        </div>
-
-        <div class="subpane on" data-subpane="settings:general">
-          <div class="panel settings">
-            <h2 class="sh" data-es="Aplicación">Application</h2>
-            <div class="row">
-              <span data-es="&lt;b&gt;Idioma&lt;/b&gt;&lt;span class=&quot;muted&quot;&gt;Idioma del panel, el widget, el menú de la bandeja y las notificaciones.&lt;/span&gt;"><b>Language</b><span class="muted">Language of the panel, the widget, the tray menu and the notifications.</span></span>
-              <div class="seg" id="langSeg" aria-label="Language" data-es-aria-label="Idioma">
-                <button data-v="en">English</button>
-                <button data-v="es">Español</button>
+          <div class="subpane" data-subpane="usage:sessions">
+            <div class="panel">
+              <div class="panel-head">
+                <h2 data-i18n="page.sessions"></h2>
+                <span class="panel-sub" data-i18n="page.sessionsSub"></span>
               </div>
+              <div class="table-wrap"><table id="sessions" class="stable"></table></div>
+              <div id="sessMore"></div>
             </div>
-            <label class="row">
-              <span data-es="&lt;b&gt;Iniciar Vértice con Windows&lt;/b&gt;&lt;span class=&quot;muted&quot;&gt;Permanece en la bandeja del sistema para estar siempre disponible.&lt;/span&gt;"><b>Start Vértice with Windows</b><span class="muted">Stays in the system tray so it is always available.</span></span>
-              <input type="checkbox" class="sw" id="autostart">
-            </label>
-            <label class="row">
-              <span data-es="&lt;b&gt;Mini ventana flotante&lt;/b&gt;&lt;span class=&quot;muted&quot;&gt;Muestra una tarjeta compacta siempre visible con tus límites y el consumo de hoy.&lt;/span&gt;"><b>Floating mini window</b><span class="muted">Shows a small always-on-top card with your limits and today's usage.</span></span>
-              <input type="checkbox" class="sw" id="widget">
-            </label>
-            <div class="row">
-              <span data-es="&lt;b&gt;Apariencia&lt;/b&gt;&lt;span class=&quot;muted&quot;&gt;Elige el tema visual de la aplicación o sigue la configuración de Windows.&lt;/span&gt;"><b>Appearance</b><span class="muted">Choose the app's theme or follow the Windows setting.</span></span>
-              <div class="seg" id="themeSeg" aria-label="Theme" data-es-aria-label="Tema">
-                <button data-v="auto" class="on" data-es="Sistema">System</button>
-                <button data-v="dark" data-es="Oscuro">Dark</button>
-                <button data-v="light" data-es="Claro">Light</button>
+          </div>
+
+          <div class="subpane" data-subpane="usage:hours">
+            <div class="panel">
+              <div class="panel-head">
+                <h2 data-i18n="page.hours"></h2>
+                <span class="panel-sub" id="heatNote"></span>
+              </div>
+              <div id="heat" class="heat"></div>
+            </div>
+          </div>
+
+          <div class="subpane" data-subpane="usage:models">
+            <div class="panel">
+              <div class="panel-head">
+                <h2 data-i18n="page.models"></h2>
+                <span class="panel-sub" id="tableNote"></span>
+              </div>
+              <div class="table-wrap"><table id="models"></table></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== ACCOUNTS (TABS) ==================== -->
+        <section data-view="accounts" class="view">
+          <div class="subtabs" role="tablist" data-tabgroup="accounts">
+            <button class="subtab on" role="tab" data-subtab="list" data-i18n="page.accountTabs.list"></button>
+            <button class="subtab" role="tab" data-subtab="gemini">Gemini</button>
+            <button class="subtab" role="tab" data-subtab="guide" data-i18n="page.accountTabs.guide"></button>
+          </div>
+
+          <div class="subpane on" data-subpane="accounts:list">
+            <div class="acct-bar">
+              <p class="note" data-i18n="page.accountsIntro"></p>
+              <button class="btn primary" data-a-add data-i18n="page.newAccount"></button>
+            </div>
+            <div id="acctList" class="alist"></div>
+            <div class="callout">
+              <span>🔒</span>
+              <span data-i18n="page.privacy"></span>
+            </div>
+          </div>
+
+          <div class="subpane" data-subpane="accounts:gemini">
+            <div class="panel" id="acctGemini"></div>
+          </div>
+
+          <div class="subpane" data-subpane="accounts:guide">
+            <div class="panel">
+              <div class="panel-head">
+                <h2 data-i18n="page.guide"></h2>
+                <span class="panel-sub" data-i18n="page.guideSub"></span>
+              </div>
+              <div class="steps">
+                <div class="step">
+                  <span class="n">1</span>
+                  <span data-i18n="page.step1"></span>
+                </div>
+                <div class="step">
+                  <span class="n">2</span>
+                  <span data-i18n="page.step2"></span>
+                </div>
+                <div class="step">
+                  <span class="n">3</span>
+                  <span data-i18n="page.step3"></span>
+                </div>
               </div>
             </div>
           </div>
+        </section>
 
-          <div class="panel settings">
-            <h2 class="sh" data-es="Notificaciones">Notifications</h2>
-            <label class="row">
-              <span data-es="&lt;b&gt;Alertas de límite de uso&lt;/b&gt;&lt;span class=&quot;muted&quot;&gt;Recibe una notificación al alcanzar el 80 % y el 95 % de tu cuota, y al renovarse.&lt;/span&gt;"><b>Usage limit alerts</b><span class="muted">Get a notification when you reach 80% and 95% of your quota, and when it resets.</span></span>
-              <input type="checkbox" class="sw" id="notify">
-            </label>
-            <label class="row">
-              <span data-es="&lt;b&gt;Resumen semanal&lt;/b&gt;&lt;span class=&quot;muted&quot;&gt;Cada lunes por la mañana recibirás un resumen de tu actividad y proyecto principal.&lt;/span&gt;"><b>Weekly summary</b><span class="muted">Every Monday morning you get a summary of your activity and top project.</span></span>
-              <input type="checkbox" class="sw" id="weekly">
-            </label>
-          </div>
-        </div>
-
-        <div class="subpane" data-subpane="settings:shortcuts">
-          <div class="panel settings">
-            <h2 class="sh" data-es="Integración con Windows">Windows integration</h2>
-            <label class="row">
-              <span data-es="&lt;b&gt;Menú contextual en carpetas&lt;/b&gt;&lt;span class=&quot;muted&quot;&gt;Añade la opción «Abrir en VS Code con su cuenta» al hacer clic derecho en una carpeta.&lt;/span&gt;"><b>Folder context menu</b><span class="muted">Adds "Open in VS Code with its account" when you right-click a folder.</span></span>
-              <input type="checkbox" class="sw" id="explorer">
-            </label>
-            <label class="row">
-              <span data-es="&lt;b&gt;Accesos en el menú Inicio&lt;/b&gt;&lt;span class=&quot;muted&quot;&gt;Permite buscar el nombre de un proyecto en Inicio y abrirlo directamente con su cuenta.&lt;/span&gt;"><b>Start menu shortcuts</b><span class="muted">Type a project's name in Start and open it directly with its account.</span></span>
-              <input type="checkbox" class="sw" id="startmenu">
-            </label>
+        <!-- ==================== PROJECTS (TABS) ==================== -->
+        <section data-view="folders" class="view">
+          <div class="subtabs" role="tablist" data-tabgroup="folders">
+            <button class="subtab on" role="tab" data-subtab="mine">
+              <span data-i18n="page.mine"></span> <span class="tcount" id="tabMineCount">0</span>
+            </button>
+            <button class="subtab" role="tab" data-subtab="suggested">
+              <span data-i18n="page.suggested"></span> <span class="tcount" id="tabSuggCount">0</span>
+            </button>
           </div>
 
-          <div class="panel settings">
-            <h2 class="sh" data-es="Atajos de teclado globales">Global keyboard shortcuts</h2>
-            <div class="row">
-              <span data-es="&lt;b&gt;Abrir u ocultar Vértice&lt;/b&gt;&lt;span class=&quot;muted&quot;&gt;Funciona desde cualquier aplicación.&lt;/span&gt;"><b>Show or hide Vértice</b><span class="muted">Works from any application.</span></span>
-              <kbd id="hotkey"></kbd>
+          <div class="subpane on" data-subpane="folders:mine">
+            <div class="panel" id="fgroups"></div>
+          </div>
+
+          <div class="subpane" data-subpane="folders:suggested">
+            <div class="panel" id="fsuggest"></div>
+          </div>
+        </section>
+
+        <!-- ==================== SETTINGS (TABS) ==================== -->
+        <section data-view="settings" class="view">
+          <div class="subtabs" role="tablist" data-tabgroup="settings">
+            <button class="subtab on" role="tab" data-subtab="general" data-i18n="page.settingsTabs.general"></button>
+            <button class="subtab" role="tab" data-subtab="shortcuts" data-i18n="page.settingsTabs.shortcuts"></button>
+            <button class="subtab" role="tab" data-subtab="backup" data-i18n="page.settingsTabs.backup"></button>
+            <button class="subtab" role="tab" data-subtab="system" data-i18n="page.settingsTabs.system"></button>
+          </div>
+
+          <div class="subpane on" data-subpane="settings:general">
+            <div class="panel settings">
+              <h2 class="sh" data-i18n="page.application"></h2>
+              <div class="row">
+                <span data-i18n="page.language"></span>
+                <div class="seg" id="langSeg" data-i18n-aria-label="page.languageLabel">
+                  <button data-v="en">English</button>
+                  <button data-v="es">Español</button>
+                </div>
+              </div>
+              <label class="row">
+                <span data-i18n="page.autostart"></span>
+                <input type="checkbox" class="sw" id="autostart" />
+              </label>
+              <label class="row">
+                <span data-i18n="page.widget"></span>
+                <input type="checkbox" class="sw" id="widget" />
+              </label>
+              <div class="row">
+                <span data-i18n="page.appearance"></span>
+                <div class="seg" id="themeSeg" data-i18n-aria-label="page.theme">
+                  <button data-v="auto" class="on" data-i18n="page.themeSystem"></button>
+                  <button data-v="dark" data-i18n="page.themeDark"></button>
+                  <button data-v="light" data-i18n="page.themeLight"></button>
+                </div>
+              </div>
             </div>
-            <div class="row">
-              <span data-es="&lt;b&gt;Buscador rápido de proyectos&lt;/b&gt;&lt;span class=&quot;muted&quot;&gt;Escribe parte del nombre y pulsa Enter para abrirlo con su cuenta.&lt;/span&gt;"><b>Quick project search</b><span class="muted">Type part of the name and press Enter to open it with its account.</span></span>
-              <kbd id="lhotkey"></kbd>
-            </div>
-          </div>
-        </div>
 
-        <div class="subpane" data-subpane="settings:backup">
-          <div class="panel settings" id="backup"></div>
-        </div>
-
-        <div class="subpane" data-subpane="settings:system">
-          <div class="panel settings">
-            <h2 class="sh" data-es="Diagnóstico y opciones avanzadas">Diagnostics and advanced options</h2>
-            <div class="row">
-              <span data-es="&lt;b&gt;Comprobación del sistema&lt;/b&gt;&lt;span class=&quot;muted&quot;&gt;Verifica que VS Code, tus cuentas y el historial estén configurados correctamente.&lt;/span&gt;"><b>System check</b><span class="muted">Checks that VS Code, your accounts and the history are set up correctly.</span></span>
-              <span class="rowbtns"><button class="btn small primary" id="diag" data-es="Comprobar ahora">Check now</button></span>
-            </div>
-            <label class="row">
-              <span data-es="&lt;b&gt;Mostrar detalles técnicos&lt;/b&gt;&lt;span class=&quot;muted&quot;&gt;Activa métricas avanzadas como desglose por modelo, caché, estado de Git y archivos de contexto.&lt;/span&gt;"><b>Show technical details</b><span class="muted">Turns on advanced metrics such as the breakdown by model, cache, Git status and context files.</span></span>
-              <input type="checkbox" class="sw" id="tech">
-            </label>
-            <div class="row tech-only">
-              <span data-es="&lt;b&gt;Registro de eventos&lt;/b&gt;&lt;span class=&quot;muted&quot;&gt;Consulta el historial técnico de la aplicación en &lt;code&gt;vertice.log&lt;/code&gt;.&lt;/span&gt;"><b>Event log</b><span class="muted">See the app's technical log in <code>vertice.log</code>.</span></span>
-              <span class="rowbtns">
-                <button class="btn small" id="logView" data-es="Ver registro">View log</button>
-                <button class="btn small" id="dataDir" data-es="Abrir carpeta de datos">Open data folder</button>
-              </span>
+            <div class="panel settings">
+              <h2 class="sh" data-i18n="page.notifications"></h2>
+              <label class="row">
+                <span data-i18n="page.notify"></span>
+                <input type="checkbox" class="sw" id="notify" />
+              </label>
+              <label class="row">
+                <span data-i18n="page.weekly"></span>
+                <input type="checkbox" class="sw" id="weekly" />
+              </label>
             </div>
           </div>
 
-          <div class="panel">
-            <h2 data-es="Privacidad y origen de datos">Privacy and data sources</h2>
-            <ul class="sources muted">
-              <li data-es="Vértice &lt;b&gt;no lee, copia ni almacena contraseñas&lt;/b&gt;, y no envía datos a servidores de Anthropic, OpenAI ni Google.">Vértice <b>does not read, copy or store passwords</b>, and sends no data to Anthropic, OpenAI or Google servers.</li>
-              <li data-es="Toda la información se obtiene localmente de los archivos que Claude Code, Codex y Antigravity generan en tu equipo.">Everything is read locally from the files Claude Code, Codex and Antigravity write on your computer.</li>
-              <li class="tech-only" data-es="&lt;b&gt;Claude:&lt;/b&gt; &lt;code&gt;~/.claude/projects&lt;/code&gt; y &lt;code&gt;.claude.json&lt;/code&gt;. &lt;b&gt;Codex:&lt;/b&gt; &lt;code&gt;~/.codex/sessions&lt;/code&gt;. &lt;b&gt;Gemini:&lt;/b&gt; base local de Antigravity (valores aproximados) y cuota en vivo cuando Antigravity está abierto."><b>Claude:</b> <code>~/.claude/projects</code> and <code>.claude.json</code>. <b>Codex:</b> <code>~/.codex/sessions</code>. <b>Gemini:</b> Antigravity's local database (approximate values) and the live quota while Antigravity is open.</li>
-            </ul>
+          <div class="subpane" data-subpane="settings:shortcuts">
+            <div class="panel settings">
+              <h2 class="sh" data-i18n="page.windows"></h2>
+              <label class="row">
+                <span data-i18n="page.explorer"></span>
+                <input type="checkbox" class="sw" id="explorer" />
+              </label>
+              <label class="row">
+                <span data-i18n="page.startMenu"></span>
+                <input type="checkbox" class="sw" id="startmenu" />
+              </label>
+            </div>
+
+            <div class="panel settings">
+              <h2 class="sh" data-i18n="page.hotkeys"></h2>
+              <div class="row">
+                <span data-i18n="page.hotkey"></span>
+                <kbd id="hotkey"></kbd>
+              </div>
+              <div class="row">
+                <span data-i18n="page.launcherHotkey"></span>
+                <kbd id="lhotkey"></kbd>
+              </div>
+            </div>
           </div>
-        </div>
-      </section>
-    </main>
-  </div>
 
-  <div id="tip" class="tip" hidden></div>
-  <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+          <div class="subpane" data-subpane="settings:backup">
+            <div class="panel settings" id="backup"></div>
+          </div>
 
-  <script src="js/i18n.js"></script>
-  <script src="api.js"></script>
-  <script src="pricing.js"></script>
-  <script src="select.js"></script>
-  <script src="js/state.js"></script>
-  <script src="js/charts.js"></script>
-  <script src="js/views/summary.js"></script>
-  <script src="js/views/usage.js"></script>
-  <script src="js/views/accounts.js"></script>
-  <script src="js/views/folders.js"></script>
-  <script src="js/views/settings.js"></script>
-  <script src="js/main.js"></script>
-</body>
+          <div class="subpane" data-subpane="settings:system">
+            <div class="panel settings">
+              <h2 class="sh" data-i18n="page.advanced"></h2>
+              <div class="row">
+                <span data-i18n="page.check"></span>
+                <span class="rowbtns"><button class="btn small primary" id="diag" data-i18n="dialogs.checkNow"></button></span>
+              </div>
+              <label class="row">
+                <span data-i18n="page.tech"></span>
+                <input type="checkbox" class="sw" id="tech" />
+              </label>
+              <div class="row tech-only">
+                <span data-i18n="page.logRow"></span>
+                <span class="rowbtns">
+                  <button class="btn small" id="logView" data-i18n="page.viewLog"></button>
+                  <button class="btn small" id="dataDir" data-i18n="page.dataDir"></button>
+                </span>
+              </div>
+            </div>
+
+            <div class="panel">
+              <h2 data-i18n="page.privacyTitle"></h2>
+              <ul class="sources muted">
+                <li data-i18n="page.privacy1"></li>
+                <li data-i18n="page.privacy2"></li>
+                <li class="tech-only" data-i18n="page.privacy3"></li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div id="tip" class="tip" hidden></div>
+    <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+
+    <script type="module" src="/src/panel/main.ts"></script>
+  </body>
 </html>

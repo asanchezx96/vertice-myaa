@@ -16,14 +16,11 @@ const TRAY_ID: &str = "main";
 const RECENT: &str = "recent:";
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    let mut tray = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("Vértice")
-        .show_menu_on_left_click(false)
-        .on_tray_icon_event(|tray, e| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
-                ui::toggle_panel(tray.app_handle());
-            }
-        });
+    let mut tray = TrayIconBuilder::with_id(TRAY_ID).tooltip("Vértice").show_menu_on_left_click(false).on_tray_icon_event(|tray, e| {
+        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+            ui::toggle_panel(tray.app_handle());
+        }
+    });
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
@@ -67,7 +64,12 @@ fn build_menu(app: &AppHandle, s: &Value) -> tauri::Result<Menu<tauri::Wry>> {
         let list = profiles(s, key);
         let sub = Submenu::new(app, name, true)?;
         if list.is_empty() {
-            sub.append(&MenuItem::new(app, if key == "gemini" { tr("Antigravity is not open", "Antigravity no está abierto") } else { tr("Not signed in", "Sin sesión") }, false, None::<&str>)?)?;
+            sub.append(&MenuItem::new(
+                app,
+                if key == "gemini" { tr("Antigravity is not open", "Antigravity no está abierto") } else { tr("Not signed in", "Sin sesión") },
+                false,
+                None::<&str>,
+            )?)?;
         }
         for a in &list {
             let who = match (a["label"].as_str().unwrap_or(""), a["email"].as_str().unwrap_or("")) {
@@ -117,7 +119,15 @@ pub fn highest(s: &Value) -> Option<f64> {
 
 /// 0 = green (< 70 %), 1 = amber (< 90 %), 2 = red; None = no data, plain icon.
 pub fn level(pct: Option<f64>) -> Option<u8> {
-    pct.map(|p| if p >= 90.0 { 2 } else if p >= 70.0 { 1 } else { 0 })
+    pct.map(|p| {
+        if p >= 90.0 {
+            2
+        } else if p >= 70.0 {
+            1
+        } else {
+            0
+        }
+    })
 }
 
 const BADGE: [[u8; 3]; 3] = [[46, 160, 67], [222, 160, 30], [218, 54, 51]];

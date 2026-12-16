@@ -241,7 +241,8 @@ export type LimitStat = {
 export type LimitWindow = {
 	key: string,
 	label: string,
-	pct: number | null,
+	/**  Share of the limit used, 0–100. */
+	pct: number,
 	resetsAt?: number | null,
 	/**  Length of the window (300 = 5 h, 10080 = weekly), when the tool says it. */
 	minutes?: number | null,
@@ -267,21 +268,21 @@ export type Place = {
 export type PriceRow = {
 	re: string,
 	/**  Input. */
-	i: number | null,
+	i: number,
 	/**  Output. */
-	o: number | null,
+	o: number,
 	/**  Cache read. */
-	cr: number | null,
+	cr: number,
 	/**  Cache write. */
-	cw: number | null,
+	cw: number,
 };
 
 export type PriceTable = {
 	/**  When the prices were last checked (YYYY-MM-DD). */
-	date?: string,
-	note?: string,
+	date: string,
+	note: string,
 	/**  Most specific pattern first: the first match wins. */
-	models?: PriceRow[],
+	models: PriceRow[],
 };
 
 export type ProfileLive = {
@@ -400,13 +401,14 @@ export type ToolView = {
 export type View = {
 	profiles: ProfileView[],
 	entries: EntryView[],
-	plans: { [key in string]: number | null },
+	/**  Monthly price (USD) by "<account id>|<tool>". */
+	plans: { [key in string]: number },
 };
 
 /**  A week's highest point: when the week resets and the highest % reached. */
 export type WeekPeak = {
 	resets: number,
-	pct: number | null,
+	pct: number,
 };
 
 /* Tauri Specta runtime */

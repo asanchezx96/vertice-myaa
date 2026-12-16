@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
-use crate::i18n::tr;
 use crate::engine::lock;
+use crate::i18n::tr;
 use crate::util::write_atomic;
 
 pub const PANEL: &str = "main";
@@ -28,7 +28,9 @@ pub struct WidgetCfg {
     pub y: Option<f64>,
 }
 impl Default for WidgetCfg {
-    fn default() -> Self { WidgetCfg { show: true, x: None, y: None } }
+    fn default() -> Self {
+        WidgetCfg { show: true, x: None, y: None }
+    }
 }
 
 pub struct WidgetState {

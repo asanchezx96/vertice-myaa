@@ -1,4 +1,4 @@
-//! Estimated cost from the list API prices in ui/prices.json (the same table the panel
+//! Estimated cost from the list API prices in src-tauri/prices.json (the same table the panel
 //! uses; it reaches the panel inside the state as `prices`). Used here for the weekly
 //! summary notification.
 use std::sync::OnceLock;
@@ -7,24 +7,27 @@ use serde::{Deserialize, Serialize};
 
 use crate::usage::Counts;
 
-pub const TABLE: &str = include_str!("../../ui/prices.json");
+pub const TABLE: &str = include_str!("../prices.json");
 
 /// USD per million tokens for the models whose normalized name matches `re`.
 #[derive(Deserialize, Serialize, specta::Type, Clone, Debug)]
 pub struct PriceRow {
     pub re: String,
     /// Input.
+    #[specta(type = specta_typescript::Number)]
     pub i: f64,
     /// Output.
+    #[specta(type = specta_typescript::Number)]
     pub o: f64,
     /// Cache read.
+    #[specta(type = specta_typescript::Number)]
     pub cr: f64,
     /// Cache write.
+    #[specta(type = specta_typescript::Number)]
     pub cw: f64,
 }
 
 #[derive(Deserialize, Serialize, specta::Type, Clone, Debug, Default)]
-#[serde(default)]
 pub struct PriceTable {
     /// When the prices were last checked (YYYY-MM-DD).
     pub date: String,
@@ -44,7 +47,7 @@ fn rows() -> &'static Vec<(regex_lite::Regex, PriceRow)> {
     R.get_or_init(|| table().models.iter().filter_map(|r| regex_lite::Regex::new(&r.re).ok().map(|re| (re, r.clone()))).collect())
 }
 
-/// "Gemini 4 Neon (Medium)" → "gemini-4-neon" (same as pricing.js).
+/// "Gemini 4 Neon (Medium)" → "gemini-4-neon" (same as ui/src/lib/pricing.ts).
 pub fn norm(model: &str) -> String {
     let mut s = String::new();
     let mut depth = 0;

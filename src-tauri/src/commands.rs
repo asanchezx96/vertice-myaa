@@ -1,4 +1,4 @@
-//! Commands the pages call (see ui/api.js). They are async so they run off the main
+//! Commands the pages call (typed for them in ui/src/bindings.ts). They are async so they run off the main
 //! thread; slow work (disk scans, HTTP, file pickers) goes to the blocking pool.
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -116,7 +116,16 @@ pub async fn backup_set(app: AppHandle, dir: Option<String>, auto: bool) -> Resu
 
 #[tauri::command]
 pub async fn backup_pick_dir(app: AppHandle) -> Result<Option<String>> {
-    blocking(move || Ok(app.dialog().file().set_title(crate::i18n::tr("Folder for the backup (e.g. inside OneDrive or Google Drive)", "Carpeta para la copia (p. ej. dentro de OneDrive o Google Drive)")).blocking_pick_folder().and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))).await
+    blocking(move || {
+        Ok(app
+            .dialog()
+            .file()
+            .set_title(crate::i18n::tr("Folder for the backup (e.g. inside OneDrive or Google Drive)", "Carpeta para la copia (p. ej. dentro de OneDrive o Google Drive)"))
+            .blocking_pick_folder()
+            .and_then(|p| p.into_path().ok())
+            .map(|p| p.display().to_string()))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -135,7 +144,14 @@ pub async fn backup_restore(app: AppHandle, file: Option<String>) -> Result<bool
     blocking(move || {
         let file = match file {
             Some(f) => PathBuf::from(f),
-            None => match app.dialog().file().set_title(crate::i18n::tr("Choose a Vértice backup", "Elige una copia de Vértice")).add_filter(crate::i18n::tr("Vértice backup", "Copia de Vértice"), &["json"]).blocking_pick_file().and_then(|p| p.into_path().ok()) {
+            None => match app
+                .dialog()
+                .file()
+                .set_title(crate::i18n::tr("Choose a Vértice backup", "Elige una copia de Vértice"))
+                .add_filter(crate::i18n::tr("Vértice backup", "Copia de Vértice"), &["json"])
+                .blocking_pick_file()
+                .and_then(|p| p.into_path().ok())
+            {
                 Some(f) => f,
                 None => return Ok(false),
             },

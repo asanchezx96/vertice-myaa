@@ -6,8 +6,8 @@ use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, STILL_ACTIVE};
 use windows_sys::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
-    HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ,
+    RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE,
+    REG_OPTION_NON_VOLATILE, REG_SZ,
 };
 use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
@@ -98,9 +98,7 @@ pub fn reg_get(key: &str, name: &str) -> Option<String> {
 pub fn reg_set(key: &str, values: &[(&str, &str)]) -> Result<()> {
     let k = wide(key);
     let mut h: HKEY = null_mut();
-    let r = unsafe {
-        RegCreateKeyExW(HKEY_CURRENT_USER, k.as_ptr(), 0, null(), REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, null(), &mut h, null_mut())
-    };
+    let r = unsafe { RegCreateKeyExW(HKEY_CURRENT_USER, k.as_ptr(), 0, null(), REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, null(), &mut h, null_mut()) };
     if r != ERROR_SUCCESS {
         return Err(AppError(format!("{} {key}", crate::i18n::tr("Could not create the registry key", "No se pudo crear la clave del registro"))));
     }
@@ -110,7 +108,11 @@ pub fn reg_set(key: &str, values: &[(&str, &str)]) -> Result<()> {
         ok &= unsafe { RegSetValueExW(h, n.as_ptr(), 0, REG_SZ, v.as_ptr() as _, (v.len() * 2) as u32) } == ERROR_SUCCESS;
     }
     unsafe { RegCloseKey(h) };
-    if ok { Ok(()) } else { Err("No se pudo escribir en el registro".into()) }
+    if ok {
+        Ok(())
+    } else {
+        Err("No se pudo escribir en el registro".into())
+    }
 }
 
 /// Deletes HKCU\`key` with everything under it (missing is fine).

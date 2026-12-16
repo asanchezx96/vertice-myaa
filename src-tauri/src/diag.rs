@@ -47,12 +47,8 @@ fn in_path(names: &[&str]) -> Option<PathBuf> {
 fn extension(prefix: &str) -> Option<String> {
     let home = paths::get().claude_dir.parent()?.to_path_buf();
     let dir = home.join(".vscode").join("extensions");
-    let mut found: Vec<String> = std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.to_lowercase().starts_with(prefix))
-        .collect();
+    let mut found: Vec<String> =
+        std::fs::read_dir(dir).ok()?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.to_lowercase().starts_with(prefix)).collect();
     found.sort();
     found.pop().map(|n| n[prefix.len()..].to_string())
 }
@@ -79,15 +75,17 @@ pub fn run(app: &AppHandle) -> Vec<DiagItem> {
             Level::Error,
             "VS Code",
             tr("code.cmd not found", "No encontré code.cmd"),
-            tr("Install VS Code (with the \"Add to PATH\" option) or reinstall it for the current user.", "Instala VS Code (con la opción «Agregar a PATH») o reinstálalo para el usuario actual."),
+            tr(
+                "Install VS Code (with the \"Add to PATH\" option) or reinstall it for the current user.",
+                "Instala VS Code (con la opción «Agregar a PATH») o reinstálalo para el usuario actual.",
+            ),
         ),
     });
 
     // The tools: the VS Code extension or the command line.
-    for (name, ext, bins, needed) in [
-        ("Claude Code", "anthropic.claude-code-", ["claude.exe", "claude.cmd"], true),
-        ("Codex", "openai.chatgpt-", ["codex.exe", "codex.cmd"], false),
-    ] {
+    for (name, ext, bins, needed) in
+        [("Claude Code", "anthropic.claude-code-", ["claude.exe", "claude.cmd"], true), ("Codex", "openai.chatgpt-", ["codex.exe", "codex.cmd"], false)]
+    {
         let e = extension(ext);
         let b = in_path(&bins);
         out.push(match (e, b) {
@@ -137,7 +135,12 @@ pub fn run(app: &AppHandle) -> Vec<DiagItem> {
         ("codex", tr("Codex history", "Historial de Codex"), paths::get().codex_sessions[0].clone()),
     ] {
         out.push(match errors.get(key) {
-            Some(e) => item(Level::Error, name, e.clone(), tr("Update Vértice: the tool changed its history format.", "Actualiza Vértice: la herramienta cambió el formato de su historial.")),
+            Some(e) => item(
+                Level::Error,
+                name,
+                e.clone(),
+                tr("Update Vértice: the tool changed its history format.", "Actualiza Vértice: la herramienta cambió el formato de su historial."),
+            ),
             None if dir.is_dir() => item(Level::Ok, name, dir.display().to_string(), ""),
             None => item(
                 Level::Info,
@@ -149,7 +152,12 @@ pub fn run(app: &AppHandle) -> Vec<DiagItem> {
     }
     out.push(match &lock(&core.local).gemini_error {
         None => item(Level::Ok, "Gemini (Antigravity)", tr("Quota read", "Cuota leída"), ""),
-        Some(e) => item(Level::Info, "Gemini (Antigravity)", e.clone(), tr("The Gemini quota is only read while Antigravity is open.", "La cuota de Gemini solo se lee con Antigravity abierto.")),
+        Some(e) => item(
+            Level::Info,
+            "Gemini (Antigravity)",
+            e.clone(),
+            tr("The Gemini quota is only read while Antigravity is open.", "La cuota de Gemini solo se lee con Antigravity abierto."),
+        ),
     });
 
     // Sign-ins of each account.
@@ -233,7 +241,10 @@ pub fn run(app: &AppHandle) -> Vec<DiagItem> {
             Level::Warn,
             prices_name,
             if es() { format!("Revisada el {date}, hace {d} días") } else { format!("Checked on {date}, {d} days ago") },
-            tr("Costs may be out of date: check ui/prices.json or update Vértice.", "Los costos pueden estar desactualizados: revisa ui/prices.json o actualiza Vértice."),
+            tr(
+                "Costs may be out of date: check src-tauri/prices.json or update Vértice.",
+                "Los costos pueden estar desactualizados: revisa src-tauri/prices.json o actualiza Vértice.",
+            ),
         ),
         _ => item(Level::Ok, prices_name, if es() { format!("Revisada el {date}") } else { format!("Checked on {date}") }, ""),
     });

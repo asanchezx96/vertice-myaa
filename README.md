@@ -92,7 +92,7 @@ It is built with **Tauri 2** (Rust engine + HTML/CSS/JS interface with no depend
 
 - Rust with `rustup` and the **MSVC** toolchain.
 - **Visual Studio Build Tools** (C++ compiler for Windows).
-- **Node.js is not needed.**
+- **Node.js** 20 or newer (the pages are TypeScript built with Vite; `install.ps1` runs `npm ci` the first time).
 
 ---
 
@@ -108,7 +108,7 @@ Run every command in PowerShell from the project folder. No administrator rights
 
 The script:
 
-1. Builds in release mode (`cargo build --release` in `src-tauri/`).
+1. Installs the Node packages if they are missing (`npm ci`) and builds in release mode with the Tauri CLI (`npx tauri build --no-bundle`): first the pages (`npm run build` → `dist/`), then the Rust app with them embedded.
 2. Closes the app if it is running.
 3. Copies it to `%LOCALAPPDATA%\Programs\Vertice\vertice.exe`.
 4. Creates the **Vértice** and **Vértice widget** shortcuts on the desktop and in the Start menu.
@@ -125,25 +125,44 @@ The script:
 ### Build only
 
 ```powershell
-cd src-tauri
-cargo build --release      # result: src-tauri\target\release\vertice.exe
+npm ci                         # once
+npx tauri build --no-bundle    # result: src-tauri\target\release\vertice.exe
 ```
 
-`src-tauri/open.ps1` (the script that opens VS Code with each account) is **embedded in the `.exe`** at build time.
+The pages (`dist/`), `src-tauri/open.ps1` (the script that opens VS Code with each account) and `src-tauri/prices.json` are **embedded in the `.exe`** at build time.
+
+> Use the Tauri CLI, not a plain `cargo build --release`: without it the app is built to load the pages from the development server (`http://localhost:1420`).
 
 ### Run during development
 
 ```powershell
-cd src-tauri
-cargo run                  # starts the app without installing it
-cargo run -- --widget      # widget only
+npm run tauri dev                  # Vite dev server + the app; pages reload on save
+npm run tauri dev -- -- --widget   # widget only
 ```
 
 ### Tests
 
 ```powershell
+npm test               # pages (Vitest): formatting, prices, usage sums, project tree, launcher search, catalogs
+npm run typecheck      # TypeScript (strict)
+npm run lint           # ESLint (typed rules)
+npm run format:check   # Prettier
 cd src-tauri
-cargo test    # histories, limits, alerts, summary, projection, icon, prices, git, backup, language
+cargo test             # histories, limits, alerts, summary, projection, icon, prices, git, backup, language
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs all of them on every push to `main` and on pull requests, checks that `ui/src/bindings.ts` is up to date and builds the release.
+
+### The page ↔ Rust contract
+
+The pages call the backend only through `ui/src/bindings.ts`, **generated** from the Rust commands and types with [tauri-specta](https://github.com/specta-rs/tauri-specta). Every type the pages receive (`AppState`, `View`, `BackupView`, `DiagItem`…) is a Rust struct deriving `specta::Type`, so a change on one side that the other does not follow fails to compile.
+
+After changing a command or one of those structs:
+
+```powershell
+npm run bindings     # = cargo test export_bindings: rewrites ui/src/bindings.ts
 ```
 
 ### Uninstall
@@ -440,7 +459,7 @@ Keep in mind:
 
 ## 15. Estimated cost
 
-The price table is `ui/prices.json` (used by the panel through `ui/pricing.js` and by the weekly summary through `src-tauri/src/pricing.rs`): API list price in USD per million tokens (input, output, cache read and cache write) per model, as of 2026-12-15.
+The price table is `src-tauri/prices.json` (embedded in the app; the weekly summary uses it through `src-tauri/src/pricing.rs` and the panel gets it inside the state, see `ui/src/lib/pricing.ts`): API list price in USD per million tokens (input, output, cache read and cache write) per model, as of 2026-12-15.
 
 > It is what those tokens would cost **through the API**. With a subscription (Max, Plus, Pro…) you do not pay per token: it is a reference to compare.
 
@@ -487,27 +506,43 @@ Other paths:
 vertice-myaa/
 ├─ install.ps1             builds, installs, creates shortcuts, installs the extension
 ├─ uninstall.ps1           removes everything (with -DeleteData, also the settings)
-├─ ui/                     panel, widget and launcher (HTML/CSS/JS with no dependencies)
-│  ├─ index.html           panel
-│  ├─ js/
-│  │  ├─ i18n.js           interface language: L('English', 'Español'), data-es attributes
-│  │  ├─ state.js          shared state, formatting helpers
-│  │  ├─ main.js           navigation, events, dialogs, backend wiring
-│  │  ├─ charts.js         SVG charts and heatmap
-│  │  └─ views/            summary, usage, accounts, folders, settings
-│  ├─ widget.*             floating widget
-│  ├─ launcher.*           project launcher (Ctrl+Alt+P)
-│  ├─ api.js               adapter: window.api → Tauri commands and the "state" event
-│  ├─ select.js            custom pickers (also inside dialogs)
-│  ├─ pricing.js           estimated cost
-│  ├─ prices.json          price table
-│  └─ styles/              tokens, layout, components and views
+├─ package.json            Node tooling: Vite, TypeScript, ESLint, Prettier, Vitest, Tauri CLI
+├─ vite.config.ts          one entry per window; build → dist/ (embedded in the .exe)
+├─ tsconfig.json           strict TypeScript for ui/src
+├─ eslint.config.js        typed ESLint rules
+├─ .github/workflows/      CI: pages and app checks
+├─ ui/                     the three windows
+│  ├─ index.html           panel        ┐ static texts are data-i18n keys
+│  ├─ widget.html          widget       │ filled from the catalogs
+│  ├─ launcher.html        launcher     ┘ (Ctrl+Alt+P)
+│  ├─ styles/, *.css       tokens, layout, components and views
+│  └─ src/
+│     ├─ bindings.ts       GENERATED: typed commands, events and types of the backend
+│     ├─ lib/
+│     │  ├─ api.ts         bindings + folderCall (errors as { ok: false, error })
+│     │  ├─ i18n.ts        current language, t (texts), apply() for data-i18n
+│     │  ├─ i18n/en.ts     English texts   ┐ same shape,
+│     │  ├─ i18n/es.ts     Spanish texts   ┘ checked by the compiler
+│     │  ├─ format.ts      numbers, dates, durations by language; esc()
+│     │  ├─ usage.ts       token sums of the history
+│     │  ├─ pricing.ts     estimated cost
+│     │  ├─ picker.ts      custom pickers (also inside dialogs)
+│     │  └─ fuzzy.ts       launcher search
+│     ├─ panel/
+│     │  ├─ main.ts        navigation, events, dialogs, backend wiring
+│     │  ├─ state.ts       page state and shared HTML helpers
+│     │  ├─ charts.ts      SVG charts and heatmap
+│     │  └─ views/         summary, usage, accounts, folders, settings
+│     ├─ widget/main.ts    floating widget
+│     ├─ launcher/main.ts  project launcher
+│     └─ **/*.test.ts      Vitest tests
 ├─ src-tauri/
 │  ├─ open.ps1             opens VS Code with an account (embedded in the .exe)
-│  ├─ tauri.conf.json      Tauri configuration
+│  ├─ prices.json          price table (embedded in the .exe)
+│  ├─ tauri.conf.json      Tauri configuration (dev server, dist/, CSP)
 │  └─ src/
-│     ├─ main.rs, lib.rs   startup: plugins, tray, shortcuts, arguments, poller
-│     ├─ engine.rs         shared state and refreshes
+│     ├─ main.rs, lib.rs   startup: plugins, tray, shortcuts, arguments, poller; tauri-specta builder
+│     ├─ engine.rs         shared state (AppState) and refreshes; the "state" event
 │     ├─ commands.rs       commands the pages call (slow work off the main thread)
 │     ├─ i18n.rs           interface language for the Rust side
 │     ├─ accounts.rs       who is signed in and Claude/Codex limits
@@ -515,9 +550,9 @@ vertice-myaa/
 │     ├─ usage.rs          incremental readers of the three histories (+ protobuf/SQLite)
 │     ├─ folders.rs        accounts, projects → account, git status
 │     ├─ shell.rs          Explorer menu and Start-menu shortcuts (--open)
-│     ├─ ui.rs, tray.rs    windows (on-demand panel, widget, launcher), tray and icon
+│     ├─ ui.rs, tray.rs    windows (on-demand panel, widget, launcher), tray and icon; the "goto" event
 │     ├─ notify.rs         limit alerts, "use it or lose it" and weekly summary
-│     ├─ pricing.rs        estimated cost (reads ui/prices.json)
+│     ├─ pricing.rs        estimated cost (reads prices.json)
 │     ├─ backup.rs         settings backup to a cloud folder
 │     ├─ limits.rs         history of limit hits and weekly peaks
 │     ├─ diag.rs           system check in Settings
@@ -534,11 +569,11 @@ Everything in the code, scripts, file names and logs is in English. The **interf
 
 - The choice is saved by the backend in `settings.json`, so the tray and the notifications follow it too. With no choice saved, the Windows display language decides.
 - **Rust**: `i18n::tr("English", "Español")`, or `if i18n::es() { … } else { … }` for texts with arguments.
-- **Pages**: `L('English', 'Español')` in scripts; in HTML, the English text plus a `data-es` (inner HTML) or `data-es-title` / `data-es-aria-label` / `data-es-help` / `data-es-placeholder` attribute.
+- **Pages**: one catalog per language, `ui/src/lib/i18n/en.ts` and `es.ts`. `es.ts` is typed as `Messages` (the shape of `en.ts`), so a missing or extra text, or a function with other arguments, does not compile. Scripts read `t.section.text` (or call `t.section.text(n)` for texts with values); the HTML marks elements with `data-i18n="section.text"` (inner HTML) or `data-i18n-title` / `data-i18n-aria-label` / `data-i18n-help` / `data-i18n-placeholder`. A test checks that every key in the HTML exists in both catalogs.
 - **PowerShell launcher**: receives `-Lang en|es` for its dialogs.
 - **VS Code extension**: `package.nls.json` / `package.nls.es.json` for its manifest, `L()` in `extension.js`.
 
-Adding a third language would mean moving the pairs to per-language catalogs (see the architecture notes).
+Adding a language on the pages: copy `es.ts`, translate it, and add it to `CATALOGS` in `ui/src/lib/i18n.ts` (the Rust side, the launcher and the extension still use English/Spanish pairs).
 
 ---
 
@@ -582,6 +617,7 @@ How:
 
 ## 21. Notable changes
 
+- **2.1.0 — TypeScript pages and a typed contract**: the pages are strict TypeScript ES modules built with Vite (no more global `window.*` objects); the commands, events and every type they exchange are generated from Rust with tauri-specta; texts live in typed per-language catalogs; ESLint, Prettier, Vitest, clippy, rustfmt and a GitHub Actions workflow check every change. Building needs Node.js.
 - **2.1.0 — English code base and bilingual interface**: code, comments, scripts (`install.ps1`, `uninstall.ps1`, `open.ps1`, `install-extension.ps1`), data files and logs in English; interface in English and Spanish with a selector in Settings. Data files and registry keys from earlier versions are migrated on the first start.
 - **It used to be called "AI Tokens"** and was built with Electron. The installer removes its shortcuts and folder; the data stays in `%APPDATA%\com.faro.ai-tokens\`.
 - **2026-12-15 — no copies of sign-ins**: earlier versions kept copies of sign-ins to switch accounts. Not anymore; those copies (`accounts.dat` and the Codex ones inside `.claude-cuentas`) were deleted. Now each project opens with its account.

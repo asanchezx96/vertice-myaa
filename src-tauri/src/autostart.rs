@@ -28,8 +28,12 @@ pub fn migrate() {
 }
 
 #[cfg(not(windows))]
-pub fn enabled() -> bool { false }
+pub fn enabled() -> bool {
+    false
+}
 #[cfg(not(windows))]
-pub fn set(_: bool) -> crate::util::Result<()> { Err("Solo disponible en Windows".into()) }
+pub fn set(_: bool) -> crate::util::Result<()> {
+    Err("Solo disponible en Windows".into())
+}
 #[cfg(not(windows))]
 pub fn migrate() {}

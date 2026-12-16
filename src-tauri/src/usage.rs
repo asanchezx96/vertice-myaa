@@ -98,10 +98,9 @@ fn claude_title(line: &str) -> Option<String> {
         "summary" => v.get("summary").and_then(Value::as_str).and_then(clip_title),
         "user" if v.get("isMeta") != Some(&Value::Bool(true)) => match v.pointer("/message/content")? {
             Value::String(t) => clip_title(t),
-            Value::Array(items) => items
-                .iter()
-                .filter(|i| i.get("type").and_then(Value::as_str) == Some("text"))
-                .find_map(|i| i.get("text").and_then(Value::as_str).and_then(clip_title)),
+            Value::Array(items) => {
+                items.iter().filter(|i| i.get("type").and_then(Value::as_str) == Some("text")).find_map(|i| i.get("text").and_then(Value::as_str).and_then(clip_title))
+            }
             _ => None,
         },
         _ => None,
@@ -350,9 +349,7 @@ impl UsageScanner {
     // ---------- Codex: ~/.codex/sessions/**/rollout-*.jsonl ----------
     fn scan_codex(&mut self) -> bool {
         let mut files = Vec::new();
-        let dirs = paths::get().codex_sessions.iter().cloned()
-            .chain(paths::in_profiles("codex/sessions"))
-            .chain(paths::in_profiles("codex/archived_sessions"));
+        let dirs = paths::get().codex_sessions.iter().cloned().chain(paths::in_profiles("codex/sessions")).chain(paths::in_profiles("codex/archived_sessions"));
         for d in dirs {
             list_files(&d, &|n| n.ends_with(".jsonl"), &mut files);
         }
@@ -815,10 +812,13 @@ mod tests {
     fn claude_history() {
         let dir = tmp_dir("claude");
         let f = dir.join("s.jsonl");
-        let line = |out: i64| format!(
-            r#"{{"type":"assistant","timestamp":"2026-12-15T12:00:00Z","requestId":"r1","cwd":"c:\\p\\vertice","message":{{"id":"m1","model":"claude-opus-5-5","usage":{{"input_tokens":10,"output_tokens":{out},"cache_read_input_tokens":100,"cache_creation_input_tokens":5}}}}}}"#
-        );
-        let ask = r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"<command-name>/x</command-name>"},{"type":"text","text":"Arregla el login\nporfa"}]}}"#;
+        let line = |out: i64| {
+            format!(
+                r#"{{"type":"assistant","timestamp":"2026-12-15T12:00:00Z","requestId":"r1","cwd":"c:\\p\\vertice","message":{{"id":"m1","model":"claude-opus-5-5","usage":{{"input_tokens":10,"output_tokens":{out},"cache_read_input_tokens":100,"cache_creation_input_tokens":5}}}}}}"#
+            )
+        };
+        let ask =
+            r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"<command-name>/x</command-name>"},{"type":"text","text":"Arregla el login\nporfa"}]}}"#;
         fs::write(&f, format!("{ask}\n{}\n{}\n{{\"type\":\"user\"}}\n", line(1), line(7))).unwrap();
         let mut sc = scanner(&dir);
         let (changed, seen) = sc.scan_claude_files(vec![f.clone()]);
@@ -910,14 +910,7 @@ mod tests {
         fs::create_dir_all(&real).unwrap();
         fs::create_dir_all(&acc).unwrap();
         fs::write(real.join("s.jsonl"), "x\n").unwrap();
-        let ok = std::process::Command::new("cmd")
-            .args(["/c", "mklink", "/J"])
-            .arg(acc.join("proj"))
-            .arg(&real)
-            .output()
-            .unwrap()
-            .status
-            .success();
+        let ok = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(acc.join("proj")).arg(&real).output().unwrap().status.success();
         assert!(ok);
         let mut files = Vec::new();
         list_files(&acc, &|n| n.ends_with(".jsonl"), &mut files);

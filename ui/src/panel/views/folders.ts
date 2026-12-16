@@ -1,0 +1,281 @@
+// Panel: Projects (the added folders as a tree, and the detected ones).
+import type { EntryView } from '../../lib/api';
+import { esc, fmt, lastDays, num } from '../../lib/format';
+import { locale, t } from '../../lib/i18n';
+import { pickerHtml, type PickOption, type PickerSpec } from '../../lib/picker';
+import { fmtUsd, price } from '../../lib/pricing';
+import { $, data, ownerOf, projectRows, ui, usdHtml } from '../state';
+
+const loadSet = (key: string): Set<string> => {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
+};
+const folded = loadSet('ffold');
+const hiddenSuggestions = loadSet('sgHide');
+
+/** Account picker for a project (the dialogs use it). */
+export function accountPicker(selected: string, extra: Partial<PickerSpec> = {}): string {
+  const opts: PickOption[] = (data.F?.profiles ?? []).map((p) => ({
+    v: p.id,
+    label: p.name,
+    hint: p.id ? t.folders.own([p.claude && 'Claude', p.codex && 'Codex'].filter((x): x is string => !!x)) : t.folders.mainAccount,
+    color: p.color ?? 'var(--axis)',
+  }));
+  if (selected && !opts.some((o) => o.v === selected)) {
+    opts.push({ v: selected, label: t.common.removedAccount, disabled: true, color: 'var(--critical)' });
+  }
+  return pickerHtml({ value: selected, tag: t.common.account, options: opts, ...extra });
+}
+
+function accountButton(e: EntryView): string {
+  const p = data.F?.profiles.find((x) => x.id === e.profile);
+  const name = p ? p.name : t.common.removedAccount;
+  const color = p ? (p.color ?? 'var(--axis)') : 'var(--critical)';
+  return `<button type="button" class="pick-btn facct" data-f-change="${esc(e.path)}" title="${esc(t.folders.accountTitle)}">
+      <span class="pick-tag">${t.common.account}</span><span class="dot" style="background:${color}"></span><span class="pick-cur">${esc(name)}</span><span class="facct-lock">${t.folders.change}</span>
+    </button>`;
+}
+
+/** Size of the context files loaded with every message, and what that costs in cache reads. */
+function memoryHtml(e: EntryView): string {
+  const m = data.MEM[e.path];
+  const usage = data.S?.usage;
+  if (!m || !usage) return '';
+  const tk = {
+    claude: m.claude.reduce((n, f) => n + f.tokens, 0),
+    codex: m.codex.reduce((n, f) => n + f.tokens, 0),
+  };
+  if (!tk.claude && !tk.codex) return '';
+  let usd = 0;
+  let calls = 0;
+  const days = lastDays(30);
+  for (const [path, tools] of Object.entries(usage.projects)) {
+    if (ownerOf(path) !== e) continue;
+    for (const tool of ['claude', 'codex'] as const) {
+      const agg = tools[tool];
+      if (!tk[tool] || !agg) continue;
+      for (const d of days) {
+        for (const [model, r] of Object.entries(agg[d] ?? {})) {
+          const p = price(model);
+          calls += r.n;
+          if (p) usd += (r.n * tk[tool] * p.cr) / 1e6;
+        }
+      }
+    }
+  }
+  const list = [
+    ...m.claude.map((f) => `Claude · ${f.file} · ${fmt(f.tokens)}`),
+    ...m.codex.map((f) => `Codex · ${f.file} · ${fmt(f.tokens)}`),
+  ].join('\n');
+  const big = tk.claude > 10000 || tk.codex > 10000;
+  const tip = t.folders.memoryTip(list, num(calls), fmtUsd(usd), big);
+  const size = `${fmt(tk.claude || tk.codex)}${tk.claude && tk.codex ? ` + ${fmt(tk.codex)}` : ''}`;
+  return `<span class="fmem${big ? ' big' : ''}" title="${esc(tip)}">📄 ${size} tok${usd >= 0.01 ? ` · ≈ ${fmtUsd(usd)}${t.common.perMonth}` : ''}</span>`;
+}
+
+type FolderUse = Map<string, { tok: number; usd: number; unpriced: number }>;
+
+function folderUsage(): FolderUse {
+  const out: FolderUse = new Map();
+  for (const r of projectRows(lastDays(30))) {
+    const e = ownerOf(r.path);
+    if (!e) continue;
+    const u = out.get(e.path) ?? { tok: 0, usd: 0, unpriced: 0 };
+    u.tok += r.tok;
+    u.usd += r.usd;
+    u.unpriced += r.unpriced;
+    out.set(e.path, u);
+  }
+  return out;
+}
+
+function gitHtml(e: EntryView): string {
+  const g = data.GIT[e.path];
+  if (!g || !ui.tech) return '';
+  const f = t.folders;
+  const title = [
+    f.branch(g.branch),
+    g.changes ? f.changedFiles(g.changes) : f.noChanges,
+    g.ahead ? f.toPush(g.ahead) : '',
+    g.behind ? f.toPull(g.behind) : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return `<span class="fgit${g.changes || g.ahead ? ' dirty' : ''}" title="${esc(title)}">⎇ ${esc(g.branch)}${g.changes ? ` · ${g.changes}` : ''}${g.ahead ? ` ↑${g.ahead}` : ''}${g.behind ? ` ↓${g.behind}` : ''}</span>`;
+}
+
+function folderRow(e: EntryView, use: FolderUse | null): string {
+  const u = use?.get(e.path);
+  const usage = u ? `<span class="fuse" title="${esc(t.folders.activityTitle)}">${fmt(u.tok)} tok · ${usdHtml(u)}</span>` : '';
+  const warn: string[] = [];
+  if (!e.exists) warn.push(t.folders.notFound);
+  if (e.missing) warn.push(t.folders.accountRemoved);
+  return `<div class="frow">
+      <span class="fname" title="${esc(e.path)}">
+        <span>${e.kind === 'workspace' ? '🗂' : '📁'}</span>
+        <b>${esc(e.name)}</b>
+        ${warn.length ? `<span class="warn">${warn.join(' · ')}</span>` : ''}${gitHtml(e)}${usage}${ui.tech ? memoryHtml(e) : ''}
+      </span>
+      <div class="facts">
+        ${accountButton(e)}
+        <button class="fopen" data-f-open="${esc(e.path)}"${e.exists && !e.missing ? '' : ' disabled'}>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3h7v7M13 3 4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>${t.folders.open}
+        </button>
+      </div>
+      <button class="icon-btn danger" title="${esc(t.folders.removeTitle)}" data-f-del="${esc(e.path)}">✕</button>
+    </div>`;
+}
+
+interface TreeNode {
+  name: string;
+  path: string;
+  entry?: EntryView;
+  kids: Map<string, TreeNode>;
+}
+
+export interface FolderNode {
+  name: string;
+  path: string;
+  entry: EntryView | undefined;
+  kids: FolderNode[];
+  /** Added folders in this node and below. */
+  count: number;
+}
+
+/**
+ * The added folders as a tree of their paths. Chains of folders with a single child are
+ * joined into one node ("C:\\work\\clients"); added folders go after the groups.
+ */
+export function folderTree(entries: EntryView[], loc: string = locale()): FolderNode[] {
+  const root: TreeNode = { name: '', path: '', kids: new Map() };
+  for (const e of entries) {
+    let n = root;
+    let acc = '';
+    for (const seg of e.path.split(/[\\/]/).filter(Boolean)) {
+      acc = acc ? `${acc}\\${seg}` : seg;
+      const k = seg.toLowerCase();
+      let next = n.kids.get(k);
+      if (!next) n.kids.set(k, (next = { name: seg, path: acc, kids: new Map() }));
+      n = next;
+    }
+    n.entry = e;
+  }
+  const shape = (n: TreeNode): FolderNode => {
+    let cur = n;
+    let name = n.name;
+    while (!cur.entry && cur.kids.size === 1) {
+      const only = [...cur.kids.values()][0];
+      if (!only || (only.entry && !only.kids.size)) break;
+      cur = only;
+      name += `\\${cur.name}`;
+    }
+    const kids = [...cur.kids.values()]
+      .map(shape)
+      .sort((a, b) => Number(!!a.entry) - Number(!!b.entry) || a.name.localeCompare(b.name, loc, { sensitivity: 'base' }));
+    return { name, path: cur.path, entry: cur.entry, kids, count: (cur.entry ? 1 : 0) + kids.reduce((s, k) => s + k.count, 0) };
+  };
+  return [...root.kids.values()].map(shape);
+}
+
+function folderNode(n: FolderNode, use: FolderUse | null): string {
+  const kids = n.kids.length ? `<div class="fkids">${n.kids.map((k) => folderNode(k, use)).join('')}</div>` : '';
+  if (n.entry) return folderRow(n.entry, use) + kids;
+  const shut = !ui.folderQuery && folded.has(n.path);
+  return `<div class="fgroup${shut ? ' shut' : ''}">
+      <button class="fghead" data-f-fold="${esc(n.path)}" aria-expanded="${!shut}" title="${esc(n.path)}">
+        <span class="fcaret" aria-hidden="true"></span><span>${shut ? '📁' : '📂'}</span><b>${esc(n.name)}</b><span class="fcount">${n.count}</span>
+      </button>${kids}
+    </div>`;
+}
+
+export function render(): void {
+  const F = data.F;
+  if (!F) return;
+  const f = t.folders;
+  const use = data.S ? folderUsage() : null;
+  const q = ui.folderQuery.trim().toLowerCase();
+  const list = q ? F.entries.filter((e) => e.name.toLowerCase().includes(q) || e.path.toLowerCase().includes(q)) : F.entries;
+
+  const sugg = data.SG.filter((x) => !hiddenSuggestions.has(x.path));
+  const counts: [string, string][] = [
+    ['#tabMineCount', String(F.entries.length)],
+    ['#tabSuggCount', String(sugg.length)],
+    ['#badgeFolders', sugg.length ? String(sugg.length) : ''],
+  ];
+  for (const [sel, txt] of counts) {
+    const el = document.querySelector(sel);
+    if (el) el.textContent = txt;
+  }
+
+  // Keep the search box focused while the user types.
+  const active = document.activeElement;
+  const typing = active instanceof HTMLInputElement && active.id === 'folderSearch';
+  const caret = typing ? active.selectionStart : null;
+
+  const has = F.entries.length > 0;
+  const toolbar = `<div class="f-toolbar" style="margin-bottom:14px">
+        <button class="btn primary" data-f-add="folder">${f.addFolder}</button>
+        <button class="btn" data-f-add="workspace" title="${esc(f.workspaceTitle)}">+ Workspace</button>
+        ${has ? `<input id="folderSearch" class="f-search" type="search" placeholder="${esc(f.filter)}" value="${esc(ui.folderQuery)}" aria-label="${esc(f.filterLabel)}">` : ''}
+        ${has ? `<button class="btn small" style="margin-left:auto" data-f-reopen title="${esc(f.syncTitle)}">${t.common.syncWindows}</button>` : ''}
+      </div>`;
+  const tree = !has
+    ? `<div class="empty-state">
+            <div class="empty-ico">📁</div>
+            <b>${f.empty}</b>
+            <span class="muted">${f.emptyText}</span>
+            <button class="btn primary" style="margin-top:6px" data-f-add="folder">${f.addFirst}</button>
+          </div>`
+    : list.length
+      ? `<div class="ftree">${folderTree(list)
+          .map((n) => folderNode(n, use))
+          .join('')}</div>`
+      : `<div class="empty-state"><div class="empty-ico">🔍</div><b>${f.noMatches}</b><span class="muted">${f.noMatchesText}</span></div>`;
+  const tip = has ? `<div class="callout" style="margin-top:14px"><span>💡</span><span>${f.openTip}</span></div>` : '';
+  $('#fgroups').innerHTML = toolbar + tree + tip;
+
+  if (typing) {
+    const inp = document.querySelector<HTMLInputElement>('#folderSearch');
+    if (inp) {
+      inp.focus();
+      if (caret != null) inp.setSelectionRange(caret, caret);
+    }
+  }
+
+  $('#fsuggest').innerHTML = sugg.length
+    ? `<div class="panel-head">
+          <div><h2>${f.detected}</h2><p class="panel-sub">${f.detectedSub}</p></div>
+        </div>
+        <div>${sugg
+          .map(
+            (x) => `<div class="srow">
+          <span class="fname" title="${esc(x.path)}"><span>📁</span><b>${esc(x.name)}</b> <span class="ppath">${esc(x.path)}</span></span>
+          <span class="muted fuse">${fmt(x.tokens)} tokens</span>
+          <button class="btn small primary" data-sg-add="${esc(x.path)}">${f.add}</button>
+          <button class="icon-btn" title="${esc(f.hide)}" data-sg-hide="${esc(x.path)}">✕</button>
+        </div>`,
+          )
+          .join('')}</div>`
+    : `<div class="empty-state">
+          <div class="empty-ico">✓</div>
+          <b>${f.caughtUp}</b>
+          <span class="muted">${f.caughtUpText}</span>
+        </div>`;
+}
+
+export function toggleFold(path: string): void {
+  if (folded.has(path)) folded.delete(path);
+  else folded.add(path);
+  localStorage.setItem('ffold', JSON.stringify([...folded]));
+  render();
+}
+
+export function hideSuggestion(path: string): void {
+  hiddenSuggestions.add(path);
+  localStorage.setItem('sgHide', JSON.stringify([...hiddenSuggestions]));
+  render();
+}

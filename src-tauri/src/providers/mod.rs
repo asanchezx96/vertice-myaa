@@ -16,6 +16,8 @@ use crate::util::{AppError, Result};
 pub struct LimitWindow {
     pub key: String,
     pub label: String,
+    /// Share of the limit used, 0–100.
+    #[specta(type = specta_typescript::Number)]
     pub pct: f64,
     pub resets_at: Option<i64>,
     /// Length of the window (300 = 5 h, 10080 = weekly), when the tool says it.

@@ -1,6 +1,6 @@
 //! Interface language (English or Spanish) for everything the Rust side shows: the tray
 //! menu, notifications, dialogs, diagnostics and error messages. The pages translate
-//! themselves (ui/js/i18n.js) and follow the same setting, kept in settings.json.
+//! themselves (ui/src/lib/i18n.ts) and follow the same setting, kept in settings.json.
 //!
 //! Strings stay next to the code that uses them: `tr("English", "Español")`, or
 //! `if es() { format!(…) } else { format!(…) }` when there are arguments.
@@ -21,12 +21,20 @@ pub fn es() -> bool {
 
 /// The English or the Spanish text, by the current language.
 pub fn tr(en: &'static str, es_text: &'static str) -> &'static str {
-    if es() { es_text } else { en }
+    if es() {
+        es_text
+    } else {
+        en
+    }
 }
 
 /// "en" or "es".
 pub fn lang() -> &'static str {
-    if es() { "es" } else { "en" }
+    if es() {
+        "es"
+    } else {
+        "en"
+    }
 }
 
 /// Reads settings.json; with no choice saved yet, follows the Windows display language.

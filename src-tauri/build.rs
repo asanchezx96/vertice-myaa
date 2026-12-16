@@ -1,7 +1,6 @@
 fn main() {
-    // open.ps1 is embedded in the binary (see folders.rs): rebuild when it changes.
+    // open.ps1 and the price table are embedded in the binary: rebuild when they change.
     println!("cargo:rerun-if-changed=open.ps1");
-    // The page (../ui) is embedded too: rebuild when any of its files change.
-    println!("cargo:rerun-if-changed=../ui");
+    println!("cargo:rerun-if-changed=prices.json");
     tauri_build::build()
 }

@@ -1,26 +1,33 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Vértice — Open project</title>
-  <link rel="stylesheet" href="launcher.css">
-</head>
-<body>
-  <div class="box">
-    <div class="search-bar">
-      <svg class="sico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="q" type="text" placeholder="Search a project to open in VS Code…" data-es-placeholder="Buscar proyecto para abrir en VS Code…" autocomplete="off" spellcheck="false" aria-label="Search project" data-es-aria-label="Buscar proyecto">
+  <head>
+    <meta charset="utf-8" />
+    <title data-i18n="launcher.title">Vértice</title>
+  </head>
+  <body>
+    <div class="box">
+      <div class="search-bar">
+        <svg class="sico" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.5-3.5" />
+        </svg>
+        <input
+          id="q"
+          type="text"
+          data-i18n-placeholder="launcher.search"
+          data-i18n-aria-label="launcher.searchLabel"
+          autocomplete="off"
+          spellcheck="false"
+        />
+      </div>
+      <ul id="list" role="listbox"></ul>
+      <div id="warn" class="warn" hidden></div>
+      <div class="foot">
+        <span data-i18n="launcher.navigate"></span>
+        <span data-i18n="launcher.open"></span>
+        <span data-i18n="launcher.close"></span>
+      </div>
     </div>
-    <ul id="list" role="listbox"></ul>
-    <div id="warn" class="warn" hidden></div>
-    <div class="foot">
-      <span data-es="&lt;kbd&gt;↑&lt;/kbd&gt;&lt;kbd&gt;↓&lt;/kbd&gt; navegar"><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
-      <span data-es="&lt;kbd&gt;Enter&lt;/kbd&gt; abrir con su cuenta"><kbd>Enter</kbd> open with its account</span>
-      <span data-es="&lt;kbd&gt;Esc&lt;/kbd&gt; cerrar"><kbd>Esc</kbd> close</span>
-    </div>
-  </div>
-  <script src="js/i18n.js"></script>
-  <script src="api.js"></script>
-  <script src="launcher.js"></script>
-</body>
+    <script type="module" src="/src/launcher/main.ts"></script>
+  </body>
 </html>

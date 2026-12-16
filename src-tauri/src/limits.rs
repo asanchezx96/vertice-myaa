@@ -3,6 +3,7 @@
 //!  - each time a limit reached 100 % and how long it stayed there (until its reset, or
 //!    until the reading says otherwise);
 //!  - the highest point of each week.
+//!
 //! Built from the same readings the panel shows, kept in limit-hits.json for 90 days.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -65,9 +66,7 @@ pub fn record(d: &mut Data, s: &Value, now: i64) -> Vec<Hit> {
     for h in d.hits.iter_mut().filter(|h| h.end.is_none()) {
         let still = h.resets > now
             && ws.iter().any(|(t, id, w, _)| {
-                format!("{t}|{id}|{}", w["key"].as_str().unwrap_or("")) == h.who
-                    && w["resetsAt"].as_i64() == Some(h.resets)
-                    && w["pct"].as_f64().unwrap_or(0.0) >= FULL
+                format!("{t}|{id}|{}", w["key"].as_str().unwrap_or("")) == h.who && w["resetsAt"].as_i64() == Some(h.resets) && w["pct"].as_f64().unwrap_or(0.0) >= FULL
             });
         if !still {
             h.end = Some(now.min(h.resets));
@@ -96,6 +95,7 @@ pub fn record(d: &mut Data, s: &Value, now: i64) -> Vec<Hit> {
 #[derive(Serialize, specta::Type, Clone, Debug, PartialEq)]
 pub struct WeekPeak {
     pub resets: i64,
+    #[specta(type = specta_typescript::Number)]
     pub pct: f64,
 }
 
@@ -118,7 +118,7 @@ pub struct LimitStat {
 /// stop, and the weekly peaks (newest first).
 pub fn stats(d: &Data, now: i64) -> BTreeMap<String, LimitStat> {
     let mut out: BTreeMap<String, LimitStat> = BTreeMap::new();
-    let acct = |who: &str| who.rsplitn(2, '|').nth(1).unwrap_or("").to_string();
+    let acct = |who: &str| who.rsplit_once('|').map_or("", |(a, _)| a).to_string();
     for h in d.hits.iter().filter(|h| h.start > now - STATS_MS) {
         let e = out.entry(acct(&h.who)).or_default();
         let ms = h.end.unwrap_or(now.min(h.resets)) - h.start;
@@ -134,7 +134,7 @@ pub fn stats(d: &Data, now: i64) -> BTreeMap<String, LimitStat> {
         weeks.entry(who.to_string()).or_default().push((r, *pct));
     }
     for (who, mut list) in weeks {
-        list.sort_by(|a, b| b.0.cmp(&a.0));
+        list.sort_by_key(|w| std::cmp::Reverse(w.0));
         out.entry(who).or_default().weeks = list.iter().take(WEEKS).map(|&(resets, pct)| WeekPeak { resets, pct }).collect();
     }
     out

@@ -6,6 +6,7 @@
 //!    menu (a top-level item there needs a packaged app, which this is not);
 //!  - one Start-menu shortcut per added folder, in "VS Code (Vértice)", so typing the
 //!    project's name in Start opens it.
+//!
 //! Labels follow the interface language; they are written again at every start and when
 //! the language changes.
 use std::path::PathBuf;
@@ -26,11 +27,7 @@ const APP: &str = "Software\\Classes\\Applications\\vertice.exe";
 const OLD_APP: &str = "Software\\Classes\\Applications\\ai-tokens.exe";
 const OPEN_WITH: &str = "Software\\Classes\\.code-workspace\\OpenWithProgids";
 /// (registry key under HKCU\Software\Classes, placeholder Explorer fills in)
-const MENUS: [(&str, &str); 3] = [
-    ("Directory\\shell", "%1"),
-    ("Directory\\Background\\shell", "%V"),
-    ("SystemFileAssociations\\.code-workspace\\shell", "%1"),
-];
+const MENUS: [(&str, &str); 3] = [("Directory\\shell", "%1"), ("Directory\\Background\\shell", "%V"), ("SystemFileAssociations\\.code-workspace\\shell", "%1")];
 
 fn label() -> &'static str {
     tr("Open in VS Code with its account", "Abrir en VS Code con su cuenta")
@@ -47,7 +44,11 @@ fn exe() -> String {
 /// VS Code's own icon for the menu item and the shortcuts, when it is installed per user.
 fn code_icon() -> String {
     let p = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default().join("Programs\\Microsoft VS Code\\Code.exe");
-    if p.exists() { p.display().to_string() } else { exe() }
+    if p.exists() {
+        p.display().to_string()
+    } else {
+        exe()
+    }
 }
 
 fn key(base: &str) -> String {
@@ -109,11 +110,17 @@ pub fn set_explorer(on: bool) -> Result<()> {
 }
 
 #[cfg(not(windows))]
-pub fn explorer_enabled() -> bool { false }
+pub fn explorer_enabled() -> bool {
+    false
+}
 #[cfg(not(windows))]
-pub fn explorer_present() -> bool { false }
+pub fn explorer_present() -> bool {
+    false
+}
 #[cfg(not(windows))]
-pub fn set_explorer(_: bool) -> Result<()> { Err(tr("Only available on Windows", "Solo disponible en Windows").into()) }
+pub fn set_explorer(_: bool) -> Result<()> {
+    Err(tr("Only available on Windows", "Solo disponible en Windows").into())
+}
 
 pub struct Shortcut {
     pub name: String,

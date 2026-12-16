@@ -5,6 +5,7 @@
 //!  - each extra one: ~/.claude-cuentas/<id>/claude and/or .../codex. The user signs in
 //!    once inside Claude Code / Codex in a window opened with that account, and the tool
 //!    keeps (and refreshes) its own login there. The app never touches those logins.
+//!
 //! An extra account can have its own Claude, its own Codex or both; a tool it does not
 //! have uses the normal one.
 //!
@@ -153,6 +154,8 @@ fn git_info(dir: &Path) -> Option<GitInfo> {
 pub struct View {
     profiles: Vec<ProfileView>,
     entries: Vec<EntryView>,
+    /// Monthly price (USD) by "<account id>|<tool>".
+    #[specta(type = std::collections::BTreeMap<String, specta_typescript::Number>)]
     plans: std::collections::BTreeMap<String, f64>,
 }
 
@@ -327,20 +330,18 @@ impl Folders {
     }
 
     pub fn normal_name(&self) -> &str {
-        if self.cfg.normal_name.is_empty() { "Normal" } else { &self.cfg.normal_name }
+        if self.cfg.normal_name.is_empty() {
+            "Normal"
+        } else {
+            &self.cfg.normal_name
+        }
     }
 
     /// Every sign-in place to read: the normal one first.
     pub fn places(&self) -> Vec<Place> {
         let p = paths::get();
-        let mut out = vec![Place {
-            id: String::new(),
-            name: self.normal_name().into(),
-            claude_dir: p.claude_dir.clone(),
-            codex_dir: p.codex_dir.clone(),
-            own_claude: true,
-            own_codex: true,
-        }];
+        let mut out =
+            vec![Place { id: String::new(), name: self.normal_name().into(), claude_dir: p.claude_dir.clone(), codex_dir: p.codex_dir.clone(), own_claude: true, own_codex: true }];
         for pr in &self.cfg.profiles {
             let base = profile_dir(&pr.id);
             out.push(Place {
@@ -357,13 +358,7 @@ impl Folders {
 
     pub fn view(&self) -> View {
         let mut profiles = vec![ProfileView { id: String::new(), name: self.normal_name().into(), claude: true, codex: true, color: None }];
-        profiles.extend(self.cfg.profiles.iter().map(|p| ProfileView {
-            id: p.id.clone(),
-            name: p.name.clone(),
-            claude: p.claude,
-            codex: p.codex,
-            color: Some(color_of(&p.id)),
-        }));
+        profiles.extend(self.cfg.profiles.iter().map(|p| ProfileView { id: p.id.clone(), name: p.name.clone(), claude: p.claude, codex: p.codex, color: Some(color_of(&p.id)) }));
         let entries = self
             .cfg
             .entries
@@ -551,7 +546,7 @@ impl Folders {
         self.check(id)?;
         let mut args = self.account_args(id)?;
         args.push("-Empty".into());
-        self.launch(&paths::get().accounts_base.parent().unwrap_or(Path::new("C:\\")).to_path_buf(), &args)
+        self.launch(paths::get().accounts_base.parent().unwrap_or(Path::new("C:\\")), &args)
     }
 
     fn account_args(&self, id: &str) -> Result<Vec<String>> {
@@ -590,7 +585,7 @@ impl Folders {
             })
             .map(|(p, t)| Suggestion { name: display_name(&p), path: p.display().to_string(), tokens: t })
             .collect();
-        out.sort_by(|a, b| b.tokens.cmp(&a.tokens));
+        out.sort_by_key(|s| std::cmp::Reverse(s.tokens));
         out.truncate(max);
         out
     }
