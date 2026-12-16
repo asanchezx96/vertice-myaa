@@ -19,7 +19,7 @@ const PROJECT_DAYS: i64 = 90;
 /// enough to say the format changed.
 const FORMAT_MIN_LINES: u32 = 20;
 
-#[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq, specta::Type)]
 pub struct Counts {
     #[serde(rename = "in")]
     pub input: i64,
@@ -44,7 +44,7 @@ fn add(agg: &mut Agg, day: &str, model: &str, u: &Counts, sign: i64, count_req: 
 }
 
 /// Tokens in one hour: all (with cache) and input + output only.
-#[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq, specta::Type)]
 pub struct Hr {
     pub a: i64,
     pub io: i64,
@@ -167,7 +167,7 @@ struct Cache {
     gemini: HashMap<String, GeminiFile>,
 }
 
-#[derive(Serialize, Default, Clone)]
+#[derive(Serialize, Default, Clone, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Summary {
     pub claude: Agg,
@@ -182,7 +182,7 @@ pub struct Summary {
     pub sessions: Vec<SessionView>,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, specta::Type)]
 pub struct SessionView {
     pub tool: &'static str,
     /// File name without extension (the tool's conversation id).

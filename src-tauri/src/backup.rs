@@ -38,13 +38,25 @@ pub struct Backup {
     cfg: Mutex<BackupCfg>,
 }
 
-#[derive(Serialize)]
+/// What Settings shows about the backup.
+#[derive(Serialize, specta::Type)]
+pub struct BackupView {
+    pub dir: Option<PathBuf>,
+    pub auto: bool,
+    pub last: Option<i64>,
+    /// Cloud folders found on this computer.
+    pub places: Vec<Place>,
+    /// Copies in the chosen folder (from any computer).
+    pub saved: Vec<Saved>,
+}
+
+#[derive(Serialize, specta::Type)]
 pub struct Place {
     pub name: String,
     pub path: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 pub struct Saved {
     pub path: String,
     pub machine: String,
@@ -122,13 +134,15 @@ impl Backup {
         sha1_smol::Sha1::from(s.to_string()).digest().to_string()
     }
 
-    pub fn view(&self) -> Value {
+    pub fn view(&self) -> BackupView {
         let c = lock(&self.cfg).clone();
-        json!({
-            "dir": c.dir, "auto": c.auto, "last": c.last,
-            "places": places(),
-            "saved": c.dir.as_deref().map(list).unwrap_or_default(),
-        })
+        BackupView {
+            saved: c.dir.as_deref().map(list).unwrap_or_default(),
+            dir: c.dir,
+            auto: c.auto,
+            last: c.last,
+            places: places(),
+        }
     }
 
     pub fn set(&self, dir: Option<PathBuf>, auto: bool) -> Result<()> {

@@ -5,13 +5,17 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
-use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager};
+use serde::Serialize;
+use serde_json::Value;
+use tauri::{AppHandle, Manager};
+use tauri_specta::Event;
 
 use crate::i18n::{es, tr};
 use crate::accounts::{claude_info, codex_info, ToolInfo};
 use crate::folders::Folders;
-use crate::providers::{gemini, Live};
+use crate::limits::LimitStat;
+use crate::pricing::PriceTable;
+use crate::providers::{gemini, LimitWindow, Live};
 use crate::usage::{Summary, UsageScanner};
 use crate::util::{log, now_ms, Result};
 
@@ -54,10 +58,115 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn tool_json(info: Option<&ToolInfo>, own: bool) -> Value {
-    let mut v = serde_json::to_value(info.cloned().unwrap_or_default()).unwrap_or(Value::Null);
-    v["own"] = json!(own);
-    v
+// ---------------- what the pages get (see ui/src/bindings.ts) ----------------
+
+/// Everything the panel, the widget, the launcher and the tray show. Sent by `state_get`,
+/// returned by every command that changes it, and pushed with the `state` event.
+#[derive(Serialize, specta::Type, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AppState {
+    pub generated_at: i64,
+    pub last_scan_at: i64,
+    /// History that could not be read, by tool.
+    pub usage_errors: BTreeMap<String, String>,
+    /// Each account (the normal one first) with its Claude and Codex info.
+    pub accounts: Vec<Account>,
+    pub providers: Providers,
+    /// Token history; None until the first scan finishes.
+    pub usage: Option<Summary>,
+    pub autostart: bool,
+    /// Interface language: "en" or "es".
+    pub lang: String,
+    pub explorer: bool,
+    pub start_menu: bool,
+    pub hotkey: String,
+    pub launcher_hotkey: String,
+    pub prices: PriceTable,
+    pub widget: bool,
+    pub notify: bool,
+    pub weekly: bool,
+    /// By "tool|account id".
+    pub limit_stats: BTreeMap<String, LimitStat>,
+    pub stale_days: i64,
+    /// Last projects opened that still exist, newest first.
+    pub recent: Vec<Recent>,
+}
+
+#[derive(Serialize, specta::Type, Clone)]
+pub struct Account {
+    /// "" for the normal account.
+    pub id: String,
+    pub name: String,
+    pub normal: bool,
+    pub claude: ToolView,
+    pub codex: ToolView,
+}
+
+/// What a tool wrote about one account's sign-in place.
+#[derive(Serialize, specta::Type, Clone)]
+pub struct ToolView {
+    #[serde(flatten)]
+    pub info: ToolInfo,
+    /// The account has its own sign-in place for this tool (otherwise it uses the normal one).
+    pub own: bool,
+}
+
+#[derive(Serialize, specta::Type, Clone, Default)]
+pub struct Providers {
+    pub claude: Provider,
+    pub codex: Provider,
+    pub gemini: Provider,
+}
+
+/// One entry per distinct sign-in place of a tool; the most recently used is `active`
+/// (the widget and the tray show that one).
+#[derive(Serialize, specta::Type, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Provider {
+    pub name: String,
+    pub profiles: Vec<ProviderProfile>,
+    /// Why the live quota could not be read (Gemini only).
+    pub live_error: Option<String>,
+}
+
+#[derive(Serialize, specta::Type, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderProfile {
+    pub id: String,
+    pub label: String,
+    pub email: Option<String>,
+    pub plan: Option<String>,
+    pub signed_in: bool,
+    pub active: bool,
+    pub live: ProfileLive,
+}
+
+#[derive(Serialize, specta::Type, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileLive {
+    pub windows: Vec<LimitWindow>,
+    /// Extra lines the tool reports (Gemini model quotas).
+    pub extra: Vec<String>,
+    pub fetched_at: Option<i64>,
+}
+
+#[derive(Serialize, specta::Type, Clone)]
+pub struct Recent {
+    pub path: String,
+    pub name: String,
+}
+
+fn tool_view(info: Option<&ToolInfo>, own: bool) -> ToolView {
+    ToolView { info: info.cloned().unwrap_or_default(), own }
+}
+
+/// Marks the most recently read profile as the active one.
+fn provider(name: &str, mut profiles: Vec<ProviderProfile>, live_error: Option<String>) -> Provider {
+    let newest = profiles.iter().enumerate().max_by_key(|(_, p)| p.live.fetched_at.unwrap_or(0)).map(|(i, _)| i);
+    for (i, p) in profiles.iter_mut().enumerate() {
+        p.active = Some(i) == newest;
+    }
+    Provider { name: name.into(), profiles, live_error }
 }
 
 impl Core {
@@ -77,62 +186,72 @@ impl Core {
     ///  - `accounts`: each account (normal first) with its Claude and Codex info;
     ///  - `providers.<tool>.profiles`: one entry per distinct sign-in place of that tool,
     ///    the most recently used marked `active` (the widget and the tray show that one).
-    pub fn state(&self) -> Value {
+    pub fn state(&self) -> AppState {
         let places = lock(&self.folders).places();
         let local = lock(&self.local);
         let mut accounts = Vec::new();
-        let mut per_tool: [Vec<Value>; 2] = [Vec::new(), Vec::new()];
+        let mut per_tool: [Vec<ProviderProfile>; 2] = [Vec::new(), Vec::new()];
         for pl in &places {
             let c = local.claude.get(&pl.id);
             let x = local.codex.get(&pl.id);
-            accounts.push(json!({
-                "id": pl.id, "name": pl.name, "normal": pl.id.is_empty(),
-                "claude": tool_json(c, pl.own_claude), "codex": tool_json(x, pl.own_codex),
-            }));
+            accounts.push(Account {
+                id: pl.id.clone(),
+                name: pl.name.clone(),
+                normal: pl.id.is_empty(),
+                claude: tool_view(c, pl.own_claude),
+                codex: tool_view(x, pl.own_codex),
+            });
             for (i, (own, info)) in [(pl.own_claude, c), (pl.own_codex, x)].into_iter().enumerate() {
                 let Some(info) = info.filter(|_| own) else { continue };
-                per_tool[i].push(json!({
-                    "id": pl.id, "label": pl.name, "email": info.email, "plan": info.plan, "signedIn": info.signed_in,
-                    "live": { "windows": info.windows, "fetchedAt": info.fetched_at },
-                }));
+                per_tool[i].push(ProviderProfile {
+                    id: pl.id.clone(),
+                    label: pl.name.clone(),
+                    email: Some(info.email.clone()),
+                    plan: Some(info.plan.clone()),
+                    signed_in: info.signed_in,
+                    active: false,
+                    live: ProfileLive { windows: info.windows.clone(), extra: Vec::new(), fetched_at: info.fetched_at },
+                });
             }
         }
-        let mut providers = serde_json::Map::new();
-        for (key, name, mut list) in [("claude", "Claude", per_tool[0].clone()), ("codex", "Codex", per_tool[1].clone())] {
-            let newest = list.iter().enumerate().max_by_key(|(_, p)| p["live"]["fetchedAt"].as_i64().unwrap_or(0)).map(|(i, _)| i);
-            for (i, p) in list.iter_mut().enumerate() {
-                p["active"] = json!(Some(i) == newest);
-            }
-            providers.insert(key.into(), json!({ "name": name, "profiles": list }));
-        }
-        let gem: Vec<Value> = local
+        let [claude, codex] = per_tool;
+        let gemini: Vec<ProviderProfile> = local
             .gemini
             .iter()
-            .map(|(l, at)| {
-                json!({
-                    "id": "gemini", "label": "", "email": l.email, "plan": l.plan, "signedIn": true, "active": true,
-                    "live": { "windows": l.windows, "extra": l.extra, "fetchedAt": at },
-                })
+            .map(|(l, at)| ProviderProfile {
+                id: "gemini".into(),
+                label: String::new(),
+                email: l.email.clone(),
+                plan: l.plan.clone(),
+                signed_in: true,
+                active: true,
+                live: ProfileLive { windows: l.windows.clone(), extra: l.extra.clone(), fetched_at: Some(*at) },
             })
             .collect();
-        providers.insert("gemini".into(), json!({ "name": "Gemini", "profiles": gem, "liveError": local.gemini_error }));
+        let providers = Providers {
+            claude: provider("Claude", claude, None),
+            codex: provider("Codex", codex, None),
+            gemini: provider("Gemini", gemini, local.gemini_error.clone()),
+        };
         drop(local);
         let usage = lock(&self.usage);
-        json!({
-            "generatedAt": now_ms(),
-            "lastScanAt": usage.last_scan,
-            "usageErrors": usage.errors,
-            "accounts": accounts,
-            "providers": providers,
-            "usage": usage.summary,
-            "autostart": crate::autostart::enabled(),
-            "lang": crate::i18n::lang(),
-            "explorer": crate::shell::explorer_enabled(),
-            "startMenu": lock(&self.folders).start_menu(),
-            "hotkey": HOTKEY_LABEL,
-            "launcherHotkey": LAUNCHER_HOTKEY_LABEL,
-            "prices": crate::pricing::table_json(),
-        })
+        AppState {
+            generated_at: now_ms(),
+            last_scan_at: usage.last_scan,
+            usage_errors: usage.errors.clone(),
+            accounts,
+            providers,
+            usage: usage.summary.clone(),
+            autostart: crate::autostart::enabled(),
+            lang: crate::i18n::lang().into(),
+            explorer: crate::shell::explorer_enabled(),
+            start_menu: lock(&self.folders).start_menu(),
+            hotkey: HOTKEY_LABEL.into(),
+            launcher_hotkey: LAUNCHER_HOTKEY_LABEL.into(),
+            prices: crate::pricing::table().clone(),
+            stale_days: STALE_DAYS,
+            ..AppState::default()
+        }
     }
 
     /// Remembers an opened project for the tray's "Recent" list.
@@ -263,22 +382,21 @@ impl Core {
     }
 }
 
-/// State plus what only the app handle knows (whether the widget is shown).
-pub fn state_for(app: &AppHandle) -> Value {
-    let mut s = app.state::<std::sync::Arc<Core>>().state();
-    s["widget"] = json!(crate::ui::widget_visible(app));
-    s["notify"] = json!(app.try_state::<crate::notify::Notifier>().is_some_and(|n| n.enabled()));
-    s["weekly"] = json!(app.try_state::<crate::notify::Notifier>().is_some_and(|n| n.weekly_enabled()));
-    s["limitStats"] = app.try_state::<crate::limits::Limits>().map(|l| l.stats()).unwrap_or(Value::Null);
-    s["staleDays"] = json!(STALE_DAYS);
+/// State plus what only the app handle knows (whether the widget is shown…).
+pub fn state_for(app: &AppHandle) -> AppState {
     let core = app.state::<std::sync::Arc<Core>>();
-    let recent: Vec<Value> = lock(&core.recent)
+    let mut s = core.state();
+    let notifier = app.try_state::<crate::notify::Notifier>();
+    s.widget = crate::ui::widget_visible(app);
+    s.notify = notifier.as_ref().is_some_and(|n| n.enabled());
+    s.weekly = notifier.as_ref().is_some_and(|n| n.weekly_enabled());
+    s.limit_stats = app.try_state::<crate::limits::Limits>().map(|l| l.stats()).unwrap_or_default();
+    s.recent = lock(&core.recent)
         .iter()
         .filter(|p| std::path::Path::new(p).exists())
         .take(5)
-        .map(|p| json!({ "path": p, "name": std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().trim_end_matches(".code-workspace").to_string()).unwrap_or_else(|| p.clone()) }))
+        .map(|p| Recent { path: p.clone(), name: std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().trim_end_matches(".code-workspace").to_string()).unwrap_or_else(|| p.clone()) })
         .collect();
-    s["recent"] = json!(recent);
     s
 }
 
@@ -312,33 +430,42 @@ pub fn reopen_notify(app: &AppHandle) {
     crate::notify::show(app, "Vértice", &body, "folders");
 }
 
+/// Sends a state to the open windows, the tray, the alerts and the limit history. The tray
+/// and the alerts read it as JSON (their tests build states by hand).
+fn send(app: &AppHandle, s: &AppState, json: &Value) {
+    let _ = StateEvent(s.clone()).emit(app);
+    crate::tray::update(app, json);
+    crate::notify::check(app, json);
+    crate::limits::check(app, json);
+}
+
 /// Sends the current state to the open windows and the tray.
-pub fn push_state(app: &AppHandle) -> Value {
+pub fn push_state(app: &AppHandle) -> AppState {
     let s = state_for(app);
-    let _ = app.emit("state", &s);
-    crate::tray::update(app, &s);
-    crate::notify::check(app, &s);
-    crate::limits::check(app, &s);
+    send(app, &s, &serde_json::to_value(&s).unwrap_or(Value::Null));
     s
 }
 
 /// Like push_state, but only when something changed (the poller runs every few seconds).
 pub fn push_if_changed(app: &AppHandle, last: &mut String) {
     let s = state_for(app);
-    let mut k = s.clone();
-    k["generatedAt"] = Value::Null;
-    let k = k.to_string();
-    if k != *last {
-        *last = k;
-        let _ = app.emit("state", &s);
-        crate::tray::update(app, &s);
-        crate::notify::check(app, &s);
-        crate::limits::check(app, &s);
+    let mut json = serde_json::to_value(&s).unwrap_or(Value::Null);
+    let at = json["generatedAt"].take();
+    let key = json.to_string();
+    if key != *last {
+        *last = key;
+        json["generatedAt"] = at;
+        send(app, &s, &json);
     }
 }
 
+/// The `state` event: the new state, pushed to every window.
+#[derive(Serialize, specta::Type, Clone, tauri_specta::Event)]
+#[tauri_specta(event_name = "state")]
+pub struct StateEvent(pub AppState);
+
 /// Full refresh, pushing as each stage finishes so the UI fills in progressively.
-pub fn refresh_all(app: &AppHandle) -> Value {
+pub fn refresh_all(app: &AppHandle) -> AppState {
     let core = app.state::<std::sync::Arc<Core>>().inner().clone();
     core.refresh_local();
     push_state(app);

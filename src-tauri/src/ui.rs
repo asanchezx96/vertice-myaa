@@ -57,12 +57,17 @@ pub fn open_panel(app: &AppHandle) {
     open_panel_at(app, None);
 }
 
+/// The `goto` event: the panel switches to this section ("usage", "accounts"…).
+#[derive(serde::Serialize, specta::Type, Clone, tauri_specta::Event)]
+#[tauri_specta(event_name = "goto")]
+pub struct GotoEvent(pub String);
+
 /// Opens the panel on a section ("usage", "accounts"…), e.g. from a notification.
 pub fn open_panel_at(app: &AppHandle, view: Option<&str>) {
     if let Some(w) = app.get_webview_window(PANEL) {
         if let Some(v) = view {
-            use tauri::Emitter;
-            let _ = w.emit("goto", v);
+            use tauri_specta::Event;
+            let _ = GotoEvent(v.into()).emit(app);
         }
         let _ = w.unminimize();
         let _ = w.show();

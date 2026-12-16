@@ -3,39 +3,45 @@
 //! summary notification.
 use std::sync::OnceLock;
 
-use serde::Deserialize;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
 
 use crate::usage::Counts;
 
 pub const TABLE: &str = include_str!("../../ui/prices.json");
 
-#[derive(Deserialize)]
-struct Row {
-    re: String,
-    i: f64,
-    o: f64,
-    cr: f64,
-    cw: f64,
+/// USD per million tokens for the models whose normalized name matches `re`.
+#[derive(Deserialize, Serialize, specta::Type, Clone, Debug)]
+pub struct PriceRow {
+    pub re: String,
+    /// Input.
+    pub i: f64,
+    /// Output.
+    pub o: f64,
+    /// Cache read.
+    pub cr: f64,
+    /// Cache write.
+    pub cw: f64,
 }
 
-#[derive(Deserialize)]
-struct Table {
-    models: Vec<Row>,
+#[derive(Deserialize, Serialize, specta::Type, Clone, Debug, Default)]
+#[serde(default)]
+pub struct PriceTable {
+    /// When the prices were last checked (YYYY-MM-DD).
+    pub date: String,
+    pub note: String,
+    /// Most specific pattern first: the first match wins.
+    pub models: Vec<PriceRow>,
 }
 
-fn rows() -> &'static Vec<(regex_lite::Regex, Row)> {
-    static R: OnceLock<Vec<(regex_lite::Regex, Row)>> = OnceLock::new();
-    R.get_or_init(|| {
-        let t: Table = serde_json::from_str(TABLE).unwrap_or(Table { models: Vec::new() });
-        t.models.into_iter().filter_map(|r| regex_lite::Regex::new(&r.re).ok().map(|re| (re, r))).collect()
-    })
+/// The table, for the panel (it reaches it inside the state as `prices`).
+pub fn table() -> &'static PriceTable {
+    static T: OnceLock<PriceTable> = OnceLock::new();
+    T.get_or_init(|| serde_json::from_str(TABLE).unwrap_or_default())
 }
 
-/// The table as JSON, for the panel.
-pub fn table_json() -> Value {
-    static V: OnceLock<Value> = OnceLock::new();
-    V.get_or_init(|| serde_json::from_str(TABLE).unwrap_or(Value::Null)).clone()
+fn rows() -> &'static Vec<(regex_lite::Regex, PriceRow)> {
+    static R: OnceLock<Vec<(regex_lite::Regex, PriceRow)>> = OnceLock::new();
+    R.get_or_init(|| table().models.iter().filter_map(|r| regex_lite::Regex::new(&r.re).ok().map(|re| (re, r.clone()))).collect())
 }
 
 /// "Gemini 4 Neon (Medium)" → "gemini-4-neon" (same as pricing.js).

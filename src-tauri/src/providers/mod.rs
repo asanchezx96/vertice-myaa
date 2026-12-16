@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::util::{AppError, Result};
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LimitWindow {
     pub key: String,

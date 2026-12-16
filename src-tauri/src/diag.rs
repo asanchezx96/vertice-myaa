@@ -3,7 +3,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
 use crate::engine::{lock, Core, STALE_DAYS};
@@ -15,8 +14,27 @@ pub static HOTKEY_ERRORS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// The price table is worth checking again after this long.
 const PRICES_STALE_DAYS: i64 = 60;
 
-fn item(level: &str, name: &str, detail: impl Into<String>, fix: &str) -> Value {
-    json!({ "level": level, "name": name, "detail": detail.into(), "fix": fix })
+#[derive(serde::Serialize, specta::Type, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    Ok,
+    /// Not a problem, but worth knowing (an optional tool missing…).
+    Info,
+    Warn,
+    Error,
+}
+
+/// One line of the check: what was looked at, what was found and how to fix it.
+#[derive(serde::Serialize, specta::Type)]
+pub struct DiagItem {
+    pub level: Level,
+    pub name: String,
+    pub detail: String,
+    pub fix: String,
+}
+
+fn item(level: Level, name: &str, detail: impl Into<String>, fix: &str) -> DiagItem {
+    DiagItem { level, name: name.into(), detail: detail.into(), fix: fix.into() }
 }
 
 /// First file called `name` in a folder of the PATH.
@@ -46,7 +64,7 @@ fn writable(dir: &Path) -> bool {
     ok
 }
 
-pub fn run(app: &AppHandle) -> Value {
+pub fn run(app: &AppHandle) -> Vec<DiagItem> {
     let core: Arc<Core> = app.state::<Arc<Core>>().inner().clone();
     let mut out = Vec::new();
 
@@ -56,9 +74,9 @@ pub fn run(app: &AppHandle) -> Value {
         p.is_file().then_some(p)
     });
     out.push(match code {
-        Some(p) => item("ok", "VS Code", p.display().to_string(), ""),
+        Some(p) => item(Level::Ok, "VS Code", p.display().to_string(), ""),
         None => item(
-            "error",
+            Level::Error,
             "VS Code",
             tr("code.cmd not found", "No encontré code.cmd"),
             tr("Install VS Code (with the \"Add to PATH\" option) or reinstall it for the current user.", "Instala VS Code (con la opción «Agregar a PATH») o reinstálalo para el usuario actual."),
@@ -73,24 +91,24 @@ pub fn run(app: &AppHandle) -> Value {
         let e = extension(ext);
         let b = in_path(&bins);
         out.push(match (e, b) {
-            (Some(v), _) => item("ok", name, format!("{} {v}", tr("VS Code extension", "Extensión de VS Code")), ""),
-            (None, Some(p)) => item("ok", name, format!("{}: {}", tr("Command line", "Línea de comandos"), p.display()), ""),
+            (Some(v), _) => item(Level::Ok, name, format!("{} {v}", tr("VS Code extension", "Extensión de VS Code")), ""),
+            (None, Some(p)) => item(Level::Ok, name, format!("{}: {}", tr("Command line", "Línea de comandos"), p.display()), ""),
             (None, None) if needed => item(
-                "error",
+                Level::Error,
                 name,
                 tr("Neither the extension nor the command was found", "No encontré la extensión ni el comando"),
                 tr("Install the Claude Code extension in VS Code.", "Instala la extensión de Claude Code en VS Code."),
             ),
-            (None, None) => item("info", name, tr("Not installed", "No está instalado"), tr("Only needed if you use Codex.", "Solo hace falta si usas Codex.")),
+            (None, None) => item(Level::Info, name, tr("Not installed", "No está instalado"), tr("Only needed if you use Codex.", "Solo hace falta si usas Codex.")),
         });
     }
 
     let ps = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
     out.push(if ps.is_file() {
-        item("ok", "PowerShell", tr("Opens VS Code with each project's account", "Abre VS Code con la cuenta de cada proyecto"), "")
+        item(Level::Ok, "PowerShell", tr("Opens VS Code with each project's account", "Abre VS Code con la cuenta de cada proyecto"), "")
     } else {
         item(
-            "error",
+            Level::Error,
             "PowerShell",
             tr("powershell.exe not found", "No encontré powershell.exe"),
             tr(
@@ -102,10 +120,10 @@ pub fn run(app: &AppHandle) -> Value {
 
     let data_name = tr("Data folder", "Carpeta de datos");
     out.push(if writable(&core.data_dir) {
-        item("ok", data_name, core.data_dir.display().to_string(), "")
+        item(Level::Ok, data_name, core.data_dir.display().to_string(), "")
     } else {
         item(
-            "error",
+            Level::Error,
             data_name,
             format!("{} {}", tr("Cannot write to", "No se puede escribir en"), core.data_dir.display()),
             tr("Check the folder's permissions or whether an antivirus blocks it.", "Revisa los permisos de la carpeta o si el antivirus la bloquea."),
@@ -119,10 +137,10 @@ pub fn run(app: &AppHandle) -> Value {
         ("codex", tr("Codex history", "Historial de Codex"), paths::get().codex_sessions[0].clone()),
     ] {
         out.push(match errors.get(key) {
-            Some(e) => item("error", name, e.clone(), tr("Update Vértice: the tool changed its history format.", "Actualiza Vértice: la herramienta cambió el formato de su historial.")),
-            None if dir.is_dir() => item("ok", name, dir.display().to_string(), ""),
+            Some(e) => item(Level::Error, name, e.clone(), tr("Update Vértice: the tool changed its history format.", "Actualiza Vértice: la herramienta cambió el formato de su historial.")),
+            None if dir.is_dir() => item(Level::Ok, name, dir.display().to_string(), ""),
             None => item(
-                "info",
+                Level::Info,
                 name,
                 format!("{} {}", tr("Missing:", "No existe"), dir.display()),
                 tr("It appears the first time you use the tool.", "Aparece al usar la herramienta por primera vez."),
@@ -130,8 +148,8 @@ pub fn run(app: &AppHandle) -> Value {
         });
     }
     out.push(match &lock(&core.local).gemini_error {
-        None => item("ok", "Gemini (Antigravity)", tr("Quota read", "Cuota leída"), ""),
-        Some(e) => item("info", "Gemini (Antigravity)", e.clone(), tr("The Gemini quota is only read while Antigravity is open.", "La cuota de Gemini solo se lee con Antigravity abierto.")),
+        None => item(Level::Ok, "Gemini (Antigravity)", tr("Quota read", "Cuota leída"), ""),
+        Some(e) => item(Level::Info, "Gemini (Antigravity)", e.clone(), tr("The Gemini quota is only read while Antigravity is open.", "La cuota de Gemini solo se lee con Antigravity abierto.")),
     });
 
     // Sign-ins of each account.
@@ -148,14 +166,14 @@ pub fn run(app: &AppHandle) -> Value {
                 let name = if es() { format!("Sesión de {tool} · {}", pl.name) } else { format!("{tool} sign-in · {}", pl.name) };
                 out.push(if !i.signed_in {
                     item(
-                        "warn",
+                        Level::Warn,
                         &name,
                         tr("Not signed in", "Sin sesión"),
                         tr("In Accounts, press \"Connect\" and sign in once in that window.", "En Cuentas, pulsa «Conectar» y entra una vez en esa ventana."),
                     )
                 } else if let Some(d) = i.auth_age_days.filter(|&d| d >= STALE_DAYS) {
                     item(
-                        "warn",
+                        Level::Warn,
                         &name,
                         if es() { format!("No se renueva desde hace {d} días") } else { format!("Not renewed for {d} days") },
                         tr(
@@ -164,7 +182,7 @@ pub fn run(app: &AppHandle) -> Value {
                         ),
                     )
                 } else {
-                    item("ok", &name, if i.email.is_empty() { tr("Signed in", "Iniciada").to_string() } else { i.email.clone() }, "")
+                    item(Level::Ok, &name, if i.email.is_empty() { tr("Signed in", "Iniciada").to_string() } else { i.email.clone() }, "")
                 });
             }
         }
@@ -173,10 +191,10 @@ pub fn run(app: &AppHandle) -> Value {
     // Integration with Windows.
     let auto_name = tr("Start with Windows", "Iniciar con Windows");
     out.push(if crate::autostart::enabled() {
-        item("ok", auto_name, tr("On", "Activado"), "")
+        item(Level::Ok, auto_name, tr("On", "Activado"), "")
     } else {
         item(
-            "info",
+            Level::Info,
             auto_name,
             tr("Off", "Desactivado"),
             tr(
@@ -187,7 +205,7 @@ pub fn run(app: &AppHandle) -> Value {
     });
     if crate::shell::explorer_present() && !crate::shell::explorer_enabled() {
         out.push(item(
-            "warn",
+            Level::Warn,
             tr("Explorer menu", "Menú del Explorador"),
             tr("Points to another copy of the app", "Apunta a otra copia de la app"),
             tr("Turn it off and on again in Settings.", "Desactívalo y vuelve a activarlo en Ajustes."),
@@ -196,10 +214,10 @@ pub fn run(app: &AppHandle) -> Value {
     let hk = lock(&HOTKEY_ERRORS).clone();
     let hk_name = tr("Keyboard shortcuts", "Atajos de teclado");
     out.push(if hk.is_empty() {
-        item("ok", hk_name, format!("{} · {}", crate::engine::HOTKEY_LABEL, crate::engine::LAUNCHER_HOTKEY_LABEL).replace("Control", "Ctrl"), "")
+        item(Level::Ok, hk_name, format!("{} · {}", crate::engine::HOTKEY_LABEL, crate::engine::LAUNCHER_HOTKEY_LABEL).replace("Control", "Ctrl"), "")
     } else {
         item(
-            "warn",
+            Level::Warn,
             hk_name,
             format!("{}: {}", tr("Not available", "No disponibles"), hk.join(", ")).replace("Control", "Ctrl"),
             tr("Another program uses that combination: close it and restart Vértice.", "Otro programa usa esa combinación: ciérralo y reinicia Vértice."),
@@ -207,17 +225,17 @@ pub fn run(app: &AppHandle) -> Value {
     });
 
     // Prices.
-    let date = crate::pricing::table_json()["date"].as_str().unwrap_or("").to_string();
+    let date = crate::pricing::table().date.clone();
     let age = chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d").ok().map(|d| (chrono::Local::now().date_naive() - d).num_days());
     let prices_name = tr("Price table", "Tabla de precios");
     out.push(match age {
         Some(d) if d > PRICES_STALE_DAYS => item(
-            "warn",
+            Level::Warn,
             prices_name,
             if es() { format!("Revisada el {date}, hace {d} días") } else { format!("Checked on {date}, {d} days ago") },
             tr("Costs may be out of date: check ui/prices.json or update Vértice.", "Los costos pueden estar desactualizados: revisa ui/prices.json o actualiza Vértice."),
         ),
-        _ => item("ok", prices_name, if es() { format!("Revisada el {date}") } else { format!("Checked on {date}") }, ""),
+        _ => item(Level::Ok, prices_name, if es() { format!("Revisada el {date}") } else { format!("Checked on {date}") }, ""),
     });
-    json!(out)
+    out
 }

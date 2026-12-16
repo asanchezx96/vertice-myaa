@@ -3,11 +3,16 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::engine::{lock, push_state, refresh_all, Core};
+use crate::backup::BackupView;
+use crate::diag::DiagItem;
+use crate::engine::{lock, push_state, refresh_all, AppState, Core};
+use crate::folders::{GitInfo, ProjectMemory, Suggestion, View};
 use crate::util::{AppError, Result};
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
@@ -15,41 +20,41 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'sta
 }
 
 #[tauri::command]
-pub async fn state_get(app: AppHandle) -> Result<Value> {
+pub async fn state_get(app: AppHandle) -> Result<AppState> {
     Ok(crate::engine::state_for(&app))
 }
 
 #[tauri::command]
-pub async fn set_widget(app: AppHandle, on: bool) -> Result<Value> {
+pub async fn set_widget(app: AppHandle, on: bool) -> Result<AppState> {
     crate::ui::set_widget(&app, on);
     Ok(crate::engine::state_for(&app))
 }
 
 #[tauri::command]
-pub async fn refresh(app: AppHandle) -> Result<Value> {
+pub async fn refresh(app: AppHandle) -> Result<AppState> {
     blocking(move || Ok(refresh_all(&app))).await
 }
 
 #[tauri::command]
-pub async fn set_autostart(app: AppHandle, on: bool) -> Result<Value> {
+pub async fn set_autostart(app: AppHandle, on: bool) -> Result<AppState> {
     crate::autostart::set(on)?;
     Ok(push_state(&app))
 }
 
 #[tauri::command]
-pub async fn set_explorer(app: AppHandle, on: bool) -> Result<Value> {
+pub async fn set_explorer(app: AppHandle, on: bool) -> Result<AppState> {
     crate::shell::set_explorer(on)?;
     Ok(push_state(&app))
 }
 
 #[tauri::command]
-pub async fn set_start_menu(app: AppHandle, on: bool) -> Result<Value> {
+pub async fn set_start_menu(app: AppHandle, on: bool) -> Result<AppState> {
     lock(&app.state::<Arc<Core>>().folders).set_start_menu(on)?;
     Ok(push_state(&app))
 }
 
 #[tauri::command]
-pub async fn set_notify(app: AppHandle, on: bool) -> Result<Value> {
+pub async fn set_notify(app: AppHandle, on: bool) -> Result<AppState> {
     if let Some(n) = app.try_state::<crate::notify::Notifier>() {
         n.set_enabled(on);
     }
@@ -57,7 +62,7 @@ pub async fn set_notify(app: AppHandle, on: bool) -> Result<Value> {
 }
 
 #[tauri::command]
-pub async fn set_weekly(app: AppHandle, on: bool) -> Result<Value> {
+pub async fn set_weekly(app: AppHandle, on: bool) -> Result<AppState> {
     if let Some(n) = app.try_state::<crate::notify::Notifier>() {
         n.set_weekly(on);
     }
@@ -94,12 +99,12 @@ fn backup(app: &AppHandle) -> tauri::State<'_, crate::backup::Backup> {
 }
 
 #[tauri::command]
-pub async fn backup_get(app: AppHandle) -> Result<Value> {
+pub async fn backup_get(app: AppHandle) -> Result<BackupView> {
     blocking(move || Ok(backup(&app).view())).await
 }
 
 #[tauri::command]
-pub async fn backup_set(app: AppHandle, dir: Option<String>, auto: bool) -> Result<Value> {
+pub async fn backup_set(app: AppHandle, dir: Option<String>, auto: bool) -> Result<BackupView> {
     blocking(move || {
         let b = backup(&app);
         b.set(dir.map(PathBuf::from), auto)?;
@@ -115,7 +120,7 @@ pub async fn backup_pick_dir(app: AppHandle) -> Result<Option<String>> {
 }
 
 #[tauri::command]
-pub async fn backup_now(app: AppHandle) -> Result<Value> {
+pub async fn backup_now(app: AppHandle) -> Result<BackupView> {
     blocking(move || {
         let b = backup(&app);
         b.save_now()?;
@@ -166,14 +171,19 @@ pub async fn open_panel(app: AppHandle) -> Result<()> {
 
 // ---------------- accounts and folders ----------------
 
-fn folders_view(core: &Core) -> Value {
-    serde_json::to_value(lock(&core.folders).view()).unwrap_or(Value::Null)
+/// What a change to the accounts or the folder list returns: the change's own result and
+/// the folder list after it.
+#[derive(Serialize, specta::Type)]
+pub struct FolderReply<T> {
+    pub result: T,
+    pub state: View,
 }
 
-/// Runs `f` with the folder list locked, then returns { result, state } for the page.
-fn with_folders<T: serde::Serialize>(core: &Core, f: impl FnOnce(&mut crate::folders::Folders) -> Result<T>) -> Result<Value> {
-    let result = f(&mut lock(&core.folders))?;
-    Ok(json!({ "result": result, "state": folders_view(core) }))
+/// Runs `f` with the folder list locked, then returns the result and the new list.
+fn with_folders<T>(core: &Core, f: impl FnOnce(&mut crate::folders::Folders) -> Result<T>) -> Result<FolderReply<T>> {
+    let mut folders = lock(&core.folders);
+    let result = f(&mut folders)?;
+    Ok(FolderReply { result, state: folders.view() })
 }
 
 /// Account changes also change what the other pages show: re-read and push.
@@ -183,28 +193,28 @@ fn after_accounts(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub async fn profile_add(app: AppHandle, name: String, claude: bool, codex: bool) -> Result<Value> {
+pub async fn profile_add(app: AppHandle, name: String, claude: bool, codex: bool) -> Result<FolderReply<String>> {
     let r = with_folders(&app.state::<Arc<Core>>(), |f| f.add_profile(&name, claude, codex))?;
     after_accounts(&app);
     Ok(r)
 }
 
 #[tauri::command]
-pub async fn profile_rename(app: AppHandle, id: String, name: String) -> Result<Value> {
+pub async fn profile_rename(app: AppHandle, id: String, name: String) -> Result<FolderReply<()>> {
     let r = with_folders(&app.state::<Arc<Core>>(), |f| f.rename_profile(&id, &name))?;
     after_accounts(&app);
     Ok(r)
 }
 
 #[tauri::command]
-pub async fn profile_tools(app: AppHandle, id: String, claude: bool, codex: bool) -> Result<Value> {
+pub async fn profile_tools(app: AppHandle, id: String, claude: bool, codex: bool) -> Result<FolderReply<()>> {
     let r = with_folders(&app.state::<Arc<Core>>(), |f| f.set_profile_tools(&id, claude, codex))?;
     after_accounts(&app);
     Ok(r)
 }
 
 #[tauri::command]
-pub async fn profile_remove(app: AppHandle, id: String) -> Result<Value> {
+pub async fn profile_remove(app: AppHandle, id: String) -> Result<FolderReply<String>> {
     let r = with_folders(&app.state::<Arc<Core>>(), |f| f.remove_profile(&id))?;
     after_accounts(&app);
     Ok(r)
@@ -213,22 +223,22 @@ pub async fn profile_remove(app: AppHandle, id: String) -> Result<Value> {
 /// Opens the account's sign-in place in a new VS Code window (an empty one), so the user
 /// can sign in to Claude Code / Codex there once.
 #[tauri::command]
-pub async fn profile_open(app: AppHandle, id: String) -> Result<Value> {
+pub async fn profile_open(app: AppHandle, id: String) -> Result<FolderReply<()>> {
     blocking(move || with_folders(&app.state::<Arc<Core>>(), |f| f.open_profile(&id))).await
 }
 
 #[tauri::command]
-pub async fn folders_get(core: State<'_, Arc<Core>>) -> Result<Value> {
-    Ok(folders_view(&core))
+pub async fn folders_get(core: State<'_, Arc<Core>>) -> Result<View> {
+    Ok(lock(&core.folders).view())
 }
 
 #[tauri::command]
-pub async fn folders_pick(app: AppHandle, kind: String, profile: String) -> Result<Value> {
+pub async fn folders_pick(app: AppHandle, kind: String, profile: String) -> Result<FolderReply<usize>> {
     blocking(move || {
         let dialog = app.dialog().file();
         let picked: Vec<PathBuf> = if kind == "workspace" {
             dialog
-                .set_title("Elige uno o varios workspaces")
+                .set_title(crate::i18n::tr("Choose one or more workspaces", "Elige uno o varios workspaces"))
                 .add_filter(crate::i18n::tr("VS Code workspace", "Workspace de VS Code"), &["code-workspace"])
                 .blocking_pick_files()
         } else {
@@ -244,40 +254,40 @@ pub async fn folders_pick(app: AppHandle, kind: String, profile: String) -> Resu
 }
 
 #[tauri::command]
-pub async fn folders_set(core: State<'_, Arc<Core>>, path: String, profile: String) -> Result<Value> {
+pub async fn folders_set(core: State<'_, Arc<Core>>, path: String, profile: String) -> Result<FolderReply<()>> {
     with_folders(&core, |f| f.set_entry(&path, &profile))
 }
 
 #[tauri::command]
-pub async fn folders_remove(core: State<'_, Arc<Core>>, path: String) -> Result<Value> {
+pub async fn folders_remove(core: State<'_, Arc<Core>>, path: String) -> Result<FolderReply<()>> {
     with_folders(&core, |f| f.remove(&path))
 }
 
 /// Folders from the history (last 30 days) not in the list yet.
 #[tauri::command]
-pub async fn folders_suggest(app: AppHandle) -> Result<Value> {
+pub async fn folders_suggest(app: AppHandle) -> Result<Vec<Suggestion>> {
     blocking(move || {
         let core = app.state::<Arc<Core>>();
         let used = core.recent_projects(30);
         let list = lock(&core.folders).suggestions(&used, 8);
-        Ok(serde_json::to_value(list)?)
+        Ok(list)
     })
     .await
 }
 
 /// Adds these folders with this account (from the suggestions).
 #[tauri::command]
-pub async fn folders_add(app: AppHandle, paths: Vec<String>, profile: String) -> Result<Value> {
+pub async fn folders_add(app: AppHandle, paths: Vec<String>, profile: String) -> Result<FolderReply<usize>> {
     blocking(move || with_folders(&app.state::<Arc<Core>>(), |f| f.add(paths.into_iter().map(PathBuf::from).collect(), &profile))).await
 }
 
 /// Branch and pending changes of each added folder that is a git repository.
 #[tauri::command]
-pub async fn folders_git(app: AppHandle) -> Result<Value> {
+pub async fn folders_git(app: AppHandle) -> Result<BTreeMap<String, GitInfo>> {
     blocking(move || {
         // Copy the list out so git runs without holding the lock.
         let entries = { lock(&app.state::<Arc<Core>>().folders).clone_for_git() };
-        Ok(serde_json::to_value(entries.git_status())?)
+        Ok(entries.git_status())
     })
     .await
 }
@@ -289,7 +299,7 @@ pub async fn folders_reopen(app: AppHandle) -> Result<Vec<String>> {
 }
 
 #[tauri::command]
-pub async fn folders_open(app: AppHandle, path: String) -> Result<Value> {
+pub async fn folders_open(app: AppHandle, path: String) -> Result<FolderReply<()>> {
     blocking(move || {
         let core = app.state::<Arc<Core>>();
         let r = with_folders(&core, |f| f.open(&path));
@@ -313,30 +323,30 @@ pub async fn folders_check(app: AppHandle, path: String) -> Result<Vec<String>> 
 
 /// What each added folder loads with every message (CLAUDE.md, memory, AGENTS.md).
 #[tauri::command]
-pub async fn folders_memory(app: AppHandle) -> Result<Value> {
+pub async fn folders_memory(app: AppHandle) -> Result<BTreeMap<String, ProjectMemory>> {
     blocking(move || {
         let f = { lock(&app.state::<Arc<Core>>().folders).clone_for_git() };
-        Ok(serde_json::to_value(f.memory())?)
+        Ok(f.memory())
     })
     .await
 }
 
 /// Monthly price of a sign-in place's plan (None clears it).
 #[tauri::command]
-pub async fn plan_set(app: AppHandle, id: String, tool: String, usd: Option<f64>) -> Result<Value> {
-    blocking(move || with_folders(&app.state::<Arc<Core>>(), |f| f.set_plan(&id, &tool, usd).map(|_| 0))).await
+pub async fn plan_set(app: AppHandle, id: String, tool: String, usd: Option<f64>) -> Result<FolderReply<()>> {
+    blocking(move || with_folders(&app.state::<Arc<Core>>(), |f| f.set_plan(&id, &tool, usd))).await
 }
 
 /// Checks that what Vértice depends on is in place.
 #[tauri::command]
-pub async fn diagnose(app: AppHandle) -> Result<Value> {
+pub async fn diagnose(app: AppHandle) -> Result<Vec<DiagItem>> {
     blocking(move || Ok(crate::diag::run(&app))).await
 }
 
 /// Interface language ("en" or "es"): the tray, notifications and messages follow it, and the
 /// pages get it in the state as `lang`.
 #[tauri::command]
-pub async fn set_language(app: AppHandle, lang: String) -> Result<Value> {
+pub async fn set_language(app: AppHandle, lang: String) -> Result<AppState> {
     crate::i18n::set(&lang);
     blocking(move || {
         lock(&app.state::<Arc<Core>>().folders).setup_shell();

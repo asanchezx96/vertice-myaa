@@ -77,7 +77,7 @@ pub struct Place {
     pub own_codex: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct EntryView {
     path: String,
@@ -90,7 +90,7 @@ pub struct EntryView {
     color: Option<&'static str>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileView {
     id: String,
@@ -100,14 +100,14 @@ pub struct ProfileView {
     color: Option<&'static str>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 pub struct Suggestion {
     pub path: String,
     pub name: String,
     pub tokens: i64,
 }
 
-#[derive(Serialize, Default, Debug, PartialEq)]
+#[derive(Serialize, Default, Debug, PartialEq, specta::Type)]
 pub struct GitInfo {
     pub branch: String,
     /// Files changed or not tracked.
@@ -149,7 +149,7 @@ fn git_info(dir: &Path) -> Option<GitInfo> {
     Some(parse_git(&String::from_utf8_lossy(&out.stdout)))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 pub struct View {
     profiles: Vec<ProfileView>,
     entries: Vec<EntryView>,
@@ -157,13 +157,13 @@ pub struct View {
 }
 
 /// A file the tool puts in front of every message of a project, with its rough size.
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, specta::Type)]
 pub struct MemoryFile {
     pub file: String,
     pub tokens: i64,
 }
 
-#[derive(Serialize, Default, Debug)]
+#[derive(Serialize, Default, Debug, specta::Type)]
 pub struct ProjectMemory {
     pub claude: Vec<MemoryFile>,
     pub codex: Vec<MemoryFile>,

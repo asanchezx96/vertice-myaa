@@ -10,6 +10,7 @@ use serde_json::Value;
 /// Error type for everything the UI can see: a plain message in the interface language
 /// (see i18n.rs).
 #[derive(Debug)]
+#[derive(specta::Type)]
 pub struct AppError(pub String);
 
 impl std::fmt::Display for AppError {

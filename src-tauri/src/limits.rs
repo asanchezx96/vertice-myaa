@@ -3,13 +3,13 @@
 //!  - each time a limit reached 100 % and how long it stayed there (until its reset, or
 //!    until the reading says otherwise);
 //!  - the highest point of each week.
-//! Built from the same readings the panel shows, kept in topes.json for 90 days.
+//! Built from the same readings the panel shows, kept in limit-hits.json for 90 days.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
 use crate::engine::lock;
@@ -92,18 +92,40 @@ pub fn record(d: &mut Data, s: &Value, now: i64) -> Vec<Hit> {
     new
 }
 
+/// A week's highest point: when the week resets and the highest % reached.
+#[derive(Serialize, specta::Type, Clone, Debug, PartialEq)]
+pub struct WeekPeak {
+    pub resets: i64,
+    pub pct: f64,
+}
+
+/// One account's record over the last 30 days.
+#[derive(Serialize, specta::Type, Clone, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LimitStat {
+    /// Times a limit reached 100 %.
+    pub hits: i64,
+    /// Time spent at 100 % (ms).
+    pub blocked_ms: i64,
+    pub longest_ms: i64,
+    /// Start of the most recent hit.
+    pub last: Option<i64>,
+    /// Weekly peaks, newest first.
+    pub weeks: Vec<WeekPeak>,
+}
+
 /// Per "tool|account": times at 100 % and time stopped in the last 30 days, the longest
 /// stop, and the weekly peaks (newest first).
-pub fn stats(d: &Data, now: i64) -> Value {
-    let mut out: BTreeMap<String, Value> = BTreeMap::new();
+pub fn stats(d: &Data, now: i64) -> BTreeMap<String, LimitStat> {
+    let mut out: BTreeMap<String, LimitStat> = BTreeMap::new();
     let acct = |who: &str| who.rsplitn(2, '|').nth(1).unwrap_or("").to_string();
     for h in d.hits.iter().filter(|h| h.start > now - STATS_MS) {
-        let e = out.entry(acct(&h.who)).or_insert_with(|| json!({ "hits": 0, "blockedMs": 0, "longestMs": 0, "weeks": [] }));
+        let e = out.entry(acct(&h.who)).or_default();
         let ms = h.end.unwrap_or(now.min(h.resets)) - h.start;
-        e["hits"] = json!(e["hits"].as_i64().unwrap_or(0) + 1);
-        e["blockedMs"] = json!(e["blockedMs"].as_i64().unwrap_or(0) + ms);
-        e["longestMs"] = json!(e["longestMs"].as_i64().unwrap_or(0).max(ms));
-        e["last"] = json!(e["last"].as_i64().unwrap_or(0).max(h.start));
+        e.hits += 1;
+        e.blocked_ms += ms;
+        e.longest_ms = e.longest_ms.max(ms);
+        e.last = Some(e.last.unwrap_or(0).max(h.start));
     }
     let mut weeks: BTreeMap<String, Vec<(i64, f64)>> = BTreeMap::new();
     for (k, pct) in &d.peaks {
@@ -113,10 +135,9 @@ pub fn stats(d: &Data, now: i64) -> Value {
     }
     for (who, mut list) in weeks {
         list.sort_by(|a, b| b.0.cmp(&a.0));
-        let e = out.entry(who).or_insert_with(|| json!({ "hits": 0, "blockedMs": 0, "longestMs": 0 }));
-        e["weeks"] = json!(list.iter().take(WEEKS).map(|(r, p)| json!({ "resets": r, "pct": p })).collect::<Vec<_>>());
+        out.entry(who).or_default().weeks = list.iter().take(WEEKS).map(|&(resets, pct)| WeekPeak { resets, pct }).collect();
     }
-    json!(out)
+    out
 }
 
 pub struct Limits {
@@ -131,7 +152,7 @@ impl Limits {
         Limits { file, d: Mutex::new(d) }
     }
 
-    pub fn stats(&self) -> Value {
+    pub fn stats(&self) -> BTreeMap<String, LimitStat> {
         stats(&lock(&self.d), now_ms())
     }
 }
@@ -153,6 +174,7 @@ pub fn check(app: &AppHandle, s: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn state(pct: f64, resets: i64, at: i64) -> Value {
         json!({ "providers": { "claude": { "profiles": [{ "id": "w", "live": { "fetchedAt": at, "windows": [
@@ -175,9 +197,9 @@ mod tests {
         record(&mut d, &state(5.0, now + 178 * h, now + 11 * h), now + 12 * h);
         assert_eq!(d.hits[0].end, Some(now + 10 * h));
         let st = stats(&d, now + 12 * h);
-        assert_eq!(st["claude|w"]["hits"], 1);
-        assert_eq!(st["claude|w"]["blockedMs"], 9 * h);
-        let weeks: Vec<f64> = st["claude|w"]["weeks"].as_array().unwrap().iter().map(|w| w["pct"].as_f64().unwrap()).collect();
+        assert_eq!(st["claude|w"].hits, 1);
+        assert_eq!(st["claude|w"].blocked_ms, 9 * h);
+        let weeks: Vec<f64> = st["claude|w"].weeks.iter().map(|w| w.pct).collect();
         assert_eq!(weeks, [5.0, 100.0]);
         // Old data goes away.
         record(&mut d, &json!({}), now + 100 * 24 * h);

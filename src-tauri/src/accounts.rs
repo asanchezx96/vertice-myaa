@@ -21,7 +21,7 @@ use crate::paths;
 use crate::providers::LimitWindow;
 use crate::util::{decode_jwt, iso_to_ms, mtime_ms, now_ms, read_json, str_at};
 
-#[derive(Serialize, Clone, Default, Debug)]
+#[derive(Serialize, Clone, Default, Debug, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolInfo {
     pub signed_in: bool,

@@ -30,6 +30,9 @@ ureq = { version = "2", default-features = false, features = ["native-tls", "jso
 native-tls = "0.2"
 # Antigravity keeps one SQLite db per conversation.
 rusqlite = { version = "0.32", features = ["bundled"] }
+tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }
+specta-typescript = "=0.0.16"
+specta = { version = "=2.0.0-rc.29", features = ["derive", "serde_json1"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
