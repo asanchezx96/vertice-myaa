@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Vértice</title>
+    <link rel="icon" type="image/png" href="vertice-logo-color.png" />
+  </head>
+  <body>
+    <div class="titlebar" id="titlebar">
+      <div class="tb-brand">
+        <span class="tb-logo" aria-hidden="true"></span>
+        <span class="tb-name">Vértice</span>
+      </div>
+      <div class="tb-drag"></div>
+      <div class="tb-win">
+        <button type="button" class="tb-btn" id="winMin" aria-label="Minimize">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8" /></svg>
+        </button>
+        <button type="button" class="tb-btn" id="winMax" aria-label="Maximize">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1" /></svg>
+        </button>
+        <button type="button" class="tb-btn close" id="winClose" aria-label="Close">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5 9.5 9.5M9.5 2.5 2.5 9.5" /></svg>
+        </button>
+      </div>
+    </div>
+
+    <aside class="side" data-i18n-aria-label="page.nav">
+      <div class="brand">
+        <div class="brand-mark" role="img" aria-label="Vértice"></div>
+        <div class="brand-text">
+          <strong>Vértice</strong>
+          <span data-i18n="page.tagline"></span>
+        </div>
+      </div>
+
+      <div class="nav-sep"></div>
+
+      <div class="nav-group">
+        <button class="side-btn on" data-view="summary" data-i18n-title="views.summary.title">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" />
+          </svg>
+          <span class="lbl" data-i18n="views.summary.title"></span>
+        </button>
+        <button class="side-btn" data-view="usage" data-i18n-title="views.usage.title">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M10 20V5M15 20v-7M20 20V8" /></svg>
+          <span class="lbl" data-i18n="views.usage.title"></span>
+        </button>
+      </div>
+
+      <div class="nav-sep"></div>
+
+      <div class="nav-group">
+        <button class="side-btn" data-view="accounts" data-i18n-title="views.accounts.title">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="8.5" r="3.5" />
+            <path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" />
+          </svg>
+          <span class="lbl" data-i18n="views.accounts.title"></span>
+          <span class="nav-badge" id="badgeAccounts"></span>
+        </button>
+        <button class="side-btn" data-view="folders" data-i18n-title="views.folders.title">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3.5 7.5a2 2 0 0 1 2-2H10l2 2.2h6.5a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+          </svg>
+          <span class="lbl" data-i18n="views.folders.title"></span>
+          <span class="nav-badge" id="badgeFolders"></span>
+        </button>
+        <button class="side-btn" data-view="alerts" data-i18n-title="views.alerts.title">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
+          <span class="lbl" data-i18n="views.alerts.title"></span>
+          <span class="nav-badge" id="badgeAlerts"></span>
+        </button>
+      </div>
+
+      <div class="side-foot">
+        <button class="side-btn" data-view="settings" data-i18n-title="views.settings.title">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M5.6 18.4l1.6-1.6M16.8 7.2l1.6-1.6" />
+          </svg>
+          <span class="lbl" data-i18n="views.settings.title"></span>
+        </button>
+        <div class="side-status" id="sideStatus" data-i18n-title="page.statusTitle">
+          <span class="sdot"></span>
+          <span class="slbl" data-i18n="page.loadingStatus"></span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="content">
+      <header class="top">
+        <div class="ttl">
+          <h1 id="title"></h1>
+          <p id="subtitle" class="muted"></p>
+        </div>
+        <div class="controls">
+          <div class="seg" id="range" data-i18n-aria-label="page.period" hidden>
+            <button data-v="1" data-i18n="common.today"></button>
+            <button data-v="7" class="on" data-i18n="page.sevenDays"></button>
+            <button data-v="30" data-i18n="page.thirtyDays"></button>
+            <button data-v="90" data-i18n="page.ninetyDays"></button>
+          </div>
+          <div class="seg tech-only" id="metric" data-i18n-aria-label="page.countType" hidden>
+            <button data-v="all" class="on" data-i18n-title="page.allTitle" data-i18n="page.all"></button>
+            <button data-v="io" data-i18n-title="page.noCacheTitle" data-i18n="page.noCache"></button>
+          </div>
+          <span id="updated"></span>
+          <button id="refresh" class="btn small" data-i18n-title="page.refreshTitle" data-i18n="top.refresh"></button>
+        </div>
+      </header>
+
+      <main>
+        <!-- ==================== HOME ==================== -->
+        <section data-view="summary" class="view on">
+          <div id="start"></div>
+          <div class="kpi-strip" id="sumKpis"></div>
+          <div class="cards" id="sumCards"></div>
+          <div class="panel panel-fill chart-panel">
+            <div class="panel-head">
+              <div class="panel-title">
+                <h2 data-i18n="page.last14"></h2>
+                <span class="help" tabindex="0" data-i18n-help="page.last14Help">?</span>
+              </div>
+              <div class="legend" id="sumLegend"></div>
+            </div>
+            <div id="sumChart" class="chart flex-chart"></div>
+          </div>
+        </section>
+
+        <!-- ==================== ACTIVITY (TABS) ==================== -->
+        <section data-view="usage" class="view">
+          <div class="subtabs" role="tablist" data-tabgroup="usage">
+            <button class="subtab on" role="tab" data-subtab="overview" data-i18n="page.usageTabs.overview"></button>
+            <button class="subtab" role="tab" data-subtab="projects" data-i18n="page.usageTabs.projects"></button>
+            <button class="subtab" role="tab" data-subtab="sessions" data-i18n="page.usageTabs.sessions"></button>
+            <button class="subtab" role="tab" data-subtab="hours" data-i18n="page.usageTabs.hours"></button>
+            <button class="subtab tech-only" role="tab" data-subtab="models" data-i18n="page.usageTabs.models"></button>
+          </div>
+
+          <div class="subpane on" data-subpane="usage:overview">
+            <div class="totals" id="totals"></div>
+            <div class="panel panel-fill chart-panel">
+              <div class="panel-head">
+                <h2 data-i18n="page.daily"></h2>
+                <div class="legend" id="legend"></div>
+              </div>
+              <div id="chart" class="chart flex-chart"></div>
+            </div>
+            <p class="note tech-hint" data-i18n="page.techHint"></p>
+          </div>
+
+          <div class="subpane" data-subpane="usage:projects">
+            <div class="panel panel-fill">
+              <div class="panel-head">
+                <div class="panel-title">
+                  <h2 data-i18n="page.byProject"></h2>
+                  <span class="help" tabindex="0" data-i18n-help="page.byProjectHelp">?</span>
+                </div>
+                <span class="panel-sub" data-i18n="page.byProjectSub"></span>
+              </div>
+              <div class="table-wrap scroll-y"><table id="projects" class="ptable"></table></div>
+              <div id="projMore"></div>
+            </div>
+          </div>
+
+          <div class="subpane" data-subpane="usage:sessions">
+            <div class="panel panel-fill">
+              <div class="panel-head">
+                <h2 data-i18n="page.sessions"></h2>
+                <span class="panel-sub" data-i18n="page.sessionsSub"></span>
+              </div>
+              <div class="table-wrap scroll-y"><table id="sessions" class="stable"></table></div>
+              <div id="sessMore"></div>
+            </div>
+          </div>
+
+          <div class="subpane" data-subpane="usage:hours">
+            <div class="panel panel-fill">
+              <div class="panel-head">
+                <h2 data-i18n="page.hours"></h2>
+                <span class="panel-sub" id="heatNote"></span>
+              </div>
+              <div class="heat-wrap"><div id="heat" class="heat"></div></div>
+            </div>
+          </div>
+
+          <div class="subpane" data-subpane="usage:models">
+            <div class="panel panel-fill">
+              <div class="panel-head">
+                <h2 data-i18n="page.models"></h2>
+                <span class="panel-sub" id="tableNote"></span>
+              </div>
+              <div class="table-wrap scroll-y"><table id="models"></table></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== ACCOUNTS (SEPARATE TABS PER TOOL) ==================== -->
+        <section data-view="accounts" class="view">
+          <div class="subtabs" role="tablist" data-tabgroup="accounts">
+            <button class="subtab on" role="tab" data-subtab="claude">
+              <span class="dot" style="background: var(--claude)"></span>Claude
+            </button>
+            <button class="subtab" role="tab" data-subtab="codex"><span class="dot" style="background: var(--codex)"></span>Codex</button>
+            <button class="subtab" role="tab" data-subtab="gemini">
+              <span class="dot" style="background: var(--gemini)"></span>Gemini
+            </button>
+            <button class="subtab" role="tab" data-subtab="guide" data-i18n="page.accountTabs.guide"></button>
+          </div>
+
+          <div class="subpane on" data-subpane="accounts:claude">
+            <div class="acct-bar">
+              <p class="note" data-i18n="page.accountsIntro"></p>
+              <button class="btn small primary" data-a-add data-i18n="page.newAccount"></button>
+            </div>
+            <div id="acctClaude" class="alist scroll-y"></div>
+            <div class="callout compact-callout">
+              <span>🔒</span>
+              <span data-i18n="page.privacy"></span>
+            </div>
+          </div>
+
+          <div class="subpane" data-subpane="accounts:codex">
+            <div class="acct-bar">
+              <p class="note" data-i18n="page.accountsIntro"></p>
+              <button class="btn small primary" data-a-add data-i18n="page.newAccount"></button>
+            </div>
+            <div id="acctCodex" class="alist scroll-y"></div>
+            <div class="callout compact-callout">
+              <span>🔒</span>
+              <span data-i18n="page.privacy"></span>
+            </div>
+          </div>
+
+          <div class="subpane" data-subpane="accounts:gemini">
+            <div class="panel" id="acctGemini"></div>
+          </div>
+
+          <div class="subpane" data-subpane="accounts:guide">
+            <div class="panel">
+              <div class="panel-head">
+                <h2 data-i18n="page.guide"></h2>
+                <span class="panel-sub" data-i18n="page.guideSub"></span>
+              </div>
+              <div class="steps">
+                <div class="step">
+                  <span class="n">1</span>
+                  <span data-i18n="page.step1"></span>
+                </div>
+                <div class="step">
+                  <span class="n">2</span>
+                  <span data-i18n="page.step2"></span>
+                </div>
+                <div class="step">
+                  <span class="n">3</span>
+                  <span data-i18n="page.step3"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PROJECTS (TABS) ==================== -->
+        <section data-view="folders" class="view">
+          <div class="subtabs" role="tablist" data-tabgroup="folders">
+            <button class="subtab on" role="tab" data-subtab="mine">
+              <span data-i18n="page.mine"></span> <span class="tcount" id="tabMineCount">0</span>
+            </button>
+            <button class="subtab" role="tab" data-subtab="suggested">
+              <span data-i18n="page.suggested"></span> <span class="tcount" id="tabSuggCount">0</span>
+            </button>
+          </div>
+
+          <div class="subpane on" data-subpane="folders:mine">
+            <div class="panel panel-fill" id="fgroups"></div>
+          </div>
+
+          <div class="subpane" data-subpane="folders:suggested">
+            <div class="panel panel-fill" id="fsuggest"></div>
+          </div>
+        </section>
+
+        <!-- ==================== ALERTS (ALL CENTRALIZED) ==================== -->
+        <section data-view="alerts" class="view">
+          <div id="alertsBody" class="alerts-list scroll-y"></div>
+        </section>
+
+        <!-- ==================== SETTINGS (TABS) ==================== -->
+        <section data-view="settings" class="view">
+          <div class="subtabs" role="tablist" data-tabgroup="settings">
+            <button class="subtab on" role="tab" data-subtab="general" data-i18n="page.settingsTabs.general"></button>
+            <button class="subtab" role="tab" data-subtab="shortcuts" data-i18n="page.settingsTabs.shortcuts"></button>
+            <button class="subtab" role="tab" data-subtab="backup" data-i18n="page.settingsTabs.backup"></button>
+            <button class="subtab" role="tab" data-subtab="system" data-i18n="page.settingsTabs.system"></button>
+          </div>
+
+          <div class="subpane on" data-subpane="settings:general">
+            <div class="settings-grid scroll-y">
+              <div class="panel settings">
+                <h2 class="sh" data-i18n="page.application"></h2>
+                <div class="row">
+                  <span data-i18n="page.language"></span>
+                  <div class="seg" id="langSeg" data-i18n-aria-label="page.languageLabel">
+                    <button data-v="en">English</button>
+                    <button data-v="es">Español</button>
+                  </div>
+                </div>
+                <label class="row">
+                  <span data-i18n="page.autostart"></span>
+                  <input type="checkbox" class="sw" id="autostart" />
+                </label>
+                <label class="row">
+                  <span data-i18n="page.widget"></span>
+                  <input type="checkbox" class="sw" id="widget" />
+                </label>
+                <div class="row">
+                  <span data-i18n="page.appearance"></span>
+                  <div class="seg" id="themeSeg" data-i18n-aria-label="page.theme">
+                    <button data-v="auto" class="on" data-i18n="page.themeSystem"></button>
+                    <button data-v="dark" data-i18n="page.themeDark"></button>
+                    <button data-v="light" data-i18n="page.themeLight"></button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="panel settings" id="widgetPrefs"></div>
+
+              <div class="panel settings">
+                <h2 class="sh" data-i18n="page.notifications"></h2>
+                <label class="row">
+                  <span data-i18n="page.notify"></span>
+                  <input type="checkbox" class="sw" id="notify" />
+                </label>
+                <label class="row">
+                  <span data-i18n="page.weekly"></span>
+                  <input type="checkbox" class="sw" id="weekly" />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="subpane" data-subpane="settings:shortcuts">
+            <div class="settings-grid scroll-y">
+              <div class="panel settings">
+                <h2 class="sh" data-i18n="page.windows"></h2>
+                <label class="row">
+                  <span data-i18n="page.explorer"></span>
+                  <input type="checkbox" class="sw" id="explorer" />
+                </label>
+                <label class="row">
+                  <span data-i18n="page.startMenu"></span>
+                  <input type="checkbox" class="sw" id="startmenu" />
+                </label>
+              </div>
+
+              <div class="panel settings">
+                <h2 class="sh" data-i18n="page.hotkeys"></h2>
+                <div class="row">
+                  <span data-i18n="page.hotkey"></span>
+                  <kbd id="hotkey"></kbd>
+                </div>
+                <div class="row">
+                  <span data-i18n="page.launcherHotkey"></span>
+                  <kbd id="lhotkey"></kbd>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="subpane" data-subpane="settings:backup">
+            <div class="panel settings scroll-y" id="backup"></div>
+          </div>
+
+          <div class="subpane" data-subpane="settings:system">
+            <div class="settings-grid scroll-y">
+              <div class="panel settings">
+                <h2 class="sh" data-i18n="page.advanced"></h2>
+                <div class="row">
+                  <span data-i18n="page.check"></span>
+                  <span class="rowbtns"><button class="btn small primary" id="diag" data-i18n="dialogs.checkNow"></button></span>
+                </div>
+                <label class="row">
+                  <span data-i18n="page.tech"></span>
+                  <input type="checkbox" class="sw" id="tech" />
+                </label>
+                <div class="row tech-only">
+                  <span data-i18n="page.logRow"></span>
+                  <span class="rowbtns">
+                    <button class="btn small" id="logView" data-i18n="page.viewLog"></button>
+                    <button class="btn small" id="dataDir" data-i18n="page.dataDir"></button>
+                  </span>
+                </div>
+              </div>
+
+              <div class="panel">
+                <h2 style="margin-bottom: 8px" data-i18n="page.privacyTitle"></h2>
+                <ul class="sources muted">
+                  <li data-i18n="page.privacy1"></li>
+                  <li data-i18n="page.privacy2"></li>
+                  <li class="tech-only" data-i18n="page.privacy3"></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div id="tip" class="tip" hidden></div>
+    <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+
+    <script type="module" src="/src/panel/main.ts"></script>
+  </body>
+</html>

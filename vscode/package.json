@@ -1,0 +1,16 @@
+{
+  "name": "vertice",
+  "displayName": "Vértice",
+  "description": "%description%",
+  "version": "1.2.0",
+  "publisher": "faro",
+  "license": "UNLICENSED",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Other"],
+  "activationEvents": ["*"],
+  "main": "./extension.js",
+  "extensionKind": ["ui"],
+  "contributes": {
+    "commands": [{ "command": "vertice.reopen", "title": "%command.reopen%" }]
+  }
+}

@@ -1,0 +1,4 @@
+{
+  "description": "Hace que Claude Code y Codex usen la cuenta de Vértice de cada proyecto, también al abrirlo desde Archivo › Abrir reciente, y la muestra en la barra de estado.",
+  "command.reopen": "Vértice: reabrir este proyecto con su cuenta"
+}
