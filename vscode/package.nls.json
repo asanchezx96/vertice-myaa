@@ -1,0 +1,4 @@
+{
+  "description": "Makes Claude Code and Codex use each project's Vértice account, also when it is opened from File › Open Recent, and shows it in the status bar.",
+  "command.reopen": "Vértice: reopen this project with its account"
+}
