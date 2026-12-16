@@ -62,10 +62,7 @@ export function assignCategoryDialog(path: string): void {
   if (!e) return;
   const c = t.categories;
   const cur = categoryOf(path);
-  const opts: PickOption[] = [
-    { v: '', label: c.assignNone },
-    ...categories.map((cat) => ({ v: cat, label: cat })),
-  ];
+  const opts: PickOption[] = [{ v: '', label: c.assignNone }, ...categories.map((cat) => ({ v: cat, label: cat }))];
   dialog(
     `<h3>${esc(c.assignTitle(e.name))}</h3>
       <div class="dlg-picks">${pickerHtml({ name: 'cat', value: cur, options: opts })}</div>

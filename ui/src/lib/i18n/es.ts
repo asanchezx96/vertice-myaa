@@ -56,7 +56,8 @@ export const es: Messages = {
 
   alerts: {
     emptyTitle: 'Todo en orden',
-    emptyText: 'No hay alertas activas en este momento. Aquí aparecerán avisos sobre límites altos, conversaciones extensas o sesiones pendientes.',
+    emptyText:
+      'No hay alertas activas en este momento. Aquí aparecerán avisos sobre límites altos, conversaciones extensas o sesiones pendientes.',
     limitsTitle: 'Límites de uso',
     limitsSub: 'Cuentas cerca de su límite o con proyección de alcanzar el 100 %',
     heavyTitle: 'Conversaciones extensas',
@@ -91,7 +92,8 @@ export const es: Messages = {
     folderTitle: 'Como carpeta normal',
     folderDesc: 'Abre esta carpeta en VS Code. Todas las subcarpetas que estén dentro heredan automáticamente esta cuenta.',
     workspaceTitle: 'Como workspace (.code-workspace)',
-    workspaceDesc: 'Abre varias carpetas juntas en una misma ventana. Además, cada carpeta incluida también heredará esta cuenta al abrirla por separado.',
+    workspaceDesc:
+      'Abre varias carpetas juntas en una misma ventana. Además, cada carpeta incluida también heredará esta cuenta al abrirla por separado.',
     detected: 'Detectado',
     chooseFile: 'Elegir archivo .code-workspace…',
     changeFile: 'Elegir otro archivo…',
@@ -391,7 +393,8 @@ export const es: Messages = {
     emptyHint: 'Nada que mostrar: clic derecho › Personalizar widget…',
     customize: 'Widget flotante: qué muestra',
     customizeSub: 'Los cambios se aplican al widget al instante. Clic derecho en el widget para volver aquí.',
-    layout: '<b>Diseño</b><span class="muted">Columnas: una herramienta por columna. Filas: una línea por herramienta, más ancho y más bajo.</span>',
+    layout:
+      '<b>Diseño</b><span class="muted">Columnas: una herramienta por columna. Filas: una línea por herramienta, más ancho y más bajo.</span>',
     layoutColumns: 'Columnas',
     layoutRows: 'Filas',
     tools: '<b>Herramientas y orden</b><span class="muted">Desmarca para ocultar; las flechas la mueven.</span>',

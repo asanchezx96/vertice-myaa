@@ -12,7 +12,10 @@ describe('widget preferences', () => {
   });
 
   it('keeps every tool once, saved order first', () => {
-    localStorage.setItem(WIDGET_PREFS_KEY, JSON.stringify({ order: ['gemini', 'gemini', 'x'], hidden: ['codex', 'y'], layout: 'rows', chart: false }));
+    localStorage.setItem(
+      WIDGET_PREFS_KEY,
+      JSON.stringify({ order: ['gemini', 'gemini', 'x'], hidden: ['codex', 'y'], layout: 'rows', chart: false }),
+    );
     const p = loadWidgetPrefs();
     expect(p.order).toEqual(['gemini', 'claude', 'codex']);
     expect(p.hidden).toEqual(['codex']);

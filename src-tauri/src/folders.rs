@@ -367,11 +367,7 @@ impl Folders {
             .iter()
             .map(|e| {
                 let missing = !e.profile.is_empty() && self.profile(&e.profile).is_none();
-                let ws_folders = if is_workspace(&e.path) {
-                    workspace_folders(&e.path).into_iter().map(|p| p.display().to_string()).collect()
-                } else {
-                    Vec::new()
-                };
+                let ws_folders = if is_workspace(&e.path) { workspace_folders(&e.path).into_iter().map(|p| p.display().to_string()).collect() } else { Vec::new() };
                 EntryView {
                     path: e.path.display().to_string(),
                     name: display_name(&e.path),
@@ -850,7 +846,11 @@ pub fn workspace_folders(ws_file: &Path) -> Vec<PathBuf> {
         .filter_map(|item| item.get("path").and_then(|p| p.as_str()))
         .map(|raw_p| {
             let p = Path::new(raw_p);
-            if p.is_absolute() { clean_path(p) } else { clean_path(&base.join(p)) }
+            if p.is_absolute() {
+                clean_path(p)
+            } else {
+                clean_path(&base.join(p))
+            }
         })
         .collect()
 }
@@ -858,12 +858,7 @@ pub fn workspace_folders(ws_file: &Path) -> Vec<PathBuf> {
 /// Lists `.code-workspace` files directly inside `dir`.
 pub fn find_workspaces_in(dir: &Path) -> Vec<String> {
     let Ok(rd) = fs::read_dir(dir) else { return Vec::new() };
-    let mut out: Vec<String> = rd
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && is_workspace(p))
-        .map(|p| p.display().to_string())
-        .collect();
+    let mut out: Vec<String> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && is_workspace(p)).map(|p| p.display().to_string()).collect();
     out.sort_by_key(|s| s.to_lowercase());
     out
 }

@@ -254,12 +254,8 @@ pub struct PickedDir {
 #[tauri::command]
 pub async fn folders_pick_dir(app: AppHandle) -> Result<Option<PickedDir>> {
     blocking(move || {
-        let Some(p) = app
-            .dialog()
-            .file()
-            .set_title(crate::i18n::tr("Choose a project folder", "Elige la carpeta del proyecto"))
-            .blocking_pick_folder()
-            .and_then(|f| f.into_path().ok())
+        let Some(p) =
+            app.dialog().file().set_title(crate::i18n::tr("Choose a project folder", "Elige la carpeta del proyecto")).blocking_pick_folder().and_then(|f| f.into_path().ok())
         else {
             return Ok(None);
         };
