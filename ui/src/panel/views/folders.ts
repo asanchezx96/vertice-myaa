@@ -242,6 +242,7 @@ function projectRow(e: EntryView, use: FolderUse | null): string {
       </div>
       <div class="facts">
         ${accountButton(e)}
+        <button class="fterm" data-f-term="${esc(e.path)}" title="${esc(t.common.terminalTitle)}" aria-label="${esc(t.common.terminal)}"${e.exists && !e.missing ? '' : ' disabled'}>&gt;_</button>
         <button class="fopen" data-f-open="${esc(e.path)}"${e.exists && !e.missing ? '' : ' disabled'}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3h7v7M13 3 4 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>${t.folders.open}
         </button>

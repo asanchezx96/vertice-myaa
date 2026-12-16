@@ -201,6 +201,10 @@ Cada carpeta o workspace que agregues se abre en VS Code con la cuenta que elija
 - **Perfil de VS Code**: una carpeta ya abierta antes conserva su perfil. Una carpeta nueva, o la ventana para iniciar sesión, recibe `--profile` con el perfil que más usas, para no abrirse con el predeterminado (con otras extensiones, p. ej. sin Codex).
 - No se usa `--user-data-dir`: esa instancia aparte no conoce tus perfiles y llegó a borrar del disco extensiones que solo usaba tu perfil.
 
+### Terminal con la cuenta
+
+El botón **>_** (en Proyectos, en cada proyecto del widget y en el lanzador, o **Ctrl+Enter** ahí) abre Windows Terminal (o PowerShell si no está instalado) en la carpeta del proyecto con su cuenta: la propia shell pone `CLAUDE_CONFIG_DIR` / `CODEX_HOME`, así que `claude` y `codex` usan esa cuenta. Con la cuenta normal las quita. Las terminales que abras por tu cuenta siguen con la cuenta normal.
+
 ### Al reiniciar VS Code
 
 Las ventanas que VS Code restaura vuelven **sin** las variables de la cuenta. **⟳ Sincronizar ventanas** (en Proyectos o en el menú de la bandeja) revisa las carpetas con cuenta propia y cierra y vuelve a abrir solo las que están abiertas sin ella (`open.ps1 -Reopen`, sin preguntar; sale con código 10 si reabrió). La [extensión de VS Code](#extensión-de-vs-code) también lo hace sola.

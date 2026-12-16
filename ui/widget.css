@@ -411,6 +411,35 @@ body {
 .it.busy {
   opacity: 0.6;
 }
+.prow {
+  display: flex;
+  align-items: center;
+}
+.prow .it {
+  flex: 1;
+  min-width: 0;
+}
+#proj .term {
+  flex: none;
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-family: Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: #8c96a8;
+  opacity: 0;
+}
+.prow:hover .term,
+#proj .term:focus-visible {
+  opacity: 1;
+}
+#proj .term:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #f1f4f9;
+}
+#proj .term[disabled] {
+  display: none;
+}
 .pwarn {
   margin: 1px 0 4px 5px;
   color: #fbbf24;

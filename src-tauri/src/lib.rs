@@ -96,6 +96,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             folders_set,
             folders_remove,
             folders_open,
+            folders_terminal,
             folders_reopen,
             folders_check,
             folders_suggest,

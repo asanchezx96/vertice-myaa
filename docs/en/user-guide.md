@@ -201,6 +201,10 @@ Every folder or workspace you add opens in VS Code with the account you choose.
 - **VS Code profile**: a folder opened before keeps its profile. A new folder, or the sign-in window, gets `--profile` with the profile you use most, so it does not open with the default one (with other extensions, e.g. without Codex).
 - `--user-data-dir` is not used: that separate instance does not know your profiles and once deleted from disk extensions only your profile used.
 
+### Terminal with the account
+
+The **>_** button (in Projects, in each widget project and in the launcher, or **Ctrl+Enter** there) opens Windows Terminal (or PowerShell if it is not installed) in the project's folder with its account: the shell sets `CLAUDE_CONFIG_DIR` / `CODEX_HOME` itself, so `claude` and `codex` typed there use it. With the normal account it clears them. Other terminals you open by yourself keep the normal account.
+
 ### After restarting VS Code
 
 The windows VS Code restores come back **without** the account's variables. **⟳ Sync windows** (in Projects, or in the tray menu) checks the folders that have an account of their own and closes and reopens only those open without it (`open.ps1 -Reopen`, without asking; it exits with code 10 when it reopened). The [VS Code extension](#vs-code-extension) also does it by itself.

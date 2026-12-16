@@ -403,6 +403,9 @@ async function onClick(e: MouseEvent): Promise<void> {
 
   // Projects
   if (ds.fOpen) return openFolder(b, ds.fOpen);
+  if (ds.fTerm) {
+    return void commands.foldersTerminal(ds.fTerm).catch((err: unknown) => toast(t.common.error(errorText(err))));
+  }
   if (ds.fFold !== undefined) return folders.toggleFold(ds.fFold);
   if (ds.fChange) {
     const entry = data.F?.entries.find((x) => x.path === ds.fChange);

@@ -154,10 +154,10 @@ function item(e: EntryView): string {
     warned?.path === e.path
       ? `<div class="pwarn">${warned.issues.map((x) => `⚠ ${esc(x)}`).join('<br>')}<br>${t.widget.openAgain}</div>`
       : '';
-  return `<button type="button" class="it${busy === e.path ? ' busy' : ''}" data-open="${esc(e.path)}" title="${esc(e.path)}"${ok ? '' : ' disabled'}>
+  return `<div class="prow"><button type="button" class="it${busy === e.path ? ' busy' : ''}" data-open="${esc(e.path)}" title="${esc(e.path)}"${ok ? '' : ' disabled'}>
       <span class="dot" style="background:${color}"></span><span class="nm">${e.kind === 'workspace' ? '🗂 ' : ''}${esc(e.name)}</span>
       <span class="pth">${esc(e.path)}</span><span class="ac">${esc(p ? p.name : t.common.removedAccount)}</span>
-    </button>${warn}`;
+    </button><button type="button" class="term" data-term="${esc(e.path)}" title="${esc(t.common.terminalTitle)}" aria-label="${esc(t.common.terminal)}"${ok && p ? '' : ' disabled'}>&gt;_</button></div>${warn}`;
 }
 
 function renderProjects(): void {
@@ -264,6 +264,7 @@ projEl.addEventListener('click', (ev) => {
     localStorage.setItem('vertice:wcats', JSON.stringify([...unfolded]));
     renderProjects();
   } else if (ds.open) void openProject(ds.open);
+  else if (ds.term) void commands.foldersTerminal(ds.term).catch(() => null);
 });
 // The panel changes the categories (or the list) in its own window: follow it while unfolded.
 // The panel changes the widget's options the same way.
