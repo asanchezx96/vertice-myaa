@@ -16,8 +16,9 @@ import {
   type DiagItem,
   type FolderResult,
 } from '../lib/api';
+import { loadCats, setProjectCategory } from '../lib/categories';
 import { baseName, esc, time } from '../lib/format';
-import { apply as applyTexts, lang, setLang, t } from '../lib/i18n';
+import { apply as applyTexts, lang, locale, setLang, t } from '../lib/i18n';
 import { initPickers, pickerHtml, type PickEvent } from '../lib/picker';
 import { setTable } from '../lib/pricing';
 import {
@@ -234,6 +235,10 @@ async function onClick(e: MouseEvent): Promise<void> {
     seg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
     if (seg.id === 'range') ui.range = Number(ds.v);
     if (seg.id === 'metric') ui.metric = ds.v === 'io' ? 'io' : 'all';
+    if (seg.id === 'projGroup') {
+      ui.projGroup = ds.v === 'category' ? 'category' : 'project';
+      localStorage.setItem('projGroup', ui.projGroup);
+    }
     if (seg.id === 'themeSeg') applyTheme(ds.v);
     if (seg.id === 'langSeg') return setLanguage(ds.v);
     return render();
@@ -257,6 +262,7 @@ async function onClick(e: MouseEvent): Promise<void> {
   if (ds.catAdd !== undefined) return folders.addCategoryDialog();
   if (ds.catAssign !== undefined) return folders.assignCategoryDialog(ds.catAssign);
   if (ds.catDel !== undefined) return folders.deleteCategoryDialog(ds.catDel);
+  if (ds.fFav) return folders.toggleFavorite(ds.fFav);
   if (ds.expand) {
     ui.expanded[ds.expand] = true;
     return render();
@@ -417,9 +423,16 @@ async function onClick(e: MouseEvent): Promise<void> {
     const picked = await commands.foldersPickDir().catch(() => null);
     if (!picked) return;
     const sa = t.smartAdd;
+    const cats = loadCats();
     let wsList = [...picked.workspaces];
     let chosenWs = wsList[0] ?? '';
     const hasDetected = wsList.length > 0;
+
+    const catPickHtml = pickerHtml({
+      name: 'category',
+      value: '',
+      options: [{ v: '', label: t.categories.assignNone }, ...cats.map((c) => ({ v: c, label: c }))],
+    });
 
     const wsPickerHtml = () => {
       const pick = wsList.length
@@ -438,6 +451,8 @@ async function onClick(e: MouseEvent): Promise<void> {
         <p><b>${esc(picked.name)}</b> <span class="muted">${esc(picked.path)}</span></p>
         <label class="fl">${sa.accountLabel}</label>
         <div class="dlg-picks">${folders.accountPicker('', { name: 'profile' })}</div>
+        <label class="fl">${sa.categoryLabel}</label>
+        <div class="dlg-cat-row">${catPickHtml}<input type="text" name="newCategory" maxlength="32" placeholder="${esc(t.categories.newPlaceholder)}" aria-label="${esc(t.categories.newLabel)}"></div>
         <label class="fl">${sa.modeLabel}</label>
         <div class="mode-cards">
           <label class="mode-card">
@@ -460,11 +475,13 @@ async function onClick(e: MouseEvent): Promise<void> {
       (fd) => {
         const mode = field(fd, 'mode');
         const profile = field(fd, 'profile');
+        const chosenCat = field(fd, 'newCategory').trim() || field(fd, 'category').trim();
         const targetPath = mode === 'workspace' ? field(fd, 'wsPath') || chosenWs : picked.path;
         if (mode === 'workspace' && !targetPath) {
           toast(sa.noFilePicked);
           return;
         }
+        if (chosenCat) setProjectCategory(targetPath, chosenCat, locale());
         void folderDo(folderCall(commands.foldersAdd([targetPath], profile)), (n) => (n ? d.projectsAdded(n) : d.nothingSelected));
       },
     );

@@ -54,7 +54,9 @@ foreach ($f in (Join-Path $desktop 'Vértice.lnk'), (Join-Path $desktop 'Vértic
     if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Recurse -Force }
 }
 
-# 5. The app.
+# 5. The app and Windows Installed Apps entry.
+$uKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Vertice'
+if (Test-Path -LiteralPath $uKey) { Remove-Item -LiteralPath $uKey -Recurse -Force }
 if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
 
 # 5b. VS Code extension (vscode/install-extension.ps1), in every profile.

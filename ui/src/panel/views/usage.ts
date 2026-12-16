@@ -1,5 +1,6 @@
 // Panel: Activity (overview, by project, conversations, hours, by model).
 import type { Counts } from '../../lib/api';
+import { categoryIn, loadCats, loadProjCats } from '../../lib/categories';
 import { baseName, cssVar, esc, fmt, lastDays, num, prevDays } from '../../lib/format';
 import { locale, t } from '../../lib/i18n';
 import { aggCost, cost, fmtUsd, modelsCost } from '../../lib/pricing';
@@ -54,9 +55,79 @@ const dash = '<span class="subtle">—</span>';
 
 function renderProjects(days: string[]): void {
   const rows = projectRows(days);
-  const shown = ui.allProjects ? rows : rows.slice(0, 15);
   const cmp = days.length <= 45;
   const tc = ui.tech;
+  document.querySelectorAll<HTMLButtonElement>('#projGroup button').forEach((b) => b.classList.toggle('on', b.dataset.v === ui.projGroup));
+
+  if (ui.projGroup === 'category') {
+    const cats = loadCats();
+    const projCats = loadProjCats();
+    const byCat = new Map<
+      string,
+      {
+        name: string;
+        count: number;
+        tools: { claude: number; codex: number };
+        tok: number;
+        usd: number;
+        unpriced: number;
+        cnt: Counts;
+        prev: number;
+      }
+    >();
+    for (const r of rows) {
+      const owner = ownerOf(r.path);
+      const cat = (owner ? categoryIn(cats, projCats, owner.path) : '') || categoryIn(cats, projCats, r.path) || '';
+      const key = cat || '__none__';
+      let g = byCat.get(key);
+      if (!g) {
+        g = {
+          name: cat || t.categories.uncategorized,
+          count: 0,
+          tools: { claude: 0, codex: 0 },
+          tok: 0,
+          usd: 0,
+          unpriced: 0,
+          cnt: zero(),
+          prev: 0,
+        };
+        byCat.set(key, g);
+      }
+      g.count++;
+      g.tools.claude += r.tools.claude;
+      g.tools.codex += r.tools.codex;
+      g.tok += r.tok;
+      g.usd += r.usd;
+      g.unpriced += r.unpriced;
+      g.prev += r.prev;
+      addCounts(g.cnt, r.cnt);
+    }
+    const grouped = [...byCat.values()].sort((a, b) => b.usd - a.usd || b.tok - a.tok);
+    const head = `<thead><tr>
+      <th>${t.usage.categoryCol}</th><th>${t.common.project}</th><th>Claude</th><th>Codex</th>${tc ? `<th>${t.common.cachePct}</th>` : ''}<th>Total</th>${cmp ? `<th title="${esc(t.usage.changeTitle)}">${t.usage.change}</th>` : ''}<th title="${esc(t.help.cost)}">${t.common.reference} ≈</th>
+    </tr></thead>`;
+    const body = grouped.length
+      ? grouped
+          .map(
+            (g) => `<tr>
+        <td><b>${esc(g.name)}</b></td>
+        <td class="muted">${t.usage.projectsCount(g.count)}</td>
+        <td>${g.tools.claude ? fmt(g.tools.claude) : dash}</td>
+        <td>${g.tools.codex ? fmt(g.tools.codex) : dash}</td>
+        ${tc ? `<td>${cacheHtml(g.cnt)}</td>` : ''}
+        <td><b>${fmt(g.tok)}</b></td>
+        ${cmp ? `<td>${deltaHtml(g.tok, g.prev, days.length)}</td>` : ''}
+        <td>${usdHtml(g)}</td>
+      </tr>`,
+          )
+          .join('')
+      : `<tr><td colspan="8" class="muted">${t.usage.noProjectActivity}</td></tr>`;
+    $('#projects').innerHTML = `${head}<tbody>${body}</tbody>`;
+    $('#projMore').innerHTML = '';
+    return;
+  }
+
+  const shown = ui.allProjects ? rows : rows.slice(0, 15);
   const head = `<thead><tr>
       <th>${t.common.project}</th><th>${t.common.account}</th><th>Claude</th><th>Codex</th>${tc ? `<th>${t.common.cachePct}</th>` : ''}<th>Total</th>${cmp ? `<th title="${esc(t.usage.changeTitle)}">${t.usage.change}</th>` : ''}<th title="${esc(t.help.cost)}">${t.common.reference} ≈</th>
     </tr></thead>`;

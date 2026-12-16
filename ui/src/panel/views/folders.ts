@@ -1,6 +1,16 @@
 // Panel: Projects (flat list with user-managed category filters, plus detected folders).
 import type { EntryView } from '../../lib/api';
-import { CATS_KEY, PROJ_CATS_KEY, categoryIn, loadCats, loadProjCats, pathKey } from '../../lib/categories';
+import {
+  CATS_KEY,
+  PROJ_CATS_KEY,
+  categoryIn,
+  isFav,
+  loadCats,
+  loadFavs,
+  loadProjCats,
+  pathKey,
+  toggleFavInStorage,
+} from '../../lib/categories';
 import { esc, fmt, lastDays, num } from '../../lib/format';
 import { locale, t } from '../../lib/i18n';
 import { pickerHtml, type PickOption, type PickerSpec } from '../../lib/picker';
@@ -19,7 +29,8 @@ const loadSet = (key: string): Set<string> => {
 const folded = loadSet('ffold');
 const hiddenSuggestions = loadSet('sgHide');
 let categories: string[] = loadCats();
-const projCats: Record<string, string> = loadProjCats();
+let projCats: Record<string, string> = loadProjCats();
+let favs: Set<string> = loadFavs();
 let activeCat = localStorage.getItem('vertice:activeCat') ?? '__all__';
 
 const categoryOf = (p: string): string => categoryIn(categories, projCats, p);
@@ -27,6 +38,17 @@ const categoryOf = (p: string): string => categoryIn(categories, projCats, p);
 function saveCats(): void {
   localStorage.setItem(CATS_KEY, JSON.stringify(categories));
   localStorage.setItem(PROJ_CATS_KEY, JSON.stringify(projCats));
+}
+
+export function reloadCategories(): void {
+  categories = loadCats();
+  projCats = loadProjCats();
+  favs = loadFavs();
+}
+
+export function toggleFavorite(path: string): void {
+  favs = toggleFavInStorage(path);
+  render();
 }
 
 export function setCategoryFilter(cat: string): void {
@@ -202,11 +224,14 @@ function projectRow(e: EntryView, use: FolderUse | null): string {
   if (!e.exists) warn.push(t.folders.notFound);
   if (e.missing) warn.push(t.folders.accountRemoved);
   const cat = categoryOf(e.path);
+  const fav = isFav(favs, e.path);
+  const favBtn = `<button type="button" class="fav-btn${fav ? ' on' : ''}" data-f-fav="${esc(e.path)}" title="${esc(fav ? t.categories.unpinTitle : t.categories.pinTitle)}" aria-pressed="${fav}">${fav ? '★' : '☆'}</button>`;
   const catBtn = `<button type="button" class="cat-chip${cat ? ' set' : ''}" data-cat-assign="${esc(e.path)}" title="${esc(t.categories.assignTitle(e.name))}">${cat ? esc(cat) : t.categories.assign}</button>`;
 
   return `<div class="prow">
       <div class="pmain">
         <div class="ptop">
+          ${favBtn}
           <span>${e.kind === 'workspace' ? '🗂' : '📁'}</span>
           <b>${esc(e.name)}</b>
           ${catBtn}
@@ -276,16 +301,24 @@ function categoryBar(entries: EntryView[]): string {
   const c = t.categories;
   const counts = new Map<string, number>();
   let noneCount = 0;
+  let favCount = 0;
   for (const e of entries) {
+    if (isFav(favs, e.path)) favCount++;
     const cat = categoryOf(e.path);
     if (cat) counts.set(cat, (counts.get(cat) ?? 0) + 1);
     else noneCount++;
   }
-  if (activeCat !== '__all__' && activeCat !== '__none__' && !categories.includes(activeCat)) {
+  if (activeCat !== '__all__' && activeCat !== '__none__' && activeCat !== '__fav__' && !categories.includes(activeCat)) {
     activeCat = '__all__';
   }
+  if (activeCat === '__fav__' && !favCount) activeCat = '__all__';
   const pills = [
     `<button type="button" class="cat-pill${activeCat === '__all__' ? ' on' : ''}" data-cat-filter="__all__">${c.all} <span class="cc">${entries.length}</span></button>`,
+    ...(favCount
+      ? [
+          `<button type="button" class="cat-pill${activeCat === '__fav__' ? ' on' : ''}" data-cat-filter="__fav__">★ ${c.favorites} <span class="cc">${favCount}</span></button>`,
+        ]
+      : []),
     ...categories.map(
       (cat) => `<span class="cat-wrap">
         <button type="button" class="cat-pill${activeCat === cat ? ' on' : ''}" data-cat-filter="${esc(cat)}">${esc(cat)} <span class="cc">${counts.get(cat) ?? 0}</span></button>
@@ -305,12 +338,16 @@ function categoryBar(entries: EntryView[]): string {
 export function render(): void {
   const F = data.F;
   if (!F) return;
+  reloadCategories();
   const f = t.folders;
   const use = data.S ? folderUsage() : null;
   const q = ui.folderQuery.trim().toLowerCase();
 
-  let list = [...F.entries].sort((a, b) => a.name.localeCompare(b.name, locale(), { sensitivity: 'base' }));
-  if (activeCat === '__none__') list = list.filter((e) => !categoryOf(e.path));
+  let list = [...F.entries].sort(
+    (a, b) => Number(isFav(favs, b.path)) - Number(isFav(favs, a.path)) || a.name.localeCompare(b.name, locale(), { sensitivity: 'base' }),
+  );
+  if (activeCat === '__fav__') list = list.filter((e) => isFav(favs, e.path));
+  else if (activeCat === '__none__') list = list.filter((e) => !categoryOf(e.path));
   else if (activeCat !== '__all__') list = list.filter((e) => categoryOf(e.path) === activeCat);
   if (q) {
     list = list.filter(

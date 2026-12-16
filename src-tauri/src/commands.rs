@@ -180,6 +180,12 @@ pub async fn widget_menu(app: AppHandle) -> Result<()> {
 }
 
 #[tauri::command]
+pub async fn widget_accounts_set(app: AppHandle, accounts: BTreeMap<String, String>) -> Result<()> {
+    crate::ui::set_widget_accounts(&app, accounts);
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn open_panel(app: AppHandle) -> Result<()> {
     crate::ui::open_panel(&app);
     Ok(())

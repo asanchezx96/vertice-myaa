@@ -16,7 +16,7 @@
 }
 
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme='dark']) {
     color-scheme: light;
     --bg: #ffffff;
     --surface: #f1f4f9;
@@ -27,6 +27,18 @@
     --sel: rgba(19, 24, 34, 0.06);
     --accent: #de6326;
   }
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #f1f4f9;
+  --ink: #131822;
+  --ink-2: #5b6577;
+  --ink-3: #8590a3;
+  --border: rgba(19, 24, 34, 0.12);
+  --sel: rgba(19, 24, 34, 0.06);
+  --accent: #de6326;
 }
 
 * {
@@ -107,6 +119,27 @@ li {
 li.on {
   background: var(--sel);
   border-color: var(--border);
+}
+li .title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+li .star {
+  color: var(--warning);
+  font-size: 12px;
+  flex: none;
+}
+li .lcat {
+  font-size: 10.5px;
+  color: var(--ink-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 7px;
+  white-space: nowrap;
+  flex: none;
 }
 li b {
   overflow: hidden;

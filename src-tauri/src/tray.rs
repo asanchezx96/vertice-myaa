@@ -94,11 +94,21 @@ fn build_menu(app: &AppHandle, s: &Value) -> tauri::Result<Menu<tauri::Wry>> {
 
 pub fn update(app: &AppHandle, s: &Value) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
-    // The most recently used account of each tool.
-    let part = |key: &str| profiles(s, key).iter().find(|a| a["active"] == true).and_then(|a| pct_of(key, a));
+    let pinned = ui::widget_accounts(app);
+    // Pinned account (from widget) if set, otherwise the most recently used one.
+    let chosen = |key: &str| -> Option<Value> {
+        let list = profiles(s, key);
+        if let Some(id) = pinned.get(key) {
+            if let Some(p) = list.iter().find(|a| a["id"].as_str() == Some(id.as_str())) {
+                return Some(p.clone());
+            }
+        }
+        list.into_iter().find(|a| a["active"] == true)
+    };
+    let part = |key: &str| chosen(key).and_then(|a| pct_of(key, &a));
     let tip = format!("Vértice — Claude {} · Codex {} · Gemini {}", pct_txt(part("claude")), pct_txt(part("codex")), pct_txt(part("gemini")));
     let _ = tray.set_tooltip(Some(tip.chars().take(127).collect::<String>()));
-    set_badge(app, &tray, level(highest(s)));
+    set_badge(app, &tray, level(highest_for(s, &pinned)));
     if let Ok(menu) = build_menu(app, s) {
         let _ = tray.set_menu(Some(menu));
     }
@@ -107,10 +117,25 @@ pub fn update(app: &AppHandle, s: &Value) {
 // ---------------- icon colour ----------------
 
 /// The highest 5 h or weekly limit among every Claude and Codex account.
+#[cfg(test)]
 pub fn highest(s: &Value) -> Option<f64> {
+    highest_for(s, &std::collections::BTreeMap::new())
+}
+
+/// Same as `highest`, but when a tool has a pinned account in the widget, only checks that account.
+pub fn highest_for(s: &Value, pinned: &std::collections::BTreeMap<String, String>) -> Option<f64> {
     ["claude", "codex"]
         .iter()
-        .flat_map(|k| profiles(s, k))
+        .flat_map(|k| {
+            let list = profiles(s, k);
+            if let Some(id) = pinned.get(*k) {
+                let matched: Vec<Value> = list.iter().filter(|a| a["id"].as_str() == Some(id.as_str())).cloned().collect();
+                if !matched.is_empty() {
+                    return matched;
+                }
+            }
+            list
+        })
         .flat_map(|p| p["live"]["windows"].as_array().cloned().unwrap_or_default())
         .filter(|w| matches!(w["minutes"].as_i64(), Some(300) | Some(10080)))
         .filter_map(|w| w["pct"].as_f64())

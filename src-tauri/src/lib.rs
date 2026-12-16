@@ -87,6 +87,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             backup_restore,
             widget_size,
             widget_menu,
+            widget_accounts_set,
             open_panel,
             folders_get,
             folders_pick,

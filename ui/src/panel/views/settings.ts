@@ -2,6 +2,7 @@
 import { commands, errorText } from '../../lib/api';
 import { esc } from '../../lib/format';
 import { lang, locale, t } from '../../lib/i18n';
+import { pickerHtml } from '../../lib/picker';
 import { DEFAULT_PREFS, loadWidgetPrefs, moveTool, saveWidgetPrefs, type Tool, type WidgetPrefs } from '../../lib/widgetPrefs';
 import { $, $$, data, toast, ui } from '../state';
 
@@ -104,7 +105,7 @@ function renderWidgetPrefs(): void {
       .map(([v, label]) => `<button type="button" data-wp-seg="${key}" data-v="${v}" class="${P[key] === v ? 'on' : ''}">${label}</button>`)
       .join('')}</div>`;
   const sw = (key: 'week' | 'chart' | 'today' | 'reset' | 'projects', label: string, disabled = false) =>
-    `<label class="row"><span>${label}</span><input type="checkbox" class="sw" data-wp="${key}"${P[key] ? ' checked' : ''}${disabled ? ' disabled' : ''}></label>`;
+    `<label class="wp-sw"><span>${label}</span><input type="checkbox" class="sw" data-wp="${key}"${P[key] ? ' checked' : ''}${disabled ? ' disabled' : ''}></label>`;
   const tools = P.order
     .map(
       (tool, i) => `<div class="wp-tool">
@@ -115,24 +116,46 @@ function renderWidgetPrefs(): void {
       </div>`,
     )
     .join('');
-  el.innerHTML = `<h2 class="sh">${w.customize}</h2>
+  const S = data.S;
+  const acctTools = (['claude', 'codex'] as const).filter((k) => (S?.providers[k].profiles.length ?? 0) > 1);
+  const acctPickers = acctTools.length
+    ? `<div class="row wp-tools-row"><span>${w.accountsRow}</span><div class="wp-accts">${acctTools
+        .map((tool) => {
+          const profiles = S?.providers[tool].profiles ?? [];
+          const cur = P.accounts[tool] ?? '__auto__';
+          return pickerHtml({
+            value: cur,
+            tag: TOOL_NAMES[tool],
+            attrs: `data-wp-acct="${tool}"`,
+            options: [
+              { v: '__auto__', label: w.accountAuto },
+              ...profiles.map((p) => ({ v: p.id, label: p.label, hint: p.email || undefined })),
+            ],
+          });
+        })
+        .join('')}</div></div>`
+    : '';
+  el.innerHTML = `<div class="wp-head"><h2 class="sh">${w.customize}</h2><button type="button" class="btn small ghost" data-wp-defaults>${w.defaults}</button></div>
     <p class="muted wp-sub">${w.customizeSub}</p>
     <div class="row"><span>${w.layout}</span>${seg('layout', [
       ['columns', w.layoutColumns],
       ['rows', w.layoutRows],
     ])}</div>
     <div class="row wp-tools-row"><span>${w.tools}</span><div class="wp-tools">${tools}</div></div>
+    ${acctPickers}
     <div class="row"><span>${w.limits}</span>${seg('limits', [
       ['bars', w.limitsBars],
       ['text', w.limitsText],
       ['off', w.limitsOff],
     ])}</div>
-    ${sw('week', w.optWeek, P.limits === 'off')}
-    ${sw('chart', w.optChart)}
-    ${sw('today', w.optToday)}
-    ${sw('reset', w.optReset)}
-    ${sw('projects', w.optProjects)}
-    <div class="row"><span></span><button type="button" class="btn small" data-wp-defaults>${w.defaults}</button></div>`;
+    <div class="row"><span>${w.opacity}</span><span class="wp-op"><input type="range" id="wpOpacity" min="25" max="100" step="5" value="${Math.round(P.opacity * 100)}"><b id="wpOpVal">${Math.round(P.opacity * 100)} %</b></span></div>
+    <div class="wp-toggles">
+      ${sw('week', w.optWeek, P.limits === 'off')}
+      ${sw('chart', w.optChart)}
+      ${sw('today', w.optToday)}
+      ${sw('reset', w.optReset)}
+      ${sw('projects', w.optProjects)}
+    </div>`;
 }
 
 function setWidgetPrefs(p: WidgetPrefs): void {
@@ -151,7 +174,33 @@ wpEl?.addEventListener('click', (e) => {
   if (ds.wpSeg === 'layout') setWidgetPrefs({ ...P, layout: ds.v === 'rows' ? 'rows' : 'columns' });
   else if (ds.wpSeg === 'limits') setWidgetPrefs({ ...P, limits: ds.v === 'text' || ds.v === 'off' ? ds.v : 'bars' });
   else if (ds.wpMove) setWidgetPrefs(moveTool(P, ds.wpMove as Tool, ds.dir === '-1' ? -1 : 1));
-  else if (ds.wpDefaults !== undefined) setWidgetPrefs({ ...DEFAULT_PREFS, order: [...DEFAULT_PREFS.order] });
+  else if (ds.wpDefaults !== undefined) {
+    setWidgetPrefs({ ...DEFAULT_PREFS, order: [...DEFAULT_PREFS.order], accounts: {} });
+    void commands.widgetAccountsSet({});
+  }
+});
+wpEl?.addEventListener('pick', (e) => {
+  const p = e.target as HTMLElement;
+  const tool = p.dataset.wpAcct as 'claude' | 'codex' | undefined;
+  if (!tool) return;
+  e.stopPropagation();
+  const v = (e as CustomEvent<{ value: string }>).detail.value;
+  const P = loadWidgetPrefs();
+  const accounts = { ...P.accounts };
+  if (v === '__auto__') Reflect.deleteProperty(accounts, tool);
+  else accounts[tool] = v;
+  setWidgetPrefs({ ...P, accounts });
+  void commands.widgetAccountsSet(accounts);
+});
+wpEl?.addEventListener('input', (e) => {
+  const inp = e.target as HTMLInputElement;
+  if (inp.id !== 'wpOpacity') return;
+  e.stopPropagation();
+  const val = Math.round(Number(inp.value));
+  const lbl = wpEl.querySelector('#wpOpVal');
+  if (lbl) lbl.textContent = `${val} %`;
+  const P = loadWidgetPrefs();
+  saveWidgetPrefs({ ...P, opacity: val / 100 });
 });
 wpEl?.addEventListener('change', (e) => {
   const inp = e.target as HTMLInputElement;

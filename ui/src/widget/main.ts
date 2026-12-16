@@ -3,11 +3,11 @@
 import '../../widget.css';
 
 import { commands, foldersCheck, onState, startDrag, type AppState, type EntryView, type LimitWindow, type View } from '../lib/api';
-import { CATS_KEY, PROJ_CATS_KEY, categoryIn, loadCats, loadProjCats } from '../lib/categories';
+import { CATS_KEY, FAVS_KEY, PROJ_CATS_KEY, categoryIn, isFav, loadCats, loadFavs, loadProjCats } from '../lib/categories';
 import { lastDays } from '../lib/format';
 import { apply as applyTexts, locale, setLang, t } from '../lib/i18n';
 import { dailyIo } from '../lib/usage';
-import { loadWidgetPrefs, WIDGET_PREFS_KEY, type Tool, type WidgetPrefs } from '../lib/widgetPrefs';
+import { loadWidgetPrefs, saveWidgetPrefs, WIDGET_PREFS_KEY, type Tool, type WidgetPrefs } from '../lib/widgetPrefs';
 
 const DAYS = 14;
 
@@ -63,7 +63,8 @@ const fit = () => {
 function toolHtml(S: AppState, tool: Tool): string {
   const p = S.providers[tool];
   const color = `var(--${tool})`;
-  const act = p.profiles.find((a) => a.active);
+  const pinnedId = tool !== 'gemini' ? P.accounts[tool] : undefined;
+  const act = (pinnedId !== undefined ? p.profiles.find((a) => a.id === pinnedId) : undefined) ?? p.profiles.find((a) => a.active);
   let ws = act?.live.windows ?? [];
   if (tool === 'gemini' && ws.length) ws = [ws.reduce((a, b) => (b.pct > a.pct ? b : a))];
   const first = ws[0];
@@ -76,9 +77,22 @@ function toolHtml(S: AppState, tool: Tool): string {
   ).filter((r): r is [string, LimitWindow] => !!r[1]);
   const vals = dailyIo(S.usage?.[tool], lastDays(DAYS));
 
-  const name = `<span class="dot" style="background:${color}"></span><span class="name">${esc(p.name)}${
-    act && p.profiles.length > 1 ? ` <span class="acct">· ${esc(act.label)}</span>` : ''
-  }</span>`;
+  // Check if the chosen account has a stale session (not renewed for >= staleDays).
+  let staleBadge = '';
+  if (act && tool !== 'gemini') {
+    const acc = S.accounts.find((x) => x.id === act.id);
+    const days = acc?.[tool].authAgeDays;
+    if (days != null && days >= (S.staleDays || 30)) {
+      staleBadge = `<span class="stale-dot" title="${esc(t.widget.staleWarn(days))}">⚠</span>`;
+    }
+  }
+  const acctPart =
+    act && p.profiles.length > 1
+      ? tool !== 'gemini'
+        ? `<button type="button" class="acct-btn" data-cycle="${tool}" title="${esc(t.widget.cycleAccount)}">${esc(act.label)} ▾</button>`
+        : `<span class="acct">· ${esc(act.label)}</span>`
+      : '';
+  const name = `<span class="dot" style="background:${color}"></span><span class="name">${esc(p.name)}</span>${acctPart}${staleBadge}`;
   const reset = P.reset && first?.resetsAt ? `<span class="reset">↻ ${until(first.resetsAt)}</span>` : '';
   const today = P.today ? `<span class="today">${t.common.today} <b>${fmt(vals[vals.length - 1])}</b></span>` : '';
   const limits =
@@ -101,6 +115,7 @@ function toolHtml(S: AppState, tool: Tool): string {
 function render(S: AppState): void {
   setLang(S.lang);
   P = loadWidgetPrefs();
+  el.style.setProperty('--w-opacity', String(P.opacity));
   el.className = `${P.layout}${open ? ' open' : ''}`;
   const tools = P.order.filter((x) => !P.hidden.includes(x));
   toolsEl.innerHTML = tools.length
@@ -160,25 +175,34 @@ function renderProjects(): void {
   const tree = projEl.querySelector('.tree');
   const scroll = tree ? tree.scrollTop : 0;
   const loc = locale();
-  const sorted = [...entries].sort((a, b) => a.name.localeCompare(b.name, loc, { sensitivity: 'base' }));
+  const favs = loadFavs();
+  const sorted = [...entries].sort(
+    (a, b) => Number(isFav(favs, b.path)) - Number(isFav(favs, a.path)) || a.name.localeCompare(b.name, loc, { sensitivity: 'base' }),
+  );
   const cats = loadCats();
   const projCats = loadProjCats();
+  const favList = sorted.filter((e) => isFav(favs, e.path));
+  const favSection = favList.length
+    ? `<div class="fav-sec"><div class="fav-lbl">★ ${t.categories.favorites}</div><div class="items">${favList.map(item).join('')}</div></div>`
+    : '';
   let body: string;
   if (!sorted.length) body = `<div class="row empty">${F ? t.widget.noProjects : '…'}</div>`;
   else if (!cats.length) body = sorted.map(item).join('');
   else {
     const groups = new Map<string, EntryView[]>([...cats.map((c): [string, EntryView[]] => [c, []]), [NONE, []]]);
     for (const e of sorted) groups.get(categoryIn(cats, projCats, e.path) || NONE)?.push(e);
-    body = [...groups]
-      .filter(([, list]) => list.length)
-      .map(([cat, list]) => {
-        const on = unfolded.has(cat);
-        const label = cat === NONE ? t.categories.uncategorized : esc(cat);
-        return `<button type="button" class="cat${on ? ' on' : ''}" data-cat="${esc(cat)}">
+    body =
+      favSection +
+      [...groups]
+        .filter(([, list]) => list.length)
+        .map(([cat, list]) => {
+          const on = unfolded.has(cat);
+          const label = cat === NONE ? t.categories.uncategorized : esc(cat);
+          return `<button type="button" class="cat${on ? ' on' : ''}" data-cat="${esc(cat)}">
             <span class="chev">▸</span><span class="ic">${on ? '📂' : '📁'}</span>${label} <span class="cc">${list.length}</span></button>
           ${on ? `<div class="items">${list.map(item).join('')}</div>` : ''}`;
-      })
-      .join('');
+        })
+        .join('');
   }
   projEl.innerHTML = `<div class="tree">${body}</div>`;
   const nt = projEl.querySelector('.tree');
@@ -216,6 +240,20 @@ projBtn.addEventListener('click', () => {
   if (open) void loadFolders();
   else renderProjects();
 });
+// Close the projects drawer and restore normal transparency when clicking outside or pressing Esc.
+window.addEventListener('blur', () => {
+  if (!open) return;
+  open = false;
+  warned = null;
+  renderProjects();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && open) {
+    open = false;
+    warned = null;
+    renderProjects();
+  }
+});
 projEl.addEventListener('click', (ev) => {
   const b = (ev.target as Element).closest<HTMLButtonElement>('button');
   if (!b) return;
@@ -229,16 +267,40 @@ projEl.addEventListener('click', (ev) => {
 });
 // The panel changes the categories (or the list) in its own window: follow it while unfolded.
 // The panel changes the widget's options the same way.
+function applyTheme(): void {
+  const th = localStorage.getItem('theme') ?? 'auto';
+  if (th === 'dark' || th === 'light') document.documentElement.setAttribute('data-theme', th);
+  else document.documentElement.removeAttribute('data-theme');
+}
+
 window.addEventListener('storage', (ev) => {
-  if (ev.key === WIDGET_PREFS_KEY) {
+  if (ev.key === 'theme') {
+    applyTheme();
+  } else if (ev.key === WIDGET_PREFS_KEY) {
     if (last) render(last);
-  } else if (open && (ev.key === CATS_KEY || ev.key === PROJ_CATS_KEY)) renderProjects();
+  } else if (open && (ev.key === CATS_KEY || ev.key === PROJ_CATS_KEY || ev.key === FAVS_KEY)) renderProjects();
+});
+
+toolsEl.addEventListener('click', (ev) => {
+  const b = (ev.target as Element).closest<HTMLButtonElement>('button[data-cycle]');
+  if (!b || !last) return;
+  const tool = b.dataset.cycle as 'claude' | 'codex';
+  const list = last.providers[tool].profiles;
+  if (list.length < 2) return;
+  const curId = P.accounts[tool] ?? list.find((a) => a.active)?.id ?? list[0]?.id ?? '';
+  const idx = list.findIndex((a) => a.id === curId);
+  const next = list[(idx + 1) % list.length];
+  if (!next) return;
+  P = { ...P, accounts: { ...P.accounts, [tool]: next.id } };
+  saveWidgetPrefs(P);
+  void commands.widgetAccountsSet(P.accounts);
+  render(last);
 });
 
 // Drag to move, double-click for the panel, right-click for the menu.
 let down: { x: number; y: number } | null = null;
 el.addEventListener('mousedown', (e) => {
-  if (e.button === 0 && !(e.target as Element).closest('.tree')) down = { x: e.screenX, y: e.screenY };
+  if (e.button === 0 && !(e.target as Element).closest('.tree, .acct-btn')) down = { x: e.screenX, y: e.screenY };
 });
 el.addEventListener('mousemove', (e) => {
   if (!down || !(e.buttons & 1)) {
@@ -252,7 +314,7 @@ el.addEventListener('mousemove', (e) => {
 });
 el.addEventListener('mouseup', () => (down = null));
 el.addEventListener('dblclick', (e) => {
-  if (!(e.target as Element).closest('#proj, #ptoggle')) void commands.openPanel();
+  if (!(e.target as Element).closest('#proj, #ptoggle, .acct-btn')) void commands.openPanel();
 });
 el.addEventListener('contextmenu', (e) => {
   e.preventDefault();
@@ -264,7 +326,9 @@ const show = (s: AppState) => {
   last = s;
   render(s);
 };
+applyTheme();
 applyTexts();
+void commands.widgetAccountsSet(P.accounts).catch(() => null);
 void onState(show);
 void commands.stateGet().then(show);
 setInterval(() => last && render(last), 60000);

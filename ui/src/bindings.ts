@@ -33,6 +33,7 @@ export const commands = {
 	backupRestore: (file: string | null, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("backup_restore", { file }, options),
 	widgetSize: (w: number | null, h: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_size", { w, h }, options),
 	widgetMenu: (options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_menu", undefined, options),
+	widgetAccountsSet: (accounts: { [key in string]: string }, options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_accounts_set", { accounts }, options),
 	openPanel: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_panel", undefined, options),
 	foldersGet: (options?: InvokeOptions) => __TAURI_INVOKE<View>("folders_get", undefined, options),
 	foldersPick: (kind: string, profile: string, options?: InvokeOptions) => __TAURI_INVOKE<FolderReply<number>>("folders_pick", { kind, profile }, options),

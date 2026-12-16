@@ -32,6 +32,7 @@ export const ui = {
   tech: localStorage.getItem('tech') === '1',
   theme: (localStorage.getItem('theme') ?? 'auto') as Theme,
   folderQuery: '',
+  projGroup: localStorage.getItem('projGroup') === 'category' ? 'category' : 'project',
   allProjects: false,
   allSessions: false,
 };
