@@ -44,6 +44,8 @@ export const commands = {
 	foldersSet: (path: string, profile: string, options?: InvokeOptions) => __TAURI_INVOKE<FolderReply<null>>("folders_set", { path, profile }, options),
 	foldersRemove: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<FolderReply<null>>("folders_remove", { path }, options),
 	foldersOpen: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<FolderReply<null>>("folders_open", { path }, options),
+	/** A terminal in `path` with the account of its project. */
+	foldersTerminal: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("folders_terminal", { path }, options),
 	/** Reopens with their account the added folders VS Code has open without it. */
 	foldersReopen: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("folders_reopen", undefined, options),
 	/** Problems with the sign-in of the account that would open `path` (empty: none). */

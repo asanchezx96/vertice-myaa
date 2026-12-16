@@ -263,6 +263,52 @@ fn profile_dir(id: &str) -> PathBuf {
     paths::get().accounts_base.join(id)
 }
 
+/// PowerShell text that gives the terminal its account: the shell sets the variables itself,
+/// because a Windows Terminal that is already running opens the tab in its own process,
+/// with its own environment, not the one of the command that asked for it.
+fn terminal_script(dir: &Path, title: &str, account: &str, vars: &[(&str, PathBuf)]) -> String {
+    let q = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    let mut s = String::from("Remove-Item Env:CLAUDE_CONFIG_DIR, Env:CODEX_HOME -ErrorAction SilentlyContinue\n");
+    for (k, v) in vars {
+        s += &format!("$env:{k} = {}\n", q(&v.to_string_lossy()));
+    }
+    s += &format!("Set-Location -LiteralPath {}\n", q(&dir.to_string_lossy()));
+    s += &format!("$Host.UI.RawUI.WindowTitle = {}\n", q(title));
+    s += &format!("Write-Host {} -ForegroundColor DarkGray\n", q(&format!("Vértice · {}: {account}", tr("account", "cuenta"))));
+    s
+}
+
+/// The first of these found in PATH. wt.exe is an app execution alias (a reparse point that
+/// `is_file` does not follow), so the link itself is enough.
+fn in_path(names: &[&str]) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    names.iter().find_map(|n| std::env::split_paths(&path).map(|d| d.join(n)).find(|p| fs::symlink_metadata(p).is_ok_and(|m| !m.is_dir())))
+}
+
+fn spawn_terminal(dir: &Path, script: &str) -> std::io::Result<()> {
+    use base64::Engine;
+    // -EncodedCommand: no quoting to get wrong, and Windows Terminal does not split it at ';'.
+    let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(utf16);
+    let shell = in_path(&["pwsh.exe"]).unwrap_or_else(|| PathBuf::from("powershell.exe"));
+    let shell_args = ["-NoLogo", "-NoExit", "-EncodedCommand", encoded.as_str()];
+    if let Some(wt) = in_path(&["wt.exe"]) {
+        let ok = Command::new(wt).arg("-d").arg(dir).arg(&shell).args(shell_args).current_dir(dir).env_remove("CLAUDE_CONFIG_DIR").env_remove("CODEX_HOME").spawn();
+        if ok.is_ok() {
+            return Ok(());
+        }
+    }
+    let mut cmd = Command::new(&shell);
+    cmd.args(shell_args).current_dir(dir).env_remove("CLAUDE_CONFIG_DIR").env_remove("CODEX_HOME");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+        cmd.creation_flags(CREATE_NEW_CONSOLE);
+    }
+    cmd.spawn().map(|_| ())
+}
+
 /// Creates the sign-in places an account needs. Codex also gets the user's settings
 /// (config.toml, AGENTS.md: preferences, not logins) so it behaves the same.
 fn prepare_dirs(p: &Profile) -> Result<()> {
@@ -562,6 +608,38 @@ impl Folders {
         }
         let args = self.account_args(&id)?;
         self.launch(&target, &args)
+    }
+
+    /// Opens a terminal in `path` (the folder of a .code-workspace file) with the account of
+    /// its project, so `claude` and `codex` typed there use it. Windows Terminal if there is
+    /// one, otherwise a PowerShell console.
+    pub fn open_terminal(&self, path: &str) -> Result<()> {
+        let target = PathBuf::from(path);
+        if !target.exists() {
+            crate::bail!("{}: {path}", tr("The folder no longer exists", "La carpeta ya no existe"));
+        }
+        let id = self.owner(&target).map(|e| e.profile.clone()).unwrap_or_default();
+        if !id.is_empty() && self.profile(&id).is_none() {
+            crate::bail!("{}", tr("This folder's account no longer exists: choose another in Projects", "La cuenta de esta carpeta ya no existe: elige otra en Carpetas"));
+        }
+        let dir = if target.is_file() { target.parent().map(Path::to_path_buf).unwrap_or_else(|| target.clone()) } else { target.clone() };
+        let mut vars = Vec::new();
+        let account = match self.profile(&id) {
+            None => self.normal_name().to_string(),
+            Some(p) => {
+                prepare_dirs(p)?;
+                let base = profile_dir(&p.id);
+                if p.claude {
+                    vars.push(("CLAUDE_CONFIG_DIR", base.join("claude")));
+                }
+                if p.codex {
+                    vars.push(("CODEX_HOME", base.join("codex")));
+                }
+                p.name.clone()
+            }
+        };
+        let script = terminal_script(&dir, &format!("{} · {account}", display_name(&target)), &account, &vars);
+        spawn_terminal(&dir, &script).map_err(|e| format!("{}: {e}", tr("Could not open the terminal", "No se pudo abrir la terminal")).into())
     }
 
     /// A new VS Code window with no folder and this account, to sign in the first time.
@@ -866,6 +944,19 @@ pub fn find_workspaces_in(dir: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_script_sets_only_the_account_variables_and_quotes_paths() {
+        let dir = Path::new(r"C:\code\it's mine");
+        let vars = [("CLAUDE_CONFIG_DIR", PathBuf::from(r"C:\Users\a\.claude-cuentas\work\claude"))];
+        let s = terminal_script(dir, "it's mine · Work", "Work", &vars);
+        assert!(s.starts_with("Remove-Item Env:CLAUDE_CONFIG_DIR, Env:CODEX_HOME"));
+        assert!(s.contains(r"$env:CLAUDE_CONFIG_DIR = 'C:\Users\a\.claude-cuentas\work\claude'"));
+        assert!(!s.contains("$env:CODEX_HOME"));
+        assert!(s.contains(r"Set-Location -LiteralPath 'C:\code\it''s mine'"));
+        // The normal account: no variables at all.
+        assert!(!terminal_script(dir, "x", "Normal", &[]).contains("$env:"));
+    }
 
     #[test]
     fn slug_and_color_match_the_powershell_script() {

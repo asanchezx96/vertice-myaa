@@ -60,7 +60,7 @@ function render(): void {
           const fav = isFav(favs, e.path);
           return `<li role="option" data-i="${i}" class="${i === sel ? 'on' : ''}${ok ? '' : ' off'}" aria-selected="${i === sel}">
       <span class="title-row">${fav ? '<span class="star">★</span>' : ''}<b>${e.kind === 'workspace' ? '🗂 ' : ''}${mark(e.name, hits)}</b>${cat ? `<span class="lcat">${esc(cat)}</span>` : ''}</span>
-      <span class="acct"><i style="background:${p ? (p.color ?? '#777') : 'var(--critical)'}"></i>${esc(p ? p.name : t.common.removedAccount)}</span>
+      <span class="acct"><i style="background:${p ? (p.color ?? '#777') : 'var(--critical)'}"></i>${esc(p ? p.name : t.common.removedAccount)}${ok && p ? `<button type="button" class="term" data-term="${i}" title="${esc(t.common.terminalTitle)}" aria-label="${esc(t.common.terminal)}" tabindex="-1">&gt;_</button>` : ''}</span>
       <span class="path">${esc(e.path)}${ok ? '' : l.notAvailable}</span>
     </li>`;
         })
@@ -89,6 +89,17 @@ async function open(i: number): Promise<void> {
   void commands.launcherClose();
 }
 
+/** A terminal in the project with its account (Ctrl+Enter or the >_ button). */
+async function terminal(i: number): Promise<void> {
+  const it = shown[i];
+  if (!it?.e.exists || it.e.missing) return;
+  const ok = await commands
+    .foldersTerminal(it.e.path)
+    .then(() => true)
+    .catch(() => false);
+  if (ok) void commands.launcherClose();
+}
+
 const clearWarn = () => {
   confirmed = null;
   $('#warn').hidden = true;
@@ -106,9 +117,11 @@ document.addEventListener('keydown', (e) => {
     render();
     e.preventDefault();
   }
-  if (e.key === 'Enter') void open(sel);
+  if (e.key === 'Enter') void (e.ctrlKey ? terminal(sel) : open(sel));
 });
 $('#list').addEventListener('click', (e) => {
+  const term = (e.target as Element).closest<HTMLElement>('[data-term]');
+  if (term) return void terminal(Number(term.dataset.term));
   const li = (e.target as Element).closest<HTMLElement>('li[data-i]');
   if (li) void open(Number(li.dataset.i));
 });

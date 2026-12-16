@@ -376,6 +376,19 @@ pub async fn folders_open(app: AppHandle, path: String) -> Result<FolderReply<()
     .await
 }
 
+/// A terminal in `path` with the account of its project.
+#[tauri::command]
+pub async fn folders_terminal(app: AppHandle, path: String) -> Result<()> {
+    blocking(move || {
+        let r = lock(&app.state::<Arc<Core>>().folders).open_terminal(&path);
+        if let Err(e) = &r {
+            crate::util::log(format!("Terminal {path}: {e}"));
+        }
+        r
+    })
+    .await
+}
+
 /// Problems with the sign-in of the account that would open `path` (empty: none).
 #[tauri::command]
 pub async fn folders_check(app: AppHandle, path: String) -> Result<Vec<String>> {

@@ -177,6 +177,27 @@ li .acct i {
 li.off {
   opacity: 0.45;
 }
+li .term {
+  all: unset;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font:
+    700 11px 'Cascadia Mono',
+    Consolas,
+    monospace;
+  color: var(--ink-2);
+  border: 1px solid var(--border);
+  visibility: hidden;
+}
+li:hover .term,
+li.on .term {
+  visibility: visible;
+}
+li .term:hover {
+  color: var(--ink);
+  background: var(--surface);
+}
 
 .empty {
   color: var(--ink-2);
