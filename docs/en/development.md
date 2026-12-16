@@ -1,0 +1,125 @@
+# Development
+
+[Vértice](../../README.md) · [Documentation](README.md) · [Español](../es/development.md)
+
+## Run during development
+
+```powershell
+npm run tauri dev                  # Vite dev server + the app; pages reload on save
+npm run tauri dev -- -- --widget   # widget only
+```
+
+## Tests
+
+```powershell
+npm test               # pages (Vitest): formatting, prices, usage sums, project tree, launcher search, catalogs
+npm run typecheck      # TypeScript (strict)
+npm run lint           # ESLint (typed rules)
+npm run format:check   # Prettier
+cd src-tauri
+cargo test             # histories, limits, alerts, summary, projection, icon, prices, git, backup, language
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs all of them on every push to `main` and on pull requests, checks that `ui/src/bindings.ts` is up to date and builds the release.
+
+## The page ↔ Rust contract
+
+The pages call the backend only through `ui/src/bindings.ts`, **generated** from the Rust commands and types with [tauri-specta](https://github.com/specta-rs/tauri-specta). Every type the pages receive (`AppState`, `View`, `BackupView`, `DiagItem`…) is a Rust struct deriving `specta::Type`, so a change on one side that the other does not follow fails to compile.
+
+After changing a command or one of those structs:
+
+```powershell
+npm run bindings     # = cargo test export_bindings: rewrites ui/src/bindings.ts
+```
+
+## Code layout
+
+```
+vertice-myaa/
+├─ install.ps1             builds, installs, creates shortcuts, installs the extension
+├─ uninstall.ps1           removes everything (with -DeleteData, also the settings)
+├─ package.json            Node tooling: Vite, TypeScript, ESLint, Prettier, Vitest, Tauri CLI
+├─ vite.config.ts          one entry per window; build → dist/ (embedded in the .exe)
+├─ tsconfig.json           strict TypeScript for ui/src
+├─ eslint.config.js        typed ESLint rules
+├─ .github/workflows/      CI: pages and app checks
+├─ ui/                     the three windows
+│  ├─ index.html           panel        ┐ static texts are data-i18n keys
+│  ├─ widget.html          widget       │ filled from the catalogs
+│  ├─ launcher.html        launcher     ┘ (Ctrl+Alt+P)
+│  ├─ styles/, *.css       tokens, layout, components and views
+│  └─ src/
+│     ├─ bindings.ts       GENERATED: typed commands, events and types of the backend
+│     ├─ lib/
+│     │  ├─ api.ts         bindings + folderCall (errors as { ok: false, error })
+│     │  ├─ i18n.ts        current language, t (texts), apply() for data-i18n
+│     │  ├─ i18n/en.ts     English texts   ┐ same shape,
+│     │  ├─ i18n/es.ts     Spanish texts   ┘ checked by the compiler
+│     │  ├─ format.ts      numbers, dates, durations by language; esc()
+│     │  ├─ usage.ts       token sums of the history
+│     │  ├─ pricing.ts     estimated cost
+│     │  ├─ picker.ts      custom pickers (also inside dialogs)
+│     │  └─ fuzzy.ts       launcher search
+│     ├─ panel/
+│     │  ├─ main.ts        navigation, events, dialogs, backend wiring
+│     │  ├─ state.ts       page state and shared HTML helpers
+│     │  ├─ charts.ts      SVG charts and heatmap
+│     │  └─ views/         summary, usage, accounts, folders, settings
+│     ├─ widget/main.ts    floating widget
+│     ├─ launcher/main.ts  project launcher
+│     └─ **/*.test.ts      Vitest tests
+├─ src-tauri/
+│  ├─ open.ps1             opens VS Code with an account (embedded in the .exe)
+│  ├─ prices.json          price table (embedded in the .exe)
+│  ├─ tauri.conf.json      Tauri configuration (dev server, dist/, CSP)
+│  └─ src/
+│     ├─ main.rs, lib.rs   startup: plugins, tray, shortcuts, arguments, poller; tauri-specta builder
+│     ├─ engine.rs         shared state (AppState) and refreshes; the "state" event
+│     ├─ commands.rs       commands the pages call (slow work off the main thread)
+│     ├─ i18n.rs           interface language for the Rust side
+│     ├─ accounts.rs       who is signed in and Claude/Codex limits
+│     ├─ providers/        limit types and Gemini quota (Antigravity's local server)
+│     ├─ usage.rs          incremental readers of the three histories (+ protobuf/SQLite)
+│     ├─ folders.rs        accounts, projects → account, git status
+│     ├─ shell.rs          Explorer menu and Start-menu shortcuts (--open)
+│     ├─ ui.rs, tray.rs    windows (on-demand panel, widget, launcher), tray and icon; the "goto" event
+│     ├─ notify.rs         limit alerts, "use it or lose it" and weekly summary
+│     ├─ pricing.rs        estimated cost (reads prices.json)
+│     ├─ backup.rs         settings backup to a cloud folder
+│     ├─ limits.rs         history of limit hits and weekly peaks
+│     ├─ diag.rs           system check in Settings
+│     ├─ win.rs            the only unsafe code: processes and Windows registry
+│     └─ autostart.rs, paths.rs, util.rs
+└─ vscode/                 VS Code extension (extension.js, package.nls*.json, install-extension.ps1)
+```
+
+## Languages (i18n)
+
+Everything in the code, scripts, file names and logs is in English. The **interface** (panel, widget, launcher, tray menu, notifications, dialogs, the VS Code extension) is in **English and Spanish**.
+
+- The choice is saved by the backend in `settings.json`, so the tray and the notifications follow it too. With no choice saved, the Windows display language decides.
+- **Rust**: `i18n::tr("English", "Español")`, or `if i18n::es() { … } else { … }` for texts with arguments.
+- **Pages**: one catalog per language, `ui/src/lib/i18n/en.ts` and `es.ts`. `es.ts` is typed as `Messages` (the shape of `en.ts`), so a missing or extra text, or a function with other arguments, does not compile. Scripts read `t.section.text` (or call `t.section.text(n)` for texts with values); the HTML marks elements with `data-i18n="section.text"` (inner HTML) or `data-i18n-title` / `data-i18n-aria-label` / `data-i18n-help` / `data-i18n-placeholder`. A test checks that every key in the HTML exists in both catalogs.
+- **PowerShell launcher**: receives `-Lang en|es` for its dialogs.
+- **VS Code extension**: `package.nls.json` / `package.nls.es.json` for its manifest, `L()` in `extension.js`.
+
+Adding a language on the pages: copy `es.ts`, translate it, and add it to `CATALOGS` in `ui/src/lib/i18n.ts` (the Rust side, the launcher and the extension still use English/Spanish pairs).
+
+## Performance
+
+Measured on this computer (private memory, every process of the app):
+
+| | Electron (before) | Tauri (now) |
+|---|---|---|
+| Widget only (panel closed) | ~280 MB | ~105–115 MB |
+| Panel + widget | ~280 MB | ~145 MB |
+| Install size | ~370 MB (`node_modules`) | 5.4 MB (one `.exe`) |
+
+How:
+
+- the engine is Rust (13 MB against 80 MB for Electron's main process);
+- the panel only exists while it is open;
+- WebView2 runs without GPU (two static pages do not need it);
+- the only HTTP request (to Antigravity, on your computer) uses the Windows TLS stack.

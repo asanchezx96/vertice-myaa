@@ -1,0 +1,249 @@
+# User guide
+
+[Vértice](../../README.md) · [Documentation](README.md) · [Español](../es/user-guide.md)
+
+## What it is
+
+**Vértice** is a small Windows tray app that puts in one place:
+
+- **How much you use** the AI coding tools (tokens and estimated cost).
+- **How much you have left** of your plan: the 5-hour and weekly limits of each account.
+- **Which account each project opens with** in VS Code (for example, one for work and one personal), without signing out and in again.
+
+Vértice uses **Tauri 2**, with a Rust backend and a TypeScript interface compiled with Vite. It installs as a single `.exe` of about 5 MB.
+
+| Tool | Usage | Limits | Several accounts |
+|---|:-:|:-:|:-:|
+| Claude Code | ✅ | ✅ | ✅ |
+| Codex | ✅ | ✅ | ✅ |
+| Gemini (Antigravity) | ✅ (approximate) | ✅ (with Antigravity open) | ❌ only one |
+
+## What it is for
+
+| Problem | What Vértice does |
+|---|---|
+| "How much do I have left before the limit?" | Shows each account's 5-hour and weekly limits, when they reset and, if you go fast, when you would reach 100%. |
+| "I got blocked without noticing" | Windows notifications at 80%, at 95% and when the limit resets. |
+| "I have a work account and a personal one" | Each project opens in VS Code with its account; several can be open at once. |
+| "Is my plan worth it?" | Compares what you pay per month with what your usage would cost at API prices, and counts how often you hit the limit. |
+| "Which project or conversation costs the most?" | Usage by project, model and hour of the day, and the most expensive conversations. |
+| "This conversation is getting heavy" | Flags conversations over 150K tokens of context, so you can use `/compact` or start a new one. |
+| "My weekly limit will go to waste" | "Use it or lose it" alert when less than 6 h are left and you used 60% or less. |
+
+## Everyday use
+
+### Tray icon
+
+- **Click**: shows or hides the panel.
+- **Right click**: each account with its 5-hour limit, **the last 5 projects opened** (one click opens them with their account), refresh, reopen projects with their account, widget, start with Windows and quit.
+- **Dot colour** in the corner, from the highest limit (5 h or weekly) among all Claude and Codex accounts:
+
+  | Dot | Highest limit |
+  |---|---|
+  | 🟢 green | below 70% |
+  | 🟠 amber | below 90% |
+  | 🔴 red | 90% or more |
+  | no dot | no data |
+
+- **Closing the panel destroys it** to free memory; the app stays in the tray. To quit: **Quit** in the tray menu.
+
+### Keyboard shortcuts
+
+| Shortcut | Action |
+|---|---|
+| **Ctrl+Alt+U** | Show/hide the panel. If another program owns it, the app still works from the tray. |
+| **Ctrl+Alt+P** | Project launcher (below). |
+
+### Project launcher (Ctrl+Alt+P)
+
+A small box: type part of the name (loose letters in order work, e.g. "fpr" → faro-project), move with **↑/↓** and press **Enter** to open it in VS Code with its account. The ones you open most come first. **Esc** or a click outside closes it.
+
+### Floating widget
+
+A small card always on top, semi-transparent (60%) and fully visible on hover. In one row (Claude | Codex | Gemini) it shows for each tool:
+
+- the 5-hour and weekly limits as bars (Gemini: the quota of the most used model);
+- the time until the reset;
+- a sparkline of the last 14 days of tokens (input + output) with today's total.
+
+Use:
+
+- **Drag** it anywhere; it remembers the position.
+- **Double click**: opens the panel.
+- **Right click**: open panel, refresh or hide.
+- Show/hide: *Floating widget* in the tray menu, or the **Vértice widget** shortcut.
+
+### Notifications
+
+All can be turned on or off in **Settings**.
+
+| Alert | When |
+|---|---|
+| **Limit alerts** (on by default) | When an account's 5-hour or weekly limit passes 80% and 95% (with the projection if there is one), and when that limit resets. Once per window, also across restarts. |
+| **Use it or lose it** | When a weekly limit resets in less than 6 h and you used 60% or less. Once per week and account. |
+| **Weekly summary** | Monday from 8:00 (or the first time the app opens that week): last week's tokens and estimated cost per tool, the change from the week before and the top project. |
+
+**Notifications with a destination**: clicking an alert while it is on screen opens the panel where it belongs (limits → Home, weekly summary → Activity, sign-in → Accounts). Windows does not tell the app about clicks made later from the Notification Center.
+
+## Panel sections
+
+The side menu remembers the last section. The panel is meant for non-technical users:
+
+- each section has a sentence saying what it is for;
+- hard terms have a **"?"** that explains them on hover;
+- advanced data (cache, table by model, git branches, 📄 instruction files, log) only shows with **Settings › Show technical details**.
+
+| Menu | Contents |
+|---|---|
+| Home | Each account's limits and the usage of today and the week. |
+| Activity | Usage by period, model, hour and project. |
+| Accounts | Accounts, sign-ins, plan and times the limit was hit. |
+| Projects | Projects and the account each one opens with. |
+| Alerts | High usage, long conversations, and sign-in warnings. |
+| Settings | Language, alerts, shortcuts, backup, diagnostics… |
+
+### Home
+
+- **One card per tool**: the limits of **each account** and their reset, tokens and estimated cost of today and 7 days, and the 14-day chart.
+- **Projection**: under a limit, "At this pace you reach 100% in …" when, at the average pace since the window started, it would hit 100% before the reset.
+
+### Activity
+
+Filters: period (**today / 7 / 30 / 90 days**) and **All / No cache**.
+
+- **Totals per tool** with cost and **change** against the previous period of the same length (▲ more, ▼ less).
+- **Daily chart** and **table by model**, with cost and **Cache %** (share of the input read from cache, much cheaper; amber when below half).
+- **Hours**: day-of-week × hour grid with the period's tokens and the peak slot.
+- **By project**: folder where each conversation ran, that folder's account, tokens, Cache %, change (periods up to 30 days) and cost.
+- **Conversations**: title (your first request), project, tool, last activity, main model, tokens and total cost.
+
+### Accounts
+
+Your accounts (your normal VS Code one and the ones you create), who is signed in to Claude and Codex, and their limits. Gemini is shown apart and read-only. Under each tool:
+
+- **Plan**: enter what you pay per month and it is compared with what the last 30 days would cost at API prices ("4.1× value"). A project's usage counts for the account that opens it (the normal one if none).
+- **Limit hits**: how many times it reached 100% (5 h or weekly) in 30 days, how long it was blocked, and the weekly peak of the last 4 weeks.
+  - 3 hits or more → "your plan falls short".
+  - No hits and 3 weeks under 50% → "a lower plan might be enough".
+- **Sign-in not renewed**: if the sign-in file has not changed for 30 days or more (only its date is checked), it warns that it may ask you to sign in again.
+
+### Projects
+
+Folders and workspaces with the account they open with. For each one:
+
+- tokens and cost of the last 30 days (subfolders included);
+- for a git repository: branch, changed files and commits to push (↑) or pull (↓);
+- **📄** chip: how many tokens the project's instruction files add to every message and what that adds up to per month with your real calls (at cache-read price). Amber above 10K tokens; details on hover. It counts:
+  - `CLAUDE.md` and `CLAUDE.local.md` of the folder and its parents, `.claude/CLAUDE.md`, `.claude/rules/*.md`;
+  - the account's `CLAUDE.md` and the automatic memory `MEMORY.md` (first 200 lines);
+  - for Codex, the account's and the repository's `AGENTS.md`.
+
+When you press **Open** and the account is not signed in (or may have expired), it says so first and offers **Connect first**. The launcher and the Explorer menu warn the same way.
+
+The **Detected** tab lists folders where you used Claude Code or Codex in the last 30 days that are not in the list, to add them in one click (✕ stops suggesting one).
+
+### Alerts
+
+Lists accounts nearing their limits, active conversations with a large context, and sign-in or data-reading issues.
+
+For Claude Code and Codex conversations active in the last six hours, Alerts flags the ones whose latest turn used more than 150,000 context tokens. It estimates the cost of the next message with a warm or expired cache.
+
+### Settings
+
+- **Language** (English / Español), start with Windows, widget, theme.
+- Limit alerts and weekly summary.
+- Explorer menu, Start-menu shortcuts, keyboard shortcuts.
+- Cloud backup.
+- **System check** ("Check now"): VS Code, Claude Code and Codex installed, PowerShell, data folder, histories, Antigravity, each account's sign-in, start with Windows, Explorer menu, shortcuts and age of the price table, with how to fix what fails.
+- **Show technical details**, log and data folder.
+
+## Manage accounts
+
+An account is **a place where Claude Code and Codex keep their own sign-in**:
+
+| Account | Where the sign-in lives |
+|---|---|
+| **Your normal VS Code** (can be renamed, e.g. "PERSONAL") | `~/.claude` and `~/.codex`, as always. |
+| **Each new account** | `%USERPROFILE%\.claude-cuentas\<id>\claude` and/or `...\codex`. |
+
+For each tool of a new account you choose **Own sign-in** or **Share with your normal VS Code** (e.g. its own Claude for work and the same Codex for everything).
+
+### Create an account
+
+1. **+ New account** → name and which tools get their own sign-in.
+2. **Connect ↗** → an empty VS Code window opens with that account. Sign in once to Claude Code (and Codex if it is its own) with their normal sign-in.
+3. Done: Claude Code and Codex keep and renew that sign-in in its folder. No need to sign in again.
+
+### Remove an account
+
+With **✕**. Its projects move to the normal account. Its sign-in folder **stays on disk** (delete it by hand if you want).
+
+### Notes
+
+- There is no "switch account": each project opens directly with its own, and several can be open at once.
+- **Gemini: one account only**, the one signed in to Antigravity.
+
+## Manage projects and workspaces
+
+Every folder or workspace you add opens in VS Code with the account you choose.
+
+### Add and manage
+
+- **+ Add folder** / **+ Workspace**: choose the account, then the folder or the `.code-workspace` (you can pick several).
+- In each row: change the account, **Open**, or remove it with **✕** (nothing is deleted from disk).
+- The list is a **tree**: common parent folders are grouped (e.g. `C:\proyectos` › `cicsa` › sam) and each group folds with a click.
+
+### How it opens
+
+- Always in **your own VS Code** (usual extensions, settings and history), in a new window.
+- Only that window gets `CLAUDE_CONFIG_DIR` / `CODEX_HOME` with the account's folder: VS Code passes the command line's environment only to the window it opens.
+- If the folder is already open in another window, **Open** brings it to the front or asks whether to reopen it.
+- **VS Code profile**: a folder opened before keeps its profile. A new folder, or the sign-in window, gets `--profile` with the profile you use most, so it does not open with the default one (with other extensions, e.g. without Codex).
+- `--user-data-dir` is not used: that separate instance does not know your profiles and once deleted from disk extensions only your profile used.
+
+### After restarting VS Code
+
+The windows VS Code restores come back **without** the account's variables. **⟳ Sync windows** (in Projects, or in the tray menu) checks the folders that have an account of their own and closes and reopens only those open without it (`open.ps1 -Reopen`, without asking; it exits with code 10 when it reopened). The [VS Code extension](#vs-code-extension) also does it by itself.
+
+### Opening without the panel
+
+Both are turned on the first time and can be turned off in Settings.
+
+- **Explorer menu**: right-click a folder, inside a folder or on a `.code-workspace` → **Open in VS Code with its account**. In Windows 11 it is under "Show more options" (or Shift + right click). For `.code-workspace` files it is also in the short menu: **Open with → VS Code with its account**.
+  - A top-level item in the Windows 11 menu would need the app to be an MSIX package, so it is not used.
+  - Registry keys: `HKCU\Software\Classes\…\shell\VerticeVSCode` and `HKCU\Software\Classes\Vertice.VSCodeAccount`.
+- **Start menu** → folder **VS Code (Vértice)**, with one shortcut per project: type its name in Start and press Enter.
+
+Both run `vertice.exe --open <path>`. A subfolder uses the account of the added folder that contains it; a folder outside the list opens normally. If the app is in the tray it does the work; if not, it starts, launches VS Code and quits.
+
+## VS Code extension
+
+**Problem:** a window opened **from inside VS Code** (File › Open Recent, dragging a folder…) inherits the environment of the window it was opened from, so Claude Code and Codex would use the wrong account.
+
+**Solution:** `install.ps1` installs a small extension (`vscode/`), in the default profile and in each of yours, that fixes it by itself, with no clicks:
+
+- It starts before Claude Code and Codex and, if the project belongs to another account, sets that account's `CLAUDE_CONFIG_DIR` / `CODEX_HOME` in the window's extension host and its new terminals.
+- If Claude Code or Codex were already running (a restored panel), Vértice reopens the window with its account without asking (`vertice.exe --reopen <path>` → `open.ps1 -Force`).
+- Shows the window's account in the **status bar**.
+- Command: **Vértice: reopen this project with its account**.
+- Follows Vértice's language (or VS Code's when Vértice has none saved).
+
+It only reads Vértice's `folders.json` and `settings.json`. To reinstall it alone:
+
+```powershell
+.\vscode\install-extension.ps1
+```
+
+## Screenshots
+
+The screenshots show the Spanish interface with demo accounts, projects, and usage data.
+
+- [Dashboard](../images/01-resumen.png)
+- [Activity](../images/02-uso.png)
+- [Accounts](../images/03-cuentas.png)
+- [Projects](../images/04-proyectos.png)
+- [Alerts](../images/05-alertas.png)
+- [Settings](../images/06-ajustes.png)
+- [Project launcher](../images/07-lanzador.png)
+- [Widget](../images/08-widget.png)
+- [Widget with projects](../images/09-widget-proyectos.png)

@@ -1,0 +1,249 @@
+# Guía de uso
+
+[Vértice](../../README.es.md) · [Documentación](README.md) · [English](../en/user-guide.md)
+
+## Qué es
+
+**Vértice** es una pequeña app de bandeja para Windows que reúne en un solo sitio:
+
+- **Cuánto usas** las herramientas de IA para programar (tokens y costo estimado).
+- **Cuánto te queda** del plan: los límites de 5 horas y semanales de cada cuenta.
+- **Con qué cuenta se abre cada proyecto** en VS Code (por ejemplo, una de trabajo y otra personal), sin cerrar sesión y volver a entrar.
+
+Vértice usa **Tauri 2**, con un backend en Rust y una interfaz TypeScript compilada con Vite. Se instala como un único `.exe` de unos 5 MB.
+
+| Herramienta | Consumo | Límites | Varias cuentas |
+|---|:-:|:-:|:-:|
+| Claude Code | ✅ | ✅ | ✅ |
+| Codex | ✅ | ✅ | ✅ |
+| Gemini (Antigravity) | ✅ (aproximado) | ✅ (con Antigravity abierto) | ❌ una sola |
+
+## Para qué sirve
+
+| Problema | Lo que hace Vértice |
+|---|---|
+| «¿Cuánto me queda antes del límite?» | Muestra el límite de 5 h y el semanal de cada cuenta, cuándo se reinician y, si vas rápido, cuándo llegarías al 100 %. |
+| «Me quedé bloqueado sin darme cuenta» | Notificaciones de Windows al 80 %, al 95 % y cuando el límite se reinicia. |
+| «Tengo cuenta de trabajo y personal» | Cada proyecto se abre en VS Code con su cuenta; puedes tener varias abiertas a la vez. |
+| «¿Me compensa el plan que pago?» | Compara lo que pagas al mes con lo que costaría tu uso a precio de API, y cuenta cuántas veces llegaste al tope. |
+| «¿Qué proyecto o conversación gasta más?» | Consumo por proyecto, por modelo y por hora del día, y las conversaciones más caras. |
+| «Esta conversación ya va muy pesada» | Señala las conversaciones con más de 150 mil tokens de contexto, para usar `/compact` o empezar otra. |
+| «Se me va a perder el límite semanal» | Aviso «úsalo o piérdelo» cuando quedan menos de 6 h y has usado como mucho el 60 %. |
+
+## Cómo se usa
+
+### Icono de la bandeja
+
+- **Clic**: abre u oculta el panel.
+- **Clic derecho**: cada cuenta con su límite de 5 h, **los últimos 5 proyectos abiertos** (un clic los abre con su cuenta), refrescar, reabrir proyectos con su cuenta, widget, iniciar con Windows y salir.
+- **Color del punto** de la esquina, según el límite más alto (5 h o semanal) de todas las cuentas de Claude y Codex:
+
+  | Punto | Límite más alto |
+  |---|---|
+  | 🟢 verde | menos de 70 % |
+  | 🟠 ámbar | menos de 90 % |
+  | 🔴 rojo | 90 % o más |
+  | sin punto | no hay datos |
+
+- **Cerrar el panel lo destruye** para liberar memoria; la app sigue en la bandeja. Para salir del todo: **Salir** en el menú de la bandeja.
+
+### Atajos de teclado
+
+| Atajo | Acción |
+|---|---|
+| **Ctrl+Alt+U** | Abrir/ocultar el panel. Si otro programa ya lo usa, la app funciona igual desde la bandeja. |
+| **Ctrl+Alt+P** | Lanzador de proyectos (abajo). |
+
+### Lanzador de proyectos (Ctrl+Alt+P)
+
+Sale una cajita: escribe parte del nombre (valen letras sueltas en orden, p. ej. «fpr» → faro-project), muévete con **↑/↓** y pulsa **Enter** para abrirlo en VS Code con su cuenta. Los que más abres salen primero. **Esc** o un clic fuera la cierra.
+
+### Widget flotante
+
+Tarjeta pequeña siempre encima, semitransparente (60 %) y del todo visible al pasar el cursor. En una fila (Claude | Codex | Gemini) muestra por herramienta:
+
+- el límite de 5 h y el semanal en barras (Gemini: la cuota del modelo más gastado);
+- el tiempo hasta el reinicio;
+- una mini gráfica de tokens (entrada + salida) de los últimos 14 días con el total de hoy.
+
+Uso:
+
+- **Arrastrar**: lo mueves donde quieras; recuerda la posición.
+- **Doble clic**: abre el panel.
+- **Clic derecho**: abrir panel, refrescar u ocultar.
+- Mostrar/ocultar: *Widget flotante* en el menú de la bandeja, o el acceso **Vértice widget**.
+
+### Notificaciones
+
+Todas se activan o desactivan en **Ajustes**.
+
+| Aviso | Cuándo sale |
+|---|---|
+| **Alertas de límite** (activadas por defecto) | Cuando el límite de 5 h o el semanal de una cuenta pasa del 80 % y del 95 % (con la proyección si la hay), y cuando ese límite se reinicia. Una vez por periodo, también tras reiniciar la app. |
+| **Úsalo o piérdelo** | Cuando a un límite semanal le quedan menos de 6 h para reiniciarse y has usado como mucho el 60 %. Una vez por semana y cuenta. |
+| **Resumen semanal** | El lunes desde las 8:00 (o la primera vez que se abre la app esa semana): tokens y costo estimado de la semana anterior por herramienta, cambio frente a la semana previa y proyecto principal. |
+
+**Notificaciones con destino**: al hacer clic en un aviso mientras está en pantalla se abre el panel en la sección que toca (límites → Inicio, resumen semanal → Actividad, sesión → Cuentas). Windows no avisa a la app de los clics hechos después desde el Centro de notificaciones.
+
+## Secciones del panel
+
+El menú lateral recuerda la última sección abierta. El panel está pensado para alguien sin conocimientos técnicos:
+
+- cada sección tiene una frase que dice para qué sirve;
+- los términos difíciles llevan un **«?»** que los explica al pasar el ratón;
+- los datos avanzados (caché, tabla por modelo, ramas de git, archivos de instrucciones 📄, registro) solo aparecen con **Ajustes › Mostrar detalles técnicos**.
+
+| Menú | Contenido |
+|---|---|
+| Inicio | Límites de cada cuenta y consumo de hoy y de la semana. |
+| Actividad | Consumo por periodo, modelo, hora y proyecto. |
+| Cuentas | Cuentas, sesiones, plan y veces que se llegó al tope. |
+| Proyectos | Proyectos y la cuenta con la que se abre cada uno. |
+| Alertas | Uso elevado, conversaciones largas y avisos de sesión. |
+| Ajustes | Idioma, avisos, accesos, copia de seguridad, diagnóstico… |
+
+### Inicio
+
+- **Una tarjeta por herramienta**: límites de **cada cuenta** y su reinicio, tokens y costo estimado de hoy y de 7 días, y la gráfica de 14 días.
+- **Proyección**: bajo un límite sale «Al ritmo actual alcanzarás el 100 % en …» cuando, al ritmo medio desde que empezó ese periodo, se llegaría al 100 % antes del reinicio.
+
+### Actividad
+
+Filtros: periodo (**hoy / 7 / 30 / 90 días**) y **Todos / Sin caché**.
+
+- **Totales por herramienta** con su costo y el **cambio** frente al periodo anterior del mismo largo (▲ más, ▼ menos).
+- **Gráfica por día** y **tabla por modelo**, con costo y **Caché %** (parte de la entrada leída de la caché, que cuesta mucho menos; en ámbar si es menos de la mitad).
+- **Horarios**: cuadrícula día de la semana × hora con los tokens del periodo y la franja más activa.
+- **Por proyecto**: carpeta donde corrió cada conversación, la cuenta de esa carpeta, tokens, Caché %, cambio (periodos de hasta 30 días) y costo.
+- **Conversaciones**: título (lo primero que pediste), proyecto, herramienta, última actividad, modelo principal, tokens y costo total.
+
+### Cuentas
+
+Tus cuentas (la de tu VS Code normal y las que crees), quién está conectado en Claude y en Codex, y sus límites. Gemini aparece aparte y de solo lectura. Bajo cada herramienta:
+
+- **Plan**: pones lo que pagas al mes y se compara con lo que costaría el uso de los últimos 30 días a precio de API («4,1× de aprovechamiento»). El uso de un proyecto cuenta para la cuenta que lo abre (la normal si ninguna).
+- **Topes**: cuántas veces llegó al 100 % (5 h o semanal) en 30 días, cuánto tiempo quedó parada, y el pico semanal de las últimas 4 semanas.
+  - 3 topes o más → «tu plan se queda corto».
+  - Sin topes y 3 semanas por debajo del 50 % → «un plan inferior podría bastar».
+- **Sesión sin renovar**: si el archivo de sesión no cambia desde hace 30 días o más (solo se mira su fecha), avisa de que puede pedir entrar de nuevo.
+
+### Proyectos
+
+Carpetas y workspaces con la cuenta con la que se abren. Por cada uno:
+
+- tokens y costo de los últimos 30 días (subcarpetas incluidas);
+- si es un repositorio git: rama, archivos con cambios y commits sin subir (↑) o por bajar (↓);
+- chip **📄**: cuántos tokens suman a cada mensaje los archivos de instrucciones del proyecto y cuánto es al mes con tus llamadas reales (a precio de lectura de caché). En ámbar si pasa de 10 mil tokens; el detalle, al pasar el ratón. Cuenta:
+  - `CLAUDE.md` y `CLAUDE.local.md` de la carpeta y las superiores, `.claude/CLAUDE.md`, `.claude/rules/*.md`;
+  - el `CLAUDE.md` de la cuenta y la memoria automática `MEMORY.md` (primeras 200 líneas);
+  - para Codex, los `AGENTS.md` de la cuenta y del repositorio.
+
+Al pulsar **Abrir**, si la cuenta no tiene sesión (o puede haber vencido), lo dice antes y ofrece **Conectar primero**. El lanzador y el menú del Explorador avisan igual.
+
+La pestaña **Detectados** muestra carpetas donde trabajaste con Claude Code o Codex en los últimos 30 días que no están en la lista, para agregarlas con un clic (✕ deja de sugerirla).
+
+### Alertas
+
+Reúne cuentas cerca de su límite, conversaciones activas con mucho contexto y problemas de sesión o de lectura de datos.
+
+Entre las conversaciones de Claude Code y Codex activas en las últimas seis horas, Alertas destaca las que usaron más de 150 000 tokens de contexto en el último turno. También estima cuánto costaría el próximo mensaje con la caché vigente o vencida.
+
+### Ajustes
+
+- **Idioma** (English / Español), iniciar con Windows, widget, tema.
+- Alertas de límite y resumen semanal.
+- Menú del Explorador, accesos del menú Inicio, atajos de teclado.
+- Copia en la nube.
+- **Comprobación del sistema** («Comprobar ahora»): VS Code, Claude Code y Codex instalados, PowerShell, carpeta de datos, historiales, Antigravity, sesión de cada cuenta, inicio con Windows, menú del Explorador, atajos y antigüedad de la tabla de precios, con cómo arreglar lo que falle.
+- **Mostrar detalles técnicos**, registro y carpeta de datos.
+
+## Gestionar cuentas
+
+Una cuenta es **un sitio donde Claude Code y Codex guardan su propia sesión**:
+
+| Cuenta | Dónde guarda la sesión |
+|---|---|
+| **Tu VS Code normal** (se puede renombrar, p. ej. «PERSONAL») | `~/.claude` y `~/.codex`, lo de siempre. |
+| **Cada cuenta nueva** | `%USERPROFILE%\.claude-cuentas\<id>\claude` y/o `...\codex`. |
+
+Para cada herramienta de una cuenta nueva eliges **Sesión independiente** o **Compartir con tu VS Code normal** (p. ej. Claude propio para el trabajo y el mismo Codex para todo).
+
+### Crear una cuenta
+
+1. **+ Nueva cuenta** → nombre y qué herramientas tienen sesión propia.
+2. **Conectar ↗** → se abre una ventana vacía de VS Code con esa cuenta. Entra una vez en Claude Code (y en Codex si es propia) con su inicio de sesión normal.
+3. Listo: Claude Code y Codex guardan y renuevan esa sesión en su carpeta. No hay que volver a iniciarla.
+
+### Quitar una cuenta
+
+Con **✕**. Sus proyectos pasan a la cuenta normal. Su carpeta de sesión **se queda en el disco** (bórrala a mano si quieres).
+
+### Notas
+
+- No existe «cambiar de cuenta»: cada proyecto se abre directamente con la suya, y se pueden tener varias abiertas a la vez.
+- **Gemini: una sola cuenta**, la que tenga iniciada Antigravity.
+
+## Gestionar proyectos y espacios de trabajo
+
+Cada carpeta o workspace que agregues se abre en VS Code con la cuenta que elijas.
+
+### Agregar y gestionar
+
+- **+ Agregar carpeta** / **+ Workspace**: eliges la cuenta y luego la carpeta o el `.code-workspace` (puedes marcar varios).
+- En cada fila: cambiar la cuenta, **Abrir**, o quitarla con **✕** (no borra nada del disco).
+- La lista es un **árbol**: las carpetas padre comunes se agrupan (p. ej. `C:\proyectos` › `cicsa` › sam) y cada grupo se pliega con un clic.
+
+### Cómo se abre
+
+- Siempre en **tu mismo VS Code** (extensiones, ajustes e historial de siempre), en una ventana nueva.
+- Solo esa ventana recibe `CLAUDE_CONFIG_DIR` / `CODEX_HOME` con la carpeta de la cuenta: VS Code pasa el entorno de la línea de comandos solo a la ventana que abre.
+- Si la carpeta ya está abierta en otra ventana, **Abrir** la trae al frente o pregunta si reabrirla.
+- **Perfil de VS Code**: una carpeta ya abierta antes conserva su perfil. Una carpeta nueva, o la ventana para iniciar sesión, recibe `--profile` con el perfil que más usas, para no abrirse con el predeterminado (con otras extensiones, p. ej. sin Codex).
+- No se usa `--user-data-dir`: esa instancia aparte no conoce tus perfiles y llegó a borrar del disco extensiones que solo usaba tu perfil.
+
+### Al reiniciar VS Code
+
+Las ventanas que VS Code restaura vuelven **sin** las variables de la cuenta. **⟳ Sincronizar ventanas** (en Proyectos o en el menú de la bandeja) revisa las carpetas con cuenta propia y cierra y vuelve a abrir solo las que están abiertas sin ella (`open.ps1 -Reopen`, sin preguntar; sale con código 10 si reabrió). La [extensión de VS Code](#extensión-de-vs-code) también lo hace sola.
+
+### Abrir sin entrar al panel
+
+Los dos se activan solos la primera vez y se quitan en Ajustes.
+
+- **Menú del Explorador**: clic derecho en una carpeta, dentro de una carpeta o en un `.code-workspace` → **Abrir en VS Code con su cuenta**. En Windows 11 está en «Mostrar más opciones» (o Mayús + clic derecho). En los `.code-workspace` también sale en el menú corto: **Abrir con → VS Code con su cuenta**.
+  - Una opción en el primer nivel del menú de Windows 11 exigiría instalar la app como paquete MSIX, así que no se usa.
+  - Claves del registro: `HKCU\Software\Classes\…\shell\VerticeVSCode` y `HKCU\Software\Classes\Vertice.VSCodeAccount`.
+- **Menú Inicio** → carpeta **VS Code (Vértice)**, con un acceso por proyecto: escribe su nombre en Inicio y pulsa Enter.
+
+Ambos ejecutan `vertice.exe --open <ruta>`. Una subcarpeta usa la cuenta de la carpeta agregada que la contiene; una carpeta fuera de la lista se abre normal. Si la app está en la bandeja lo hace ella; si no, se abre, lanza VS Code y se cierra.
+
+## Extensión de VS Code
+
+**Problema:** una ventana abierta **desde dentro de VS Code** (Archivo › Abrir reciente, arrastrar una carpeta…) hereda el entorno de la ventana desde la que se abrió, así que Claude Code y Codex usarían la cuenta equivocada.
+
+**Solución:** `install.ps1` instala una pequeña extensión (`vscode/`), en el perfil predeterminado y en cada perfil tuyo, que lo corrige sola, sin clics:
+
+- Arranca antes que Claude Code y Codex y, si el proyecto es de otra cuenta, pone `CLAUDE_CONFIG_DIR` / `CODEX_HOME` de la suya en el proceso de extensiones de esa ventana y en sus terminales nuevas.
+- Si Claude Code o Codex ya estaban en marcha (un panel restaurado), Vértice reabre la ventana con su cuenta sin preguntar (`vertice.exe --reopen <ruta>` → `open.ps1 -Force`).
+- Muestra en la **barra de estado** la cuenta de la ventana.
+- Comando: **Vértice: reabrir este proyecto con su cuenta**.
+- Sigue el idioma de Vértice (o el de VS Code si Vértice no tiene uno guardado).
+
+Solo lee `folders.json` y `settings.json` de Vértice. Para reinstalarla sola:
+
+```powershell
+.\vscode\install-extension.ps1
+```
+
+## Capturas de pantalla
+
+Las capturas muestran la interfaz en español con cuentas, proyectos y datos de uso ficticios.
+
+- [Inicio](../images/01-resumen.png)
+- [Actividad](../images/02-uso.png)
+- [Cuentas](../images/03-cuentas.png)
+- [Proyectos](../images/04-proyectos.png)
+- [Alertas](../images/05-alertas.png)
+- [Ajustes](../images/06-ajustes.png)
+- [Lanzador de proyectos](../images/07-lanzador.png)
+- [Widget](../images/08-widget.png)
+- [Widget con proyectos](../images/09-widget-proyectos.png)

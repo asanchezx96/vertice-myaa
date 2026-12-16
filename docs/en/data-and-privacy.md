@@ -1,0 +1,87 @@
+# Data and privacy
+
+[Vértice](../../README.md) · [Documentation](README.md) · [Español](../es/data-and-privacy.md)
+
+## Privacy: what it does and does not do
+
+**It does not read, copy or store passwords or sign-ins.**
+
+- Each account signs in **inside Claude Code or Codex**, with their own flow, and the tool keeps the sign-in.
+- Vértice only **reads** what those tools write to show themselves: who is signed in, the limits and the usage history.
+- **It calls no server** of Anthropic, OpenAI or Google. The only HTTP request goes to Antigravity, on your own computer.
+- To know whether a Claude account is signed in, it only checks that `.credentials.json` exists; **it never opens it**.
+- The cloud backup **contains no sign-ins**.
+
+**Why:** Anthropic's terms say other applications may not "collect, store or broker" Claude.ai credentials or tokens. For Gemini, Google's terms forbid switching accounts to extend limits, so only one is supported.
+
+## Cloud backup of the settings
+
+**Settings → Backup.**
+
+Vértice finds the folders that **OneDrive**, **Google Drive for desktop**, **Dropbox** and **iCloud Drive** sync (or you choose another one) and saves `<folder>\Vertice\vertice-<computer>.json`. The cloud app uploads it.
+
+| | |
+|---|---|
+| **Contains** | Accounts (name and which tools have their own sign-in), projects with their account, plan prices and alert switches. |
+| **Does not contain** | Sign-ins. After restoring, each account with its own sign-in presses "Connect" once. |
+| **Automatic backup** | On every change of accounts or projects (checked every 20 s). Also "Back up now". |
+| **Restore** | From the backups in that folder (one per computer) or from a file. The previous settings are kept in `folders.json.bak`. |
+
+**Why not with an API key:** Google Drive and OneDrive require an OAuth sign-in and a registered app; Vértice would have to keep that access and call their servers, which is exactly what it does not do. Their desktop apps already do that job.
+
+## Where the data comes from
+
+| | Tokens used | Limits | Who is signed in |
+|---|---|---|---|
+| **Claude** | `~/.claude/projects/**/*.jsonl` (and those of each `~/.claude-cuentas/*/claude`) | `cachedUsageUtilization` that Claude Code writes in its `.claude.json` | `oauthAccount` in that same `.claude.json` |
+| **Codex** | `~/.codex/sessions` and `archived_sessions` (also in `~/.claude-cuentas/*/codex`) | `rate_limits` that Codex writes in those sessions | email and plan in `auth.json` (read to show them; never stored) |
+| **Gemini** | Antigravity's SQLite conversation databases | Antigravity's local server (`GetUserStatus`), only with Antigravity open | the same |
+
+Keep in mind:
+
+- **Limits are the last ones the tool left**: they update every time you use it with that account. If the reading is old, the panel says "read … ago"; after the reset time it shows 0%.
+- **Gemini, approximate figures**: Antigravity stores usage in an undocumented internal format. The counters of each call are read; the date comes from the conversation's steps. Gemini does not record the project.
+- **"All" vs "No cache"**: "All" adds input + output + cache; "No cache" only input and output. Cache reads are most of the volume and cost much less.
+- **By project**: Claude Code writes the folder (`cwd`) on every history line and Codex in `session_meta`. The last 90 days are kept.
+- **Unknown format**: if a tool changes how it writes its history or limits, the card says so instead of showing 0, until it is understood again.
+
+**Refresh rate:** Claude/Codex files every 20 s (windows are only redrawn when something changed), history every 2 min, Gemini quota every 3 min.
+
+## Estimated cost
+
+The price table is `src-tauri/prices.json` (embedded in the app; the weekly summary uses it through `src-tauri/src/pricing.rs` and the panel gets it inside the state, see `ui/src/lib/pricing.ts`): API list price in USD per million tokens (input, output, cache read and cache write) per model, as of 2026-12-15.
+
+> It is what those tokens would cost **through the API**. With a subscription (Max, Plus, Pro…) you do not pay per token: it is a reference to compare.
+
+- **Claude**: Anthropic's model table; cache write = 1.25 × input.
+- **Codex (GPT-6.x) and Gemini**: OpenAI's and Google's price pages; they do not charge for cache writes.
+- Models without a public price (e.g. `codex-auto-review`, `gemini-pro-default`) show "—" and do not add up. A `*` next to a cost means some tokens have no price.
+- ⚠️ **Gemini 3.x Flash doubles its price on 2027-01-01**: update the table then.
+
+## Files the app keeps
+
+Data folder: `%APPDATA%\com.faro.ai-tokens\`
+
+| File | Contents |
+|---|---|
+| `settings.json` | Interface language. |
+| `folders.json` | Accounts (name, which tools have their own sign-in, plan price) and projects. |
+| `usage-cache.json` | Incremental history cache. If you delete it, it is rebuilt. |
+| `widget.json` | Widget position and state. |
+| `alerts.json` | Whether alerts and the weekly summary are on, and which were already shown. |
+| `backup.json` | Cloud backup folder and whether it is automatic. |
+| `limit-hits.json` | Times each limit reached 100% and the weekly peak (90 days). |
+| `recent.json` | Last projects opened (tray menu). |
+| `windows.json` | Which account each VS Code window was opened with (written by `open.ps1`). |
+| `vertice.log` | Log (past 1 MB it becomes `vertice.log.1`). |
+| `open.ps1` | Copy of the launcher embedded in the `.exe`. |
+
+Files from before 2.1 (`avisos.json`, `topes.json`, `recientes.json`, `respaldo.json`, `ventanas.json`, `folders.json.antes`) are renamed by themselves on the first start.
+
+Other paths:
+
+| Path | What it is |
+|---|---|
+| `%LOCALAPPDATA%\Programs\Vertice\vertice.exe` | The installed app. |
+| `%LOCALAPPDATA%\com.faro.ai-tokens\` | Embedded browser (WebView2) data. |
+| `%USERPROFILE%\.claude-cuentas\` | Sign-ins of the new accounts (they belong to Claude Code and Codex, not to Vértice). |
