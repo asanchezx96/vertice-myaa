@@ -4,11 +4,11 @@
 
 ## What it is
 
-**Vértice** is a small Windows tray app that puts in one place:
+**Vértice** is a Windows tray app for managing accounts and projects and tracking your use of AI coding tools.
 
-- **How much you use** the AI coding tools (tokens and estimated cost).
-- **How much you have left** of your plan: the 5-hour and weekly limits of each account.
-- **Which account each project opens with** in VS Code (for example, one for work and one personal), without signing out and in again.
+- **Accounts and sessions.** Use multiple Claude Code and Codex accounts at the same time. Keep separate sessions for work and personal projects.
+- **Projects and workspaces.** Assign an account to each project and open it in VS Code or a terminal with that session. The VS Code extension shows the account each window uses.
+- **Usage, quotas, and costs.** Review token history, estimated costs at API rates, quota resets, and limit alerts. The dashboard includes data for the active Gemini account in Antigravity.
 
 Vértice uses **Tauri 2**, with a Rust backend and a TypeScript interface compiled with Vite. It installs as a single `.exe` of about 5 MB.
 

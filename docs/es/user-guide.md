@@ -4,11 +4,11 @@
 
 ## Qué es
 
-**Vértice** es una pequeña app de bandeja para Windows que reúne en un solo sitio:
+**Vértice** es una app para la bandeja de Windows que reúne la gestión de cuentas y proyectos con el seguimiento de tus herramientas de IA para programar.
 
-- **Cuánto usas** las herramientas de IA para programar (tokens y costo estimado).
-- **Cuánto te queda** del plan: los límites de 5 horas y semanales de cada cuenta.
-- **Con qué cuenta se abre cada proyecto** en VS Code (por ejemplo, una de trabajo y otra personal), sin cerrar sesión y volver a entrar.
+- **Cuentas y sesiones.** Usa varias cuentas de Claude Code y Codex al mismo tiempo. Puedes separar tu trabajo personal y profesional con sesiones independientes.
+- **Proyectos y espacios de trabajo.** Asigna una cuenta a cada proyecto y ábrelo en VS Code o en la terminal con esa sesión. La extensión de VS Code muestra la cuenta que usa cada ventana.
+- **Uso, cuotas y costos.** Revisa el historial de tokens, los costos estimados a precios de API, cuándo se reinician tus cuotas y los avisos de límite. El panel incluye datos de la cuenta activa de Gemini en Antigravity.
 
 Vértice usa **Tauri 2**, con un backend en Rust y una interfaz TypeScript compilada con Vite. Se instala como un único `.exe` de unos 5 MB.
 
