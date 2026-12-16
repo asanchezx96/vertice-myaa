@@ -37,7 +37,7 @@ $uninst = Join-Path $dest 'uninstall.ps1'
 Copy-Item (Join-Path $PSScriptRoot 'uninstall.ps1') $uninst -Force
 
 # Register in Windows Settings › Installed apps (per-user, no admin rights needed).
-$pkgVer = try { (Get-Content -Raw (Join-Path $PSScriptRoot 'package.json') | ConvertFrom-Json).version } catch { '2.1.0' }
+$pkgVer = try { (Get-Content -Raw (Join-Path $PSScriptRoot 'package.json') | ConvertFrom-Json).version } catch { '2.2.0' }
 $sizeKb = [int][Math]::Ceiling((Get-Item $exe).Length / 1KB)
 $uKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Vertice'
 New-Item -Path $uKey -Force | Out-Null

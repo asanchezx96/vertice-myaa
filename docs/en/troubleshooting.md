@@ -21,6 +21,7 @@
 
 ## Notable changes
 
+- **2.2.0 — Terminal with the account**: a **>_** button in Projects, the widget and the launcher (**Ctrl+Enter**) opens Windows Terminal (or PowerShell) in the project with its account, so `claude` and `codex` typed there use it.
 - **2.1.0 — TypeScript pages and a typed contract**: the pages are strict TypeScript ES modules built with Vite (no more global `window.*` objects); the commands, events and every type they exchange are generated from Rust with tauri-specta; texts live in typed per-language catalogs; ESLint, Prettier, Vitest, clippy, rustfmt and a GitHub Actions workflow check every change. Building needs Node.js.
 - **2.1.0 — English code base and bilingual interface**: code, comments, scripts (`install.ps1`, `uninstall.ps1`, `open.ps1`, `install-extension.ps1`), data files and logs in English; interface in English and Spanish with a selector in Settings. Data files and registry keys from earlier versions are migrated on the first start.
 - **It used to be called "AI Tokens"** and was built with Electron. The installer removes its shortcuts and folder; the data stays in `%APPDATA%\com.faro.ai-tokens\`.
