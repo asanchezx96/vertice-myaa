@@ -51,10 +51,35 @@ function windowAccount(cfg) {
   const p = (cfg.profiles || []).find((p) => (c && low(path.join(BASE, p.id, 'claude')) === c) || (x && low(path.join(BASE, p.id, 'codex')) === x));
   return p ? p.name : L('another account', 'otra cuenta');
 }
+function workspaceFolders(wsFile) {
+  try {
+    const raw = fs.readFileSync(wsFile, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '')
+      .replace(/,\s*([}\]])/g, '$1');
+    const data = JSON.parse(raw);
+    const base = path.dirname(wsFile);
+    return (data.folders || [])
+      .map((f) => (f && typeof f.path === 'string' ? path.resolve(base, f.path) : null))
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
 // The account the project should have: its name and the folders each tool must use
 // (null = the normal place, i.e. no variable).
 function projectAccount(cfg, t) {
-  const owner = (cfg.entries || []).filter((e) => within(t, e.path)).sort((a, b) => b.path.length - a.path.length)[0];
+  let owner = null, bestLen = -1, bestDirect = false;
+  for (const e of cfg.entries || []) {
+    if (within(t, e.path)) {
+      const len = e.path.length;
+      if (len > bestLen || (len === bestLen && !bestDirect)) { owner = e; bestLen = len; bestDirect = true; }
+    } else if (/\.code-workspace$/i.test(e.path)) {
+      for (const wf of workspaceFolders(e.path)) {
+        if (within(t, wf) && wf.length > bestLen) { owner = e; bestLen = wf.length; bestDirect = false; }
+      }
+    }
+  }
   if (!owner) return null; // not a Vértice project
   const p = owner.profile ? (cfg.profiles || []).find((x) => x.id === owner.profile) : null;
   if (owner.profile && !p) return null; // its account was removed: Vértice says so in Projects

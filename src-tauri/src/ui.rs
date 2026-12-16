@@ -13,6 +13,8 @@ use crate::util::write_atomic;
 
 pub const PANEL: &str = "main";
 pub const WIDGET: &str = "widget";
+/// Panel place of the widget's options: view|subtab group:tab (see the panel's goto handling).
+pub const WIDGET_SETTINGS: &str = "settings|settings:general";
 pub const LAUNCHER: &str = "launcher";
 const WIDGET_W: f64 = 540.0;
 /// Same for every webview (they share one WebView2 browser process). Tauri's defaults plus
@@ -88,6 +90,8 @@ pub fn open_panel_at(app: &AppHandle, view: Option<&str>) {
         .unwrap_or((1040.0, 720.0));
     let built = WebviewWindowBuilder::new(app, PANEL, WebviewUrl::App(view.map_or("index.html".into(), |v| format!("index.html#{v}")).into()))
         .title("Vértice")
+        .decorations(false)
+        .shadow(true)
         .additional_browser_args(BROWSER_ARGS)
         .inner_size(w, h)
         .min_inner_size(760f64.min(w), 520f64.min(h))
@@ -110,11 +114,11 @@ pub fn toggle_launcher(app: &AppHandle) {
     let built = WebviewWindowBuilder::new(app, LAUNCHER, WebviewUrl::App("launcher.html".into()))
         .title(tr("Vértice — open project", "Vértice — abrir proyecto"))
         .additional_browser_args(BROWSER_ARGS)
-        .inner_size(560.0, 380.0)
+        .inner_size(580.0, 400.0)
         .center()
         .decorations(false)
         .transparent(true)
-        .shadow(true)
+        .shadow(false)
         .resizable(false)
         .skip_taskbar(true)
         .always_on_top(true)
@@ -232,18 +236,20 @@ pub fn widget_visible(app: &AppHandle) -> bool {
     app.get_webview_window(WIDGET).is_some()
 }
 
-/// Called by the widget page with its content height: fit the window to it, inside the screen.
-pub fn fit_widget(app: &AppHandle, h: f64) {
+/// Called by the widget page with its content size (it depends on what the user chose to show):
+/// fit the window to it, inside the screen.
+pub fn fit_widget(app: &AppHandle, width: f64, h: f64) {
     let Some(w) = app.get_webview_window(WIDGET) else { return };
-    let height = h.clamp(60.0, 600.0).round();
+    let width = width.clamp(160.0, 1400.0).round();
+    let height = h.clamp(40.0, 700.0).round();
     let sf = w.scale_factor().unwrap_or(1.0);
-    let _ = w.set_size(LogicalSize::new(WIDGET_W, height));
+    let _ = w.set_size(LogicalSize::new(width, height));
     if let (Ok(pos), Ok(Some(m))) = (w.outer_position(), w.current_monitor()) {
         let p = pos.to_logical::<f64>(sf);
         let area = m.work_area();
         let mp = area.position.to_logical::<f64>(sf);
         let ms = area.size.to_logical::<f64>(sf);
-        let x = p.x.clamp(mp.x, (mp.x + ms.width - WIDGET_W).max(mp.x));
+        let x = p.x.clamp(mp.x, (mp.x + ms.width - width).max(mp.x));
         let y = p.y.clamp(mp.y, (mp.y + ms.height - height).max(mp.y));
         if (x, y) != (p.x, p.y) {
             let _ = w.set_position(LogicalPosition::new(x, y));
@@ -262,6 +268,7 @@ pub fn widget_menu(app: &AppHandle) -> tauri::Result<()> {
             &MenuItem::with_id(app, "open", tr("Open panel", "Abrir panel"), true, None::<&str>)?,
             &MenuItem::with_id(app, "refresh", tr("Refresh", "Refrescar"), true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "widget-customize", tr("Customize widget…", "Personalizar widget…"), true, None::<&str>)?,
             &MenuItem::with_id(app, "widget-hide", tr("Hide widget", "Ocultar widget"), true, None::<&str>)?,
         ],
     )?;

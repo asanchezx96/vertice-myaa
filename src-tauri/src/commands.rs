@@ -169,8 +169,8 @@ pub async fn backup_restore(app: AppHandle, file: Option<String>) -> Result<bool
 }
 
 #[tauri::command]
-pub async fn widget_height(app: AppHandle, h: f64) -> Result<()> {
-    crate::ui::fit_widget(&app, h);
+pub async fn widget_size(app: AppHandle, w: f64, h: f64) -> Result<()> {
+    crate::ui::fit_widget(&app, w, h);
     Ok(())
 }
 
@@ -241,6 +241,49 @@ pub async fn profile_remove(app: AppHandle, id: String) -> Result<FolderReply<St
 #[tauri::command]
 pub async fn profile_open(app: AppHandle, id: String) -> Result<FolderReply<()>> {
     blocking(move || with_folders(&app.state::<Arc<Core>>(), |f| f.open_profile(&id))).await
+}
+
+#[derive(Serialize, specta::Type)]
+pub struct PickedDir {
+    pub path: String,
+    pub name: String,
+    pub workspaces: Vec<String>,
+}
+
+/// Lets the user choose a folder and reports any `.code-workspace` files found inside it.
+#[tauri::command]
+pub async fn folders_pick_dir(app: AppHandle) -> Result<Option<PickedDir>> {
+    blocking(move || {
+        let Some(p) = app
+            .dialog()
+            .file()
+            .set_title(crate::i18n::tr("Choose a project folder", "Elige la carpeta del proyecto"))
+            .blocking_pick_folder()
+            .and_then(|f| f.into_path().ok())
+        else {
+            return Ok(None);
+        };
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
+        let workspaces = crate::folders::find_workspaces_in(&p);
+        Ok(Some(PickedDir { path: p.display().to_string(), name, workspaces }))
+    })
+    .await
+}
+
+/// Lets the user browse for a `.code-workspace` file.
+#[tauri::command]
+pub async fn folders_pick_workspace_file(app: AppHandle) -> Result<Option<String>> {
+    blocking(move || {
+        Ok(app
+            .dialog()
+            .file()
+            .set_title(crate::i18n::tr("Choose a workspace file", "Elige un archivo .code-workspace"))
+            .add_filter(crate::i18n::tr("VS Code workspace", "Workspace de VS Code"), &["code-workspace"])
+            .blocking_pick_file()
+            .and_then(|f| f.into_path().ok())
+            .map(|p| p.display().to_string()))
+    })
+    .await
 }
 
 #[tauri::command]

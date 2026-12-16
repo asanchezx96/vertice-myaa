@@ -89,6 +89,8 @@ pub struct EntryView {
     /// The chosen account was deleted.
     missing: bool,
     color: Option<&'static str>,
+    /// Resolved folders listed inside a `.code-workspace` file (empty for normal folders).
+    workspace_folders: Vec<String>,
 }
 
 #[derive(Serialize, specta::Type)]
@@ -365,6 +367,11 @@ impl Folders {
             .iter()
             .map(|e| {
                 let missing = !e.profile.is_empty() && self.profile(&e.profile).is_none();
+                let ws_folders = if is_workspace(&e.path) {
+                    workspace_folders(&e.path).into_iter().map(|p| p.display().to_string()).collect()
+                } else {
+                    Vec::new()
+                };
                 EntryView {
                     path: e.path.display().to_string(),
                     name: display_name(&e.path),
@@ -373,6 +380,7 @@ impl Folders {
                     profile: e.profile.clone(),
                     missing,
                     color: (!e.profile.is_empty() && !missing).then(|| color_of(&e.profile)),
+                    workspace_folders: ws_folders,
                 }
             })
             .collect();
@@ -521,9 +529,28 @@ impl Folders {
         Ok(())
     }
 
-    /// The added entry that decides the account for `p`: itself or its closest added parent.
+    /// The added entry that decides the account for `p`: itself, its closest added parent,
+    /// or a `.code-workspace` whose `folders` list includes `p` (or a parent of `p`).
     fn owner(&self, p: &Path) -> Option<&Entry> {
-        self.cfg.entries.iter().filter(|e| within(p, &e.path)).max_by_key(|e| e.path.as_os_str().len())
+        let mut best: Option<(&Entry, usize, bool)> = None; // (entry, matched_len, is_direct)
+        for e in &self.cfg.entries {
+            if within(p, &e.path) {
+                let len = e.path.as_os_str().len();
+                if best.is_none_or(|(_, bl, bd)| len > bl || (len == bl && !bd)) {
+                    best = Some((e, len, true));
+                }
+            } else if is_workspace(&e.path) {
+                for wf in workspace_folders(&e.path) {
+                    if within(p, &wf) {
+                        let len = wf.as_os_str().len();
+                        if best.is_none_or(|(_, bl, _)| len > bl) {
+                            best = Some((e, len, false));
+                        }
+                    }
+                }
+            }
+        }
+        best.map(|(e, _, _)| e)
     }
 
     /// Opens `path` (an added folder, anything inside one, or any other folder: then with
@@ -720,6 +747,127 @@ impl Folders {
     }
 }
 
+/// Strips `//` and `/* */` comments and trailing commas from VS Code JSONC files.
+fn strip_jsonc(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let b = raw.as_bytes();
+    let mut i = 0;
+    let mut in_str = false;
+    while i < b.len() {
+        if in_str {
+            let c = b[i] as char;
+            out.push(c);
+            if b[i] == b'\\' && i + 1 < b.len() {
+                i += 1;
+                out.push(b[i] as char);
+            } else if b[i] == b'"' {
+                in_str = false;
+            }
+            i += 1;
+        } else if b[i] == b'"' {
+            in_str = true;
+            out.push('"');
+            i += 1;
+        } else if i + 1 < b.len() && b[i] == b'/' && b[i + 1] == b'/' {
+            while i < b.len() && b[i] != b'\n' {
+                i += 1;
+            }
+        } else if i + 1 < b.len() && b[i] == b'/' && b[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < b.len() && !(b[i] == b'*' && b[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(b.len());
+        } else {
+            out.push(b[i] as char);
+            i += 1;
+        }
+    }
+    // Remove trailing commas before `}` or `]`.
+    let mut clean = String::with_capacity(out.len());
+    let chars: Vec<char> = out.chars().collect();
+    let mut j = 0;
+    let mut s = false;
+    while j < chars.len() {
+        let c = chars[j];
+        if s {
+            clean.push(c);
+            if c == '\\' && j + 1 < chars.len() {
+                j += 1;
+                clean.push(chars[j]);
+            } else if c == '"' {
+                s = false;
+            }
+            j += 1;
+            continue;
+        }
+        if c == '"' {
+            s = true;
+            clean.push(c);
+            j += 1;
+            continue;
+        }
+        if c == ',' {
+            let mut k = j + 1;
+            while k < chars.len() && chars[k].is_whitespace() {
+                k += 1;
+            }
+            if k < chars.len() && (chars[k] == '}' || chars[k] == ']') {
+                j += 1;
+                continue;
+            }
+        }
+        clean.push(c);
+        j += 1;
+    }
+    clean
+}
+
+fn clean_path(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Resolves the folder paths listed inside a VS Code `.code-workspace` file.
+pub fn workspace_folders(ws_file: &Path) -> Vec<PathBuf> {
+    let Ok(raw) = fs::read_to_string(ws_file) else { return Vec::new() };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&strip_jsonc(&raw)) else { return Vec::new() };
+    let base = ws_file.parent().unwrap_or_else(|| Path::new(""));
+    val.get("folders")
+        .and_then(|f| f.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item.get("path").and_then(|p| p.as_str()))
+        .map(|raw_p| {
+            let p = Path::new(raw_p);
+            if p.is_absolute() { clean_path(p) } else { clean_path(&base.join(p)) }
+        })
+        .collect()
+}
+
+/// Lists `.code-workspace` files directly inside `dir`.
+pub fn find_workspaces_in(dir: &Path) -> Vec<String> {
+    let Ok(rd) = fs::read_dir(dir) else { return Vec::new() };
+    let mut out: Vec<String> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && is_workspace(p))
+        .map(|p| p.display().to_string())
+        .collect();
+    out.sort_by_key(|s| s.to_lowercase());
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -781,5 +929,36 @@ mod tests {
         assert_eq!(c.entries[0].profile, "");
         let out = serde_json::to_string(&c).unwrap();
         assert!(!out.contains("account") && !out.contains("\"normal\""));
+    }
+
+    #[test]
+    fn workspace_folders_inherit_account() {
+        let base = std::env::temp_dir().join(format!("vertice-ws-{}", std::process::id()));
+        let sub_a = base.join("app-a");
+        let sub_b = base.join("app-b");
+        fs::create_dir_all(&sub_a).unwrap();
+        fs::create_dir_all(&sub_b).unwrap();
+        let ws = base.join("team.code-workspace");
+        fs::write(&ws, "{\n  // comment\n  \"folders\": [{ \"path\": \"app-a\" }, { \"path\": \"app-b\" },],\n}").unwrap();
+        let f = Folders {
+            file: base.join("folders.json"),
+            script_path: base.join("open.ps1"),
+            cfg: Config {
+                entries: vec![
+                    Entry { path: ws.clone(), profile: "work".into(), ..Default::default() },
+                    Entry { path: sub_b.clone(), profile: "other".into(), ..Default::default() },
+                ],
+                profiles: vec![
+                    Profile { id: "work".into(), name: "Work".into(), claude: true, codex: false },
+                    Profile { id: "other".into(), name: "Other".into(), claude: true, codex: false },
+                ],
+                ..Default::default()
+            },
+        };
+        assert_eq!(f.owner(&sub_a).map(|e| e.profile.as_str()), Some("work"));
+        assert_eq!(f.owner(&sub_a.join("src")).map(|e| e.profile.as_str()), Some("work"));
+        // Direct entry overrides workspace inheritance on tie/specificity.
+        assert_eq!(f.owner(&sub_b).map(|e| e.profile.as_str()), Some("other"));
+        let _ = fs::remove_dir_all(base);
     }
 }

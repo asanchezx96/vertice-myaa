@@ -169,7 +169,7 @@ export function render(): void {
     case 'overview':
       $('#totals').innerHTML = totalsHtml(days);
       $('#legend').innerHTML = legendHtml();
-      renderBarChart($('#chart'), lastDays(Math.max(7, ui.range)), false);
+      requestAnimationFrame(() => renderBarChart($('#chart'), lastDays(Math.max(7, ui.range)), false));
       break;
     case 'projects':
       renderProjects(days);

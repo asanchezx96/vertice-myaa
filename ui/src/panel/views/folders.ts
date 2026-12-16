@@ -1,10 +1,11 @@
-// Panel: Projects (the added folders as a tree, and the detected ones).
+// Panel: Projects (flat list with user-managed category filters, plus detected folders).
 import type { EntryView } from '../../lib/api';
+import { CATS_KEY, PROJ_CATS_KEY, categoryIn, loadCats, loadProjCats, pathKey } from '../../lib/categories';
 import { esc, fmt, lastDays, num } from '../../lib/format';
 import { locale, t } from '../../lib/i18n';
 import { pickerHtml, type PickOption, type PickerSpec } from '../../lib/picker';
 import { fmtUsd, price } from '../../lib/pricing';
-import { $, data, ownerOf, projectRows, ui, usdHtml } from '../state';
+import { $, data, dialog, field, ownerOf, projectRows, toast, ui, usdHtml } from '../state';
 
 const loadSet = (key: string): Set<string> => {
   try {
@@ -14,8 +15,97 @@ const loadSet = (key: string): Set<string> => {
     return new Set();
   }
 };
+
 const folded = loadSet('ffold');
 const hiddenSuggestions = loadSet('sgHide');
+let categories: string[] = loadCats();
+const projCats: Record<string, string> = loadProjCats();
+let activeCat = localStorage.getItem('vertice:activeCat') ?? '__all__';
+
+const categoryOf = (p: string): string => categoryIn(categories, projCats, p);
+
+function saveCats(): void {
+  localStorage.setItem(CATS_KEY, JSON.stringify(categories));
+  localStorage.setItem(PROJ_CATS_KEY, JSON.stringify(projCats));
+}
+
+export function setCategoryFilter(cat: string): void {
+  activeCat = cat;
+  localStorage.setItem('vertice:activeCat', activeCat);
+  render();
+}
+
+export function addCategoryDialog(assignToPath?: string): void {
+  const c = t.categories;
+  dialog(
+    `<h3>${c.newTitle}</h3>
+      <label class="fl">${c.newLabel}</label>
+      <input type="text" name="cat" maxlength="32" placeholder="${esc(c.newPlaceholder)}" required autofocus>
+      <div class="btns"><button class="btn" value="cancel" formnovalidate>${t.common.cancel}</button><button class="btn primary" value="ok">${t.common.save}</button></div>`,
+    (fd) => {
+      const name = field(fd, 'cat').trim();
+      if (!name) return;
+      if (!categories.some((x) => x.toLowerCase() === name.toLowerCase())) {
+        categories = [...categories, name].sort((a, b) => a.localeCompare(b, locale(), { sensitivity: 'base' }));
+      }
+      const canonical = categories.find((x) => x.toLowerCase() === name.toLowerCase()) ?? name;
+      if (assignToPath) projCats[pathKey(assignToPath)] = canonical;
+      saveCats();
+      toast(c.created);
+      render();
+    },
+  );
+}
+
+export function assignCategoryDialog(path: string): void {
+  const e = data.F?.entries.find((x) => x.path === path);
+  if (!e) return;
+  const c = t.categories;
+  const cur = categoryOf(path);
+  const opts: PickOption[] = [
+    { v: '', label: c.assignNone },
+    ...categories.map((cat) => ({ v: cat, label: cat })),
+  ];
+  dialog(
+    `<h3>${esc(c.assignTitle(e.name))}</h3>
+      <div class="dlg-picks">${pickerHtml({ name: 'cat', value: cur, options: opts })}</div>
+      <div class="btns">
+        <button class="btn" value="new" style="margin-right:auto">${c.newCategory}</button>
+        <button class="btn" value="cancel">${t.common.cancel}</button>
+        <button class="btn primary" value="ok">${t.common.save}</button>
+      </div>`,
+    (fd, v) => {
+      if (v === 'new') {
+        addCategoryDialog(path);
+        return;
+      }
+      const chosen = field(fd, 'cat');
+      if (chosen) projCats[pathKey(path)] = chosen;
+      else Reflect.deleteProperty(projCats, pathKey(path));
+      saveCats();
+      render();
+    },
+  );
+}
+
+export function deleteCategoryDialog(name: string): void {
+  const c = t.categories;
+  dialog(
+    `<h3>${esc(name)}</h3>
+      <p>${esc(c.deleteConfirm(name))}</p>
+      <div class="btns"><button class="btn" value="cancel">${t.common.cancel}</button><button class="btn primary" value="ok">${t.common.remove}</button></div>`,
+    () => {
+      categories = categories.filter((x) => x !== name);
+      for (const [k, v] of Object.entries(projCats)) {
+        if (v === name) Reflect.deleteProperty(projCats, k);
+      }
+      if (activeCat === name) activeCat = '__all__';
+      saveCats();
+      toast(c.removed);
+      render();
+    },
+  );
+}
 
 /** Account picker for a project (the dialogs use it). */
 export function accountPicker(selected: string, extra: Partial<PickerSpec> = {}): string {
@@ -108,18 +198,26 @@ function gitHtml(e: EntryView): string {
   return `<span class="fgit${g.changes || g.ahead ? ' dirty' : ''}" title="${esc(title)}">⎇ ${esc(g.branch)}${g.changes ? ` · ${g.changes}` : ''}${g.ahead ? ` ↑${g.ahead}` : ''}${g.behind ? ` ↓${g.behind}` : ''}</span>`;
 }
 
-function folderRow(e: EntryView, use: FolderUse | null): string {
+function projectRow(e: EntryView, use: FolderUse | null): string {
   const u = use?.get(e.path);
   const usage = u ? `<span class="fuse" title="${esc(t.folders.activityTitle)}">${fmt(u.tok)} tok · ${usdHtml(u)}</span>` : '';
   const warn: string[] = [];
   if (!e.exists) warn.push(t.folders.notFound);
   if (e.missing) warn.push(t.folders.accountRemoved);
-  return `<div class="frow">
-      <span class="fname" title="${esc(e.path)}">
-        <span>${e.kind === 'workspace' ? '🗂' : '📁'}</span>
-        <b>${esc(e.name)}</b>
-        ${warn.length ? `<span class="warn">${warn.join(' · ')}</span>` : ''}${gitHtml(e)}${usage}${ui.tech ? memoryHtml(e) : ''}
-      </span>
+  const cat = categoryOf(e.path);
+  const catBtn = `<button type="button" class="cat-chip${cat ? ' set' : ''}" data-cat-assign="${esc(e.path)}" title="${esc(t.categories.assignTitle(e.name))}">${cat ? esc(cat) : t.categories.assign}</button>`;
+
+  return `<div class="prow">
+      <div class="pmain">
+        <div class="ptop">
+          <span>${e.kind === 'workspace' ? '🗂' : '📁'}</span>
+          <b>${esc(e.name)}</b>
+          ${catBtn}
+          ${warn.length ? `<span class="warn">${warn.join(' · ')}</span>` : ''}
+          ${gitHtml(e)}${usage}${ui.tech ? memoryHtml(e) : ''}
+        </div>
+        <div class="psub" title="${esc(e.path)}">${esc(e.path)}</div>
+      </div>
       <div class="facts">
         ${accountButton(e)}
         <button class="fopen" data-f-open="${esc(e.path)}"${e.exists && !e.missing ? '' : ' disabled'}>
@@ -130,6 +228,7 @@ function folderRow(e: EntryView, use: FolderUse | null): string {
     </div>`;
 }
 
+// Keep folderTree exported for unit tests.
 interface TreeNode {
   name: string;
   path: string;
@@ -142,14 +241,9 @@ export interface FolderNode {
   path: string;
   entry: EntryView | undefined;
   kids: FolderNode[];
-  /** Added folders in this node and below. */
   count: number;
 }
 
-/**
- * The added folders as a tree of their paths. Chains of folders with a single child are
- * joined into one node ("C:\\work\\clients"); added folders go after the groups.
- */
 export function folderTree(entries: EntryView[], loc: string = locale()): FolderNode[] {
   const root: TreeNode = { name: '', path: '', kids: new Map() };
   for (const e of entries) {
@@ -181,15 +275,34 @@ export function folderTree(entries: EntryView[], loc: string = locale()): Folder
   return [...root.kids.values()].map(shape);
 }
 
-function folderNode(n: FolderNode, use: FolderUse | null): string {
-  const kids = n.kids.length ? `<div class="fkids">${n.kids.map((k) => folderNode(k, use)).join('')}</div>` : '';
-  if (n.entry) return folderRow(n.entry, use) + kids;
-  const shut = !ui.folderQuery && folded.has(n.path);
-  return `<div class="fgroup${shut ? ' shut' : ''}">
-      <button class="fghead" data-f-fold="${esc(n.path)}" aria-expanded="${!shut}" title="${esc(n.path)}">
-        <span class="fcaret" aria-hidden="true"></span><span>${shut ? '📁' : '📂'}</span><b>${esc(n.name)}</b><span class="fcount">${n.count}</span>
-      </button>${kids}
-    </div>`;
+function categoryBar(entries: EntryView[]): string {
+  const c = t.categories;
+  const counts = new Map<string, number>();
+  let noneCount = 0;
+  for (const e of entries) {
+    const cat = categoryOf(e.path);
+    if (cat) counts.set(cat, (counts.get(cat) ?? 0) + 1);
+    else noneCount++;
+  }
+  if (activeCat !== '__all__' && activeCat !== '__none__' && !categories.includes(activeCat)) {
+    activeCat = '__all__';
+  }
+  const pills = [
+    `<button type="button" class="cat-pill${activeCat === '__all__' ? ' on' : ''}" data-cat-filter="__all__">${c.all} <span class="cc">${entries.length}</span></button>`,
+    ...categories.map(
+      (cat) => `<span class="cat-wrap">
+        <button type="button" class="cat-pill${activeCat === cat ? ' on' : ''}" data-cat-filter="${esc(cat)}">${esc(cat)} <span class="cc">${counts.get(cat) ?? 0}</span></button>
+        <button type="button" class="cat-del" data-cat-del="${esc(cat)}" title="${esc(t.common.remove)}">×</button>
+      </span>`,
+    ),
+    ...(categories.length && noneCount
+      ? [
+          `<button type="button" class="cat-pill${activeCat === '__none__' ? ' on' : ''}" data-cat-filter="__none__">${c.uncategorized} <span class="cc">${noneCount}</span></button>`,
+        ]
+      : []),
+    `<button type="button" class="cat-pill add" data-cat-add>${c.newCategory}</button>`,
+  ];
+  return `<div class="cat-bar">${pills.join('')}</div>`;
 }
 
 export function render(): void {
@@ -198,7 +311,15 @@ export function render(): void {
   const f = t.folders;
   const use = data.S ? folderUsage() : null;
   const q = ui.folderQuery.trim().toLowerCase();
-  const list = q ? F.entries.filter((e) => e.name.toLowerCase().includes(q) || e.path.toLowerCase().includes(q)) : F.entries;
+
+  let list = [...F.entries].sort((a, b) => a.name.localeCompare(b.name, locale(), { sensitivity: 'base' }));
+  if (activeCat === '__none__') list = list.filter((e) => !categoryOf(e.path));
+  else if (activeCat !== '__all__') list = list.filter((e) => categoryOf(e.path) === activeCat);
+  if (q) {
+    list = list.filter(
+      (e) => e.name.toLowerCase().includes(q) || e.path.toLowerCase().includes(q) || categoryOf(e.path).toLowerCase().includes(q),
+    );
+  }
 
   const sugg = data.SG.filter((x) => !hiddenSuggestions.has(x.path));
   const counts: [string, string][] = [
@@ -211,32 +332,29 @@ export function render(): void {
     if (el) el.textContent = txt;
   }
 
-  // Keep the search box focused while the user types.
   const active = document.activeElement;
   const typing = active instanceof HTMLInputElement && active.id === 'folderSearch';
   const caret = typing ? active.selectionStart : null;
 
   const has = F.entries.length > 0;
-  const toolbar = `<div class="f-toolbar" style="margin-bottom:14px">
-        <button class="btn primary" data-f-add="folder">${f.addFolder}</button>
-        <button class="btn" data-f-add="workspace" title="${esc(f.workspaceTitle)}">+ Workspace</button>
+  const toolbar = `<div class="f-toolbar">
+        <button class="btn small primary" data-f-add="smart">+ ${t.common.addProject}</button>
         ${has ? `<input id="folderSearch" class="f-search" type="search" placeholder="${esc(f.filter)}" value="${esc(ui.folderQuery)}" aria-label="${esc(f.filterLabel)}">` : ''}
         ${has ? `<button class="btn small" style="margin-left:auto" data-f-reopen title="${esc(f.syncTitle)}">${t.common.syncWindows}</button>` : ''}
       </div>`;
-  const tree = !has
-    ? `<div class="empty-state">
+  const cats = has ? categoryBar(F.entries) : '';
+  const body = !has
+    ? `<div class="empty-state scroll-y">
             <div class="empty-ico">📁</div>
             <b>${f.empty}</b>
             <span class="muted">${f.emptyText}</span>
-            <button class="btn primary" style="margin-top:6px" data-f-add="folder">${f.addFirst}</button>
+            <button class="btn primary" style="margin-top:6px" data-f-add="smart">${f.addFirst}</button>
           </div>`
     : list.length
-      ? `<div class="ftree">${folderTree(list)
-          .map((n) => folderNode(n, use))
-          .join('')}</div>`
-      : `<div class="empty-state"><div class="empty-ico">🔍</div><b>${f.noMatches}</b><span class="muted">${f.noMatchesText}</span></div>`;
-  const tip = has ? `<div class="callout" style="margin-top:14px"><span>💡</span><span>${f.openTip}</span></div>` : '';
-  $('#fgroups').innerHTML = toolbar + tree + tip;
+      ? `<div class="plist scroll-y">${list.map((e) => projectRow(e, use)).join('')}</div>`
+      : `<div class="empty-state scroll-y"><div class="empty-ico">🔍</div><b>${f.noMatches}</b><span class="muted">${f.noMatchesText}</span></div>`;
+  const tip = has ? `<div class="callout compact-callout" style="margin-top:10px"><span>💡</span><span>${f.openTip}</span></div>` : '';
+  $('#fgroups').innerHTML = toolbar + cats + body + tip;
 
   if (typing) {
     const inp = document.querySelector<HTMLInputElement>('#folderSearch');
@@ -247,10 +365,10 @@ export function render(): void {
   }
 
   $('#fsuggest').innerHTML = sugg.length
-    ? `<div class="panel-head">
+    ? `<div class="panel-head" style="flex:none">
           <div><h2>${f.detected}</h2><p class="panel-sub">${f.detectedSub}</p></div>
         </div>
-        <div>${sugg
+        <div class="scroll-y">${sugg
           .map(
             (x) => `<div class="srow">
           <span class="fname" title="${esc(x.path)}"><span>📁</span><b>${esc(x.name)}</b> <span class="ppath">${esc(x.path)}</span></span>
@@ -260,7 +378,7 @@ export function render(): void {
         </div>`,
           )
           .join('')}</div>`
-    : `<div class="empty-state">
+    : `<div class="empty-state scroll-y">
           <div class="empty-ico">✓</div>
           <b>${f.caughtUp}</b>
           <span class="muted">${f.caughtUpText}</span>

@@ -195,6 +195,7 @@ pub fn on_menu(app: &AppHandle, id: &str) {
         }
         "widget" => ui::set_widget(&app, !ui::widget_visible(&app)),
         "widget-hide" => ui::set_widget(&app, false),
+        "widget-customize" => ui::open_panel_at(&app, Some(crate::ui::WIDGET_SETTINGS)),
         "autostart" => {
             let _ = crate::autostart::set(!crate::autostart::enabled());
             crate::engine::push_state(&app);

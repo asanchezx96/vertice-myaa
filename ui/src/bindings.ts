@@ -31,11 +31,15 @@ export const commands = {
 	backupNow: (options?: InvokeOptions) => __TAURI_INVOKE<BackupView>("backup_now", undefined, options),
 	/** Restores a saved copy (`file`, or one chosen in a dialog when None). */
 	backupRestore: (file: string | null, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("backup_restore", { file }, options),
-	widgetHeight: (h: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_height", { h }, options),
+	widgetSize: (w: number | null, h: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_size", { w, h }, options),
 	widgetMenu: (options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_menu", undefined, options),
 	openPanel: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_panel", undefined, options),
 	foldersGet: (options?: InvokeOptions) => __TAURI_INVOKE<View>("folders_get", undefined, options),
 	foldersPick: (kind: string, profile: string, options?: InvokeOptions) => __TAURI_INVOKE<FolderReply<number>>("folders_pick", { kind, profile }, options),
+	/** Lets the user choose a folder and reports any `.code-workspace` files found inside it. */
+	foldersPickDir: (options?: InvokeOptions) => __TAURI_INVOKE<PickedDir | null>("folders_pick_dir", undefined, options),
+	/** Lets the user browse for a `.code-workspace` file. */
+	foldersPickWorkspaceFile: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("folders_pick_workspace_file", undefined, options),
 	foldersSet: (path: string, profile: string, options?: InvokeOptions) => __TAURI_INVOKE<FolderReply<null>>("folders_set", { path, profile }, options),
 	foldersRemove: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<FolderReply<null>>("folders_remove", { path }, options),
 	foldersOpen: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<FolderReply<null>>("folders_open", { path }, options),
@@ -192,6 +196,8 @@ export type EntryView = {
 	/**  The chosen account was deleted. */
 	missing: boolean,
 	color?: string | null,
+	/**  Resolved folders listed inside a `.code-workspace` file (empty for normal folders). */
+	workspaceFolders: string[],
 };
 
 /**
@@ -257,6 +263,12 @@ export type LimitWindow = {
 export type MemoryFile = {
 	file: string,
 	tokens: number,
+};
+
+export type PickedDir = {
+	path: string,
+	name: string,
+	workspaces: string[],
 };
 
 export type Place = {

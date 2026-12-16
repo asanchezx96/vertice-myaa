@@ -1,12 +1,14 @@
-// Floating widget: current limits and the 14-day trend of each tool.
+// Floating widget: current limits and the 14-day trend of each tool, plus a projects button
+// that unfolds the categories (as the panel sets them) and opens a project with its account.
 import '../../widget.css';
 
-import { commands, onState, startDrag, type AppState, type LimitWindow } from '../lib/api';
+import { commands, foldersCheck, onState, startDrag, type AppState, type EntryView, type LimitWindow, type View } from '../lib/api';
+import { CATS_KEY, PROJ_CATS_KEY, categoryIn, loadCats, loadProjCats } from '../lib/categories';
 import { lastDays } from '../lib/format';
 import { apply as applyTexts, locale, setLang, t } from '../lib/i18n';
 import { dailyIo } from '../lib/usage';
+import { loadWidgetPrefs, WIDGET_PREFS_KEY, type Tool, type WidgetPrefs } from '../lib/widgetPrefs';
 
-const ORDER = ['claude', 'codex', 'gemini'] as const;
 const DAYS = 14;
 
 const fmts = new Map<string, Intl.NumberFormat>();
@@ -36,49 +38,207 @@ function until(ts: number): string {
   return `${m} min`;
 }
 
-function bar([label, w]: [string, LimitWindow], color: string): string {
+/** One limit: label, bar (or nothing in text mode) and percentage. */
+function limit([label, w]: [string, LimitWindow], color: string, bars: boolean): string {
   const pct = Math.round(w.pct);
   const c = pct >= 90 ? 'var(--critical)' : color;
   const cls = pct >= 90 ? 'warn' : pct >= 70 ? 'mid' : '';
-  return `<div class="row"><span class="lbl">${label}</span><div class="bar"><i style="width:${Math.min(100, pct)}%;background:${c}"></i></div>
-        <span class="pct ${cls}">${pct}%</span></div>`;
+  const b = bars ? `<span class="bar"><i style="width:${Math.min(100, pct)}%;background:${c}"></i></span>` : '';
+  return `<span class="li"><span class="lbl">${label}</span>${b}<span class="pct ${cls}">${pct}%</span></span>`;
 }
 
 const el = document.getElementById('w') as HTMLElement;
+const toolsEl = document.getElementById('tools') as HTMLElement;
+const projBtn = document.getElementById('ptoggle') as HTMLButtonElement;
+const projEl = document.getElementById('proj') as HTMLElement;
+
+let P: WidgetPrefs = loadWidgetPrefs();
+
+/** The window takes the size of the card (#w is as wide as its content). */
+const fit = () => {
+  const r = el.getBoundingClientRect();
+  void commands.widgetSize(Math.ceil(r.right) + 6, Math.ceil(r.bottom) + 6);
+};
+
+function toolHtml(S: AppState, tool: Tool): string {
+  const p = S.providers[tool];
+  const color = `var(--${tool})`;
+  const act = p.profiles.find((a) => a.active);
+  let ws = act?.live.windows ?? [];
+  if (tool === 'gemini' && ws.length) ws = [ws.reduce((a, b) => (b.pct > a.pct ? b : a))];
+  const first = ws[0];
+  const gemLabel = first?.resetsAt && first.resetsAt - Date.now() <= 5.25 * 3600e3 ? '5 h' : t.widget.quota;
+  const rows = (
+    [
+      [tool === 'gemini' ? gemLabel : '5 h', first],
+      [t.widget.week, tool === 'gemini' || !P.week ? undefined : ws[1]],
+    ] as [string, LimitWindow | undefined][]
+  ).filter((r): r is [string, LimitWindow] => !!r[1]);
+  const vals = dailyIo(S.usage?.[tool], lastDays(DAYS));
+
+  const name = `<span class="dot" style="background:${color}"></span><span class="name">${esc(p.name)}${
+    act && p.profiles.length > 1 ? ` <span class="acct">· ${esc(act.label)}</span>` : ''
+  }</span>`;
+  const reset = P.reset && first?.resetsAt ? `<span class="reset">↻ ${until(first.resetsAt)}</span>` : '';
+  const today = P.today ? `<span class="today">${t.common.today} <b>${fmt(vals[vals.length - 1])}</b></span>` : '';
+  const limits =
+    P.limits === 'off'
+      ? ''
+      : `<div class="lim">${
+          rows.length
+            ? rows.map((r) => limit(r, color, P.limits === 'bars')).join('')
+            : `<span class="empty">${act ? t.common.noReadingsYet : t.common.notConnected}</span>`
+        }</div>`;
+  const chart = P.chart ? `<div class="spark">${spark(vals, color)}</div>` : '';
+
+  if (P.layout === 'rows') return `<section class="p"><div class="h">${name}</div>${limits}${chart}${today}${reset}</section>`;
+  // Columns: today goes with the chart, or in the header when there is no chart.
+  const head = `<div class="h">${name}${P.chart ? '' : today}${reset}</div>`;
+  const foot = P.chart ? `<div class="foot">${chart}${today}</div>` : '';
+  return `<section class="p">${head}${limits}${foot}</section>`;
+}
 
 function render(S: AppState): void {
   setLang(S.lang);
-  el.innerHTML = ORDER.map((tool) => {
-    const p = S.providers[tool];
-    const color = `var(--${tool})`;
-    const act = p.profiles.find((a) => a.active);
-    let ws = act?.live.windows ?? [];
-    if (tool === 'gemini' && ws.length) ws = [ws.reduce((a, b) => (b.pct > a.pct ? b : a))];
-    const first = ws[0];
-    const gemLabel = first?.resetsAt && first.resetsAt - Date.now() <= 5.25 * 3600e3 ? '5 h' : t.widget.quota;
-    const rows = (
-      [
-        [tool === 'gemini' ? gemLabel : '5 h', first],
-        [t.widget.week, tool === 'gemini' ? undefined : ws[1]],
-      ] as [string, LimitWindow | undefined][]
-    ).filter((r): r is [string, LimitWindow] => !!r[1]);
-    const vals = dailyIo(S.usage?.[tool], lastDays(DAYS));
-    const reset = first?.resetsAt ? `<span class="reset">↻ ${until(first.resetsAt)}</span>` : '';
-    const who = act && p.profiles.length > 1 ? ` <span class="acct">· ${esc(act.label)}</span>` : '';
-    const head = `<div class="h"><span class="dot" style="background:${color}"></span><span class="name">${esc(p.name)}${who}</span>${reset}</div>`;
-    const limits = rows.length
-      ? rows.map((r) => bar(r, color)).join('')
-      : `<div class="row empty">${act ? t.common.noReadingsYet : t.common.notConnected}</div>`;
-    return `<section class="p">${head}${limits}
-      <div class="spark">${spark(vals, color)}<span>${t.common.today} <b>${fmt(vals[vals.length - 1])}</b></span></div></section>`;
-  }).join('');
-  void commands.widgetHeight(Math.ceil(el.getBoundingClientRect().bottom) + 6);
+  P = loadWidgetPrefs();
+  el.className = `${P.layout}${open ? ' open' : ''}`;
+  const tools = P.order.filter((x) => !P.hidden.includes(x));
+  toolsEl.innerHTML = tools.length
+    ? tools.map((x) => toolHtml(S, x)).join('')
+    : P.projects
+      ? ''
+      : `<div class="empty hint">${t.widget.emptyHint}</div>`;
+  toolsEl.hidden = !toolsEl.innerHTML;
+  projBtn.hidden = !P.projects;
+  if (!P.projects) open = false;
+  renderProjects();
 }
+
+// ---------------- projects ----------------
+const NONE = '__none__';
+let F: View | null = null;
+let open = false;
+/** Unfolded categories; kept between sessions. */
+const unfolded = (() => {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem('vertice:wcats') ?? '[]');
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set<string>();
+  }
+})();
+/** Project whose sign-in warning is showing: a second click opens it anyway. */
+let warned: { path: string; issues: string[] } | null = null;
+let busy = '';
+
+function item(e: EntryView): string {
+  const p = F?.profiles.find((x) => x.id === e.profile);
+  const ok = e.exists && !e.missing;
+  const color = p ? (p.color ?? '#777') : 'var(--critical)';
+  const warn =
+    warned?.path === e.path
+      ? `<div class="pwarn">${warned.issues.map((x) => `⚠ ${esc(x)}`).join('<br>')}<br>${t.widget.openAgain}</div>`
+      : '';
+  return `<button type="button" class="it${busy === e.path ? ' busy' : ''}" data-open="${esc(e.path)}" title="${esc(e.path)}"${ok ? '' : ' disabled'}>
+      <span class="dot" style="background:${color}"></span><span class="nm">${e.kind === 'workspace' ? '🗂 ' : ''}${esc(e.name)}</span>
+      <span class="pth">${esc(e.path)}</span><span class="ac">${esc(p ? p.name : t.common.removedAccount)}</span>
+    </button>${warn}`;
+}
+
+function renderProjects(): void {
+  el.classList.toggle('open', open);
+  const entries = F?.entries ?? [];
+  projBtn.innerHTML = `<span class="ico">📁</span><span class="cc">${F ? entries.length : ''}</span>`;
+  projBtn.title = `${t.widget.projects} — ${t.widget.projectsTitle}`;
+  if (!open) {
+    projEl.innerHTML = '';
+    projEl.hidden = true;
+    fit();
+    return;
+  }
+  projEl.hidden = false;
+  const tree = projEl.querySelector('.tree');
+  const scroll = tree ? tree.scrollTop : 0;
+  const loc = locale();
+  const sorted = [...entries].sort((a, b) => a.name.localeCompare(b.name, loc, { sensitivity: 'base' }));
+  const cats = loadCats();
+  const projCats = loadProjCats();
+  let body: string;
+  if (!sorted.length) body = `<div class="row empty">${F ? t.widget.noProjects : '…'}</div>`;
+  else if (!cats.length) body = sorted.map(item).join('');
+  else {
+    const groups = new Map<string, EntryView[]>([...cats.map((c): [string, EntryView[]] => [c, []]), [NONE, []]]);
+    for (const e of sorted) groups.get(categoryIn(cats, projCats, e.path) || NONE)?.push(e);
+    body = [...groups]
+      .filter(([, list]) => list.length)
+      .map(([cat, list]) => {
+        const on = unfolded.has(cat);
+        const label = cat === NONE ? t.categories.uncategorized : esc(cat);
+        return `<button type="button" class="cat${on ? ' on' : ''}" data-cat="${esc(cat)}">
+            <span class="chev">▸</span><span class="ic">${on ? '📂' : '📁'}</span>${label} <span class="cc">${list.length}</span></button>
+          ${on ? `<div class="items">${list.map(item).join('')}</div>` : ''}`;
+      })
+      .join('');
+  }
+  projEl.innerHTML = `<div class="tree">${body}</div>`;
+  const nt = projEl.querySelector('.tree');
+  if (nt) nt.scrollTop = scroll;
+  fit();
+}
+
+async function loadFolders(): Promise<void> {
+  F = await commands.foldersGet().catch(() => F);
+  renderProjects();
+}
+
+async function openProject(path: string): Promise<void> {
+  const e = F?.entries.find((x) => x.path === path);
+  if (!e?.exists || e.missing || busy) return;
+  if (warned?.path !== path) {
+    const issues = await foldersCheck(path);
+    if (issues.length) {
+      warned = { path, issues };
+      return renderProjects();
+    }
+  }
+  warned = null;
+  busy = path;
+  renderProjects();
+  await commands.foldersOpen(path).catch(() => null);
+  busy = '';
+  open = false;
+  renderProjects();
+}
+
+projBtn.addEventListener('click', () => {
+  open = !open;
+  warned = null;
+  if (open) void loadFolders();
+  else renderProjects();
+});
+projEl.addEventListener('click', (ev) => {
+  const b = (ev.target as Element).closest<HTMLButtonElement>('button');
+  if (!b) return;
+  const ds = b.dataset;
+  if (ds.cat !== undefined) {
+    if (unfolded.has(ds.cat)) unfolded.delete(ds.cat);
+    else unfolded.add(ds.cat);
+    localStorage.setItem('vertice:wcats', JSON.stringify([...unfolded]));
+    renderProjects();
+  } else if (ds.open) void openProject(ds.open);
+});
+// The panel changes the categories (or the list) in its own window: follow it while unfolded.
+// The panel changes the widget's options the same way.
+window.addEventListener('storage', (ev) => {
+  if (ev.key === WIDGET_PREFS_KEY) {
+    if (last) render(last);
+  } else if (open && (ev.key === CATS_KEY || ev.key === PROJ_CATS_KEY)) renderProjects();
+});
 
 // Drag to move, double-click for the panel, right-click for the menu.
 let down: { x: number; y: number } | null = null;
 el.addEventListener('mousedown', (e) => {
-  if (e.button === 0) down = { x: e.screenX, y: e.screenY };
+  if (e.button === 0 && !(e.target as Element).closest('.tree')) down = { x: e.screenX, y: e.screenY };
 });
 el.addEventListener('mousemove', (e) => {
   if (!down || !(e.buttons & 1)) {
@@ -91,7 +251,9 @@ el.addEventListener('mousemove', (e) => {
   }
 });
 el.addEventListener('mouseup', () => (down = null));
-el.addEventListener('dblclick', () => void commands.openPanel());
+el.addEventListener('dblclick', (e) => {
+  if (!(e.target as Element).closest('#proj, #ptoggle')) void commands.openPanel();
+});
 el.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   void commands.widgetMenu();

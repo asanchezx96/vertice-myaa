@@ -2,6 +2,7 @@
    Vértice — Quick Project Launcher (Command Palette Style)
    ========================================================================== */
 :root {
+  color-scheme: dark;
   --bg: #141820;
   --surface: #1d222d;
   --ink: #f1f4f9;
@@ -16,6 +17,7 @@
 
 @media (prefers-color-scheme: light) {
   :root {
+    color-scheme: light;
     --bg: #ffffff;
     --surface: #f1f4f9;
     --ink: #131822;
@@ -34,6 +36,7 @@ html,
 body {
   margin: 0;
   height: 100%;
+  padding: 10px;
   background: transparent;
   font:
     13.5px/1.42 'Segoe UI Variable Text',
@@ -53,7 +56,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 14px;
   overflow: hidden;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
 
 .search-bar {
@@ -183,4 +186,18 @@ kbd {
 }
 .warn b {
   color: var(--ink);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-3);
 }

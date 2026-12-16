@@ -11,7 +11,7 @@ export const ORDER: Tool[] = ['codex', 'claude', 'gemini'];
 export const CARD_ORDER: Tool[] = ['claude', 'codex', 'gemini'];
 export const NAMES: Record<Tool, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' };
 
-export const VIEWS = ['summary', 'usage', 'accounts', 'folders', 'settings'] as const;
+export const VIEWS = ['summary', 'usage', 'accounts', 'folders', 'alerts', 'settings'] as const;
 export type ViewName = (typeof VIEWS)[number];
 export const isView = (v: string | undefined): v is ViewName => (VIEWS as readonly string[]).includes(v ?? '');
 
@@ -22,7 +22,7 @@ export const ui = {
   view: ((v): ViewName => (isView(v) ? v : 'summary'))(localStorage.getItem('view') ?? undefined),
   subtabs: {
     usage: localStorage.getItem('subtab:usage') ?? 'overview',
-    accounts: localStorage.getItem('subtab:accounts') ?? 'list',
+    accounts: localStorage.getItem('subtab:accounts') ?? 'claude',
     folders: localStorage.getItem('subtab:folders') ?? 'mine',
     settings: localStorage.getItem('subtab:settings') ?? 'general',
   } as Record<string, string>,
@@ -103,11 +103,28 @@ export const stale = (l: Pick<ProfileLive, 'fetchedAt'> | null | undefined): str
     ? `<span class="note" title="${esc(t.cost.limitsUpdate)}">${esc(t.cost.readAgo(rel(l.fetchedAt)))}</span>`
     : '';
 
-/** The added folder that contains `path` (the deepest one). */
+/** The added entry that contains `path` (direct folder or a `.code-workspace` listing it). */
 export function ownerOf(path: string): EntryView | null {
   let best: EntryView | null = null;
+  let bestLen = -1;
+  let bestDirect = false;
   for (const e of data.F?.entries ?? []) {
-    if (within(path, e.path) && (!best || e.path.length > best.path.length)) best = e;
+    if (within(path, e.path)) {
+      const len = e.path.length;
+      if (len > bestLen || (len === bestLen && !bestDirect)) {
+        best = e;
+        bestLen = len;
+        bestDirect = true;
+      }
+    } else if (e.workspaceFolders.length) {
+      for (const wf of e.workspaceFolders) {
+        if (within(path, wf) && wf.length > bestLen) {
+          best = e;
+          bestLen = wf.length;
+          bestDirect = false;
+        }
+      }
+    }
   }
   return best;
 }
@@ -164,6 +181,20 @@ export function dialog(html: string, onOk?: (fd: FormData, value: string) => unk
   const d = $<HTMLDialogElement>('#dlg');
   const f = $<HTMLFormElement>('#dlgForm');
   f.innerHTML = html;
+  for (const btn of f.querySelectorAll<HTMLButtonElement>('button[value="cancel"]')) {
+    btn.type = 'button';
+    btn.addEventListener('click', () => d.close('cancel'));
+  }
+  f.onkeydown = (e) => {
+    if (e.key !== 'Enter') return;
+    const target = e.target as HTMLElement | null;
+    if (target?.tagName === 'BUTTON' || target?.closest('.pick-list')) return;
+    const primary = f.querySelector<HTMLButtonElement>('button.primary[value]:not([value="cancel"])');
+    if (primary) {
+      e.preventDefault();
+      f.requestSubmit(primary);
+    }
+  };
   d.showModal();
   f.onsubmit = (e) => {
     const v = (e.submitter as HTMLButtonElement | null)?.value;

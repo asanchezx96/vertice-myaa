@@ -4,6 +4,7 @@ import '../../styles/layout.css';
 import '../../styles/components.css';
 import '../../styles/views.css';
 
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   commands,
   errorText,
@@ -36,6 +37,7 @@ import {
   type ViewName,
 } from './state';
 import * as accounts from './views/accounts';
+import * as alerts from './views/alerts';
 import * as folders from './views/folders';
 import * as settings from './views/settings';
 import * as summary from './views/summary';
@@ -45,6 +47,8 @@ function setSubtab(group: string | undefined, tab: string | undefined): void {
   if (!group || !tab) return;
   // "By model" is only there with the technical details on.
   if (group === 'usage' && tab === 'models' && !ui.tech) tab = 'overview';
+  // Migrate old "list" accounts subtab to "claude"
+  if (group === 'accounts' && tab === 'list') tab = 'claude';
   ui.subtabs[group] = tab;
   localStorage.setItem(`subtab:${group}`, tab);
   $$(`[data-tabgroup="${group}"] .subtab`).forEach((b) => b.classList.toggle('on', b.dataset.subtab === tab));
@@ -78,6 +82,7 @@ const VIEW_RENDER: Record<ViewName, () => void> = {
   usage: usage.render,
   accounts: accounts.render,
   folders: folders.render,
+  alerts: alerts.render,
   settings: settings.render,
 };
 
@@ -87,6 +92,7 @@ function render(): void {
   $('#updated').textContent = S.lastScanAt ? t.top.updated(time(S.lastScanAt)) : t.top.readingHistory;
   $$('#langSeg button').forEach((x) => x.classList.toggle('on', x.dataset.v === lang()));
   summary.updateSidebarStatus();
+  alerts.updateBadge();
   VIEW_RENDER[ui.view]();
 }
 
@@ -209,7 +215,10 @@ async function onClick(e: MouseEvent): Promise<void> {
   const ds = b.dataset;
   const d = t.dialogs;
 
-  if (ds.view) return showView(ds.view, ds.goSubtab);
+  if (ds.view) {
+    if (b.classList.contains('side-btn')) b.blur();
+    return showView(ds.view, ds.goSubtab);
+  }
 
   if (b.classList.contains('subtab')) {
     const group = b.closest<HTMLElement>('[data-tabgroup]')?.dataset.tabgroup;
@@ -244,6 +253,10 @@ async function onClick(e: MouseEvent): Promise<void> {
     localStorage.setItem('startHidden', '1');
     return render();
   }
+  if (ds.catFilter !== undefined) return folders.setCategoryFilter(ds.catFilter);
+  if (ds.catAdd !== undefined) return folders.addCategoryDialog();
+  if (ds.catAssign !== undefined) return folders.assignCategoryDialog(ds.catAssign);
+  if (ds.catDel !== undefined) return folders.deleteCategoryDialog(ds.catDel);
   if (ds.expand) {
     ui.expanded[ds.expand] = true;
     return render();
@@ -401,16 +414,80 @@ async function onClick(e: MouseEvent): Promise<void> {
   }
   if (ds.fDel) return void folderDo(folderCall(commands.foldersRemove(ds.fDel)), d.projectRemoved);
   if (ds.fAdd) {
-    const kind = ds.fAdd;
-    const ws = kind === 'workspace';
-    return dialog(
-      `<h3>${ws ? d.addWorkspace : t.common.addProject}</h3>
-        <p><b>1.</b> ${d.chooseAccount}</p>
+    const picked = await commands.foldersPickDir().catch(() => null);
+    if (!picked) return;
+    const sa = t.smartAdd;
+    let wsList = [...picked.workspaces];
+    let chosenWs = wsList[0] ?? '';
+    const hasDetected = wsList.length > 0;
+
+    const wsPickerHtml = () => {
+      const pick = wsList.length
+        ? pickerHtml({
+            name: 'wsPath',
+            value: chosenWs,
+            options: wsList.map((w) => ({ v: w, label: baseName(w), hint: w })),
+          })
+        : `<input type="hidden" name="wsPath" value="">`;
+      const btnLbl = wsList.length ? sa.changeFile : sa.chooseFile;
+      return `<div class="mode-ws" id="smartWsBox">${pick}<button type="button" class="btn small" id="pickWsFile">${btnLbl}</button></div>`;
+    };
+
+    dialog(
+      `<h3>${sa.title}</h3>
+        <p><b>${esc(picked.name)}</b> <span class="muted">${esc(picked.path)}</span></p>
+        <label class="fl">${sa.accountLabel}</label>
         <div class="dlg-picks">${folders.accountPicker('', { name: 'profile' })}</div>
-        <p><b>2.</b> ${ws ? d.thenFile : d.thenFolder} <span class="muted">(${d.several})</span>.</p>
-        ${buttons(cancelBtn(), okBtn(ws ? d.chooseFile : d.chooseFolder))}`,
-      (fd) => folderDo(folderCall(commands.foldersPick(kind, field(fd, 'profile'))), (n) => (n ? d.projectsAdded(n) : d.nothingSelected)),
+        <label class="fl">${sa.modeLabel}</label>
+        <div class="mode-cards">
+          <label class="mode-card">
+            <input type="radio" name="mode" value="folder"${hasDetected ? '' : ' checked'}>
+            <div class="mode-body">
+              <div class="mode-head"><span>📁</span><b>${sa.folderTitle}</b></div>
+              <span class="mode-desc">${sa.folderDesc}</span>
+            </div>
+          </label>
+          <label class="mode-card">
+            <input type="radio" name="mode" value="workspace"${hasDetected ? ' checked' : ''}>
+            <div class="mode-body">
+              <div class="mode-head"><span>🗂</span><b>${sa.workspaceTitle}</b>${hasDetected ? `<span class="pill ok">${sa.detected}</span>` : ''}</div>
+              <span class="mode-desc">${sa.workspaceDesc}</span>
+              ${wsPickerHtml()}
+            </div>
+          </label>
+        </div>
+        ${buttons(cancelBtn(), okBtn(sa.addBtn))}`,
+      (fd) => {
+        const mode = field(fd, 'mode');
+        const profile = field(fd, 'profile');
+        const targetPath = mode === 'workspace' ? field(fd, 'wsPath') || chosenWs : picked.path;
+        if (mode === 'workspace' && !targetPath) {
+          toast(sa.noFilePicked);
+          return;
+        }
+        void folderDo(folderCall(commands.foldersAdd([targetPath], profile)), (n) => (n ? d.projectsAdded(n) : d.nothingSelected));
+      },
     );
+
+    const bindWsBtn = () => {
+      document.querySelector('#pickWsFile')?.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        void commands.foldersPickWorkspaceFile().then((file) => {
+          if (!file) return;
+          if (!wsList.includes(file)) wsList = [file, ...wsList];
+          chosenWs = file;
+          const wsRadio = document.querySelector<HTMLInputElement>('dialog input[name="mode"][value="workspace"]');
+          if (wsRadio) wsRadio.checked = true;
+          const box = document.querySelector('#smartWsBox');
+          if (box) {
+            box.outerHTML = wsPickerHtml();
+            bindWsBtn();
+          }
+        });
+      });
+    };
+    bindWsBtn();
+    return;
   }
 }
 
@@ -509,6 +586,22 @@ document.addEventListener('contextmenu', (e) => {
   if (!(e.target as Element).closest('input, textarea, [contenteditable="true"]')) e.preventDefault();
 });
 
+// Custom integrated titlebar controls
+const win = getCurrentWindow();
+const titlebar = document.querySelector('#titlebar');
+titlebar?.addEventListener('mousedown', (e) => {
+  const me = e as MouseEvent;
+  if (me.button !== 0 || (me.target instanceof Element && me.target.closest('button'))) return;
+  void win.startDragging();
+});
+titlebar?.addEventListener('dblclick', (e) => {
+  if (e.target instanceof Element && e.target.closest('button')) return;
+  void win.toggleMaximize();
+});
+document.querySelector('#winMin')?.addEventListener('click', () => void win.minimize());
+document.querySelector('#winMax')?.addEventListener('click', () => void win.toggleMaximize());
+document.querySelector('#winClose')?.addEventListener('click', () => void win.close());
+
 // Language: the backend keeps the choice; a change repaints the static texts and
 // everything rendered from scripts.
 async function setLanguage(next: string | undefined): Promise<void> {
@@ -530,10 +623,14 @@ document.body.classList.toggle('tech', ui.tech);
 applyTexts();
 initPickers();
 void listenState(onState);
-void events.goto.listen((e) => showView(e.payload));
-const fromHash = location.hash.slice(1);
+// A place is "view" or "view|group:tab" (the widget's "Customize" goes to settings|settings:general).
+void events.goto.listen((e) => {
+  const [v, sub] = e.payload.split('|');
+  showView(v, sub);
+});
+const [fromHash, hashSub] = decodeURIComponent(location.hash.slice(1)).split('|');
 if (isView(fromHash)) ui.view = fromHash;
 void commands.stateGet().then((s) => {
   onState(s);
-  showView(ui.view);
+  showView(ui.view, hashSub);
 });

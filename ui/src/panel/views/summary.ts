@@ -1,16 +1,11 @@
-// Panel: Home (limits, today's activity, getting started, very long conversations).
+// Panel: Home (compact limits, slim KPIs, getting started, 14-day trend).
 import type { LimitWindow, ProviderProfile, SessionView } from '../../lib/api';
-import { baseName, cssVar, esc, fmt, lastDays, pct, rel, time } from '../../lib/format';
+import { cssVar, esc, fmt, lastDays, pct, rel, time } from '../../lib/format';
 import { locale, t } from '../../lib/i18n';
-import { aggCost, fmtUsd, price } from '../../lib/pricing';
+import { aggCost, fmtUsd } from '../../lib/pricing';
 import { sumRange } from '../../lib/usage';
 import { legendHtml, renderBarChart } from '../charts';
 import { $, CARD_ORDER, NAMES, data, formatWarn, help, stale, tokTotal, ui, usdHtml, type Tool } from '../state';
-
-/** From this much context a conversation counts as heavy… */
-const HEAVY_TOK = 150000;
-/** …if it was used in the last hours. */
-const HEAVY_WITHIN = 6 * 3600e3;
 
 /** Is this the weekly window of Claude ("seven_day") or Codex ("secondary")? */
 export const isWeekly = (w: LimitWindow): boolean => w.minutes === 10080 && ['seven_day', 'secondary'].includes(w.key);
@@ -25,22 +20,26 @@ function statusPill(list: ProviderProfile[]): string {
   return `<span class="pill ${cls}" title="${esc(t.summary.highestNow)}: ${pct(Math.round(top))}">${txt}</span>`;
 }
 
-function meterHtml(w: LimitWindow, color: string): string {
+function meterTile(w: LimitWindow, color: string): string {
   const p = Math.max(0, Math.min(100, pctOf(w)));
-  const label = w.minutes === 300 ? t.summary.window5h : isWeekly(w) ? t.summary.weeklyLimit : w.label.replace(/^Gemini\s+[\d.]+\s+/, '');
+  const label = w.minutes === 300 ? t.accounts.fiveHours : isWeekly(w) ? t.accounts.weekly : w.label.replace(/^Gemini\s+[\d.]+\s+/, '');
   const warn = p >= 90 ? ' warn' : '';
-  const eta =
-    w.eta && w.eta > Date.now()
-      ? `<span class="eta" title="${esc(t.summary.etaTitle)}">⚠ ${t.summary.eta} ${rel(w.eta)} (${time(w.eta)})</span>`
-      : '';
   const resetTitle = w.resetsAt
     ? t.summary.resetsOn(new Date(w.resetsAt).toLocaleString(locale(), { weekday: 'long', hour: '2-digit', minute: '2-digit' }))
     : '';
-  return `<div class="meter">
-      <span class="lbl" title="${esc(label)}">${esc(label)}</span>
-      <span class="v${warn}">${pct(Math.round(p))} <span class="muted">${t.summary.used}</span></span>
-      <div class="bar" role="meter" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(label)}"><i style="width:${p}%;background:${p >= 90 ? 'var(--critical)' : color}"></i></div>
-      <span class="reset" title="${esc(resetTitle)}">${w.resetsAt ? esc(t.summary.resets(rel(w.resetsAt))) : ''}</span>${eta}
+  const sub =
+    w.eta && w.eta > Date.now()
+      ? `<span class="mt-eta" title="${esc(`${t.summary.etaTitle} (${time(w.eta)})`)}">⚠ 100 % ${rel(w.eta)}</span>`
+      : `<span class="mt-sub" title="${esc(resetTitle)}">${w.resetsAt ? `↻ ${esc(rel(w.resetsAt))}` : '—'}</span>`;
+  return `<div class="meter-tile">
+      <div class="mt-top">
+        <span class="mt-lbl" title="${esc(label)}">${esc(label)}</span>
+        <span class="mt-pct${warn}">${pct(Math.round(p))}</span>
+      </div>
+      <div class="bar" role="meter" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(label)}">
+        <i style="width:${p}%;background:${p >= 90 ? 'var(--critical)' : color}"></i>
+      </div>
+      ${sub}
     </div>`;
 }
 
@@ -48,22 +47,22 @@ function profileBlock(tool: Tool, a: ProviderProfile, color: string, many: boole
   let ws = a.live.windows;
   if (tool === 'gemini') ws = [...ws].sort((x, y) => pctOf(y) - pctOf(x));
   const key = `${tool}|${a.id}`;
-  const limit = ui.expanded[key] ? 99 : tool === 'gemini' ? 3 : 2;
-  let meters = ws
-    .slice(0, limit)
-    .map((w) => meterHtml(w, color))
-    .join('');
+  const limit = ui.expanded[key] ? 99 : 2;
+  let body: string;
   if (!ws.length) {
-    meters = `<div class="note">${
+    body = `<div class="note">${
       warning ? `<span class="warn">${esc(warning)}</span>` : !a.signedIn ? t.summary.notSignedIn : t.summary.noRecentReadings
     }</div>`;
+  } else {
+    const slice = ws.slice(0, limit);
+    body = `<div class="meter-grid${slice.length === 1 ? ' single' : ''}">${slice.map((w) => meterTile(w, color)).join('')}</div>`;
+    if (ws.length > limit) body += `<button class="more" data-expand="${esc(key)}">${t.summary.showMore(ws.length - limit)}</button>`;
   }
-  if (ws.length > limit) meters += `<button class="more" data-expand="${esc(key)}">${t.summary.showMore(ws.length - limit)}</button>`;
   const who = tool === 'gemini' ? a.email : a.label;
   const plan = a.plan ? `<span class="chip" title="${esc(a.plan)}">${esc(a.plan.split(' · ')[0])}</span>` : '';
   return `<div class="pblock">
       <div class="phead">${many || tool === 'gemini' ? `<b title="${esc(a.email)}">${esc(who)}</b>` : ''}${plan}${stale(a.live)}</div>
-      <div class="meters">${meters}</div>
+      ${body}
     </div>`;
 }
 
@@ -96,11 +95,13 @@ function summaryCard(tool: Tool): string {
         ${statusPill(list)}
         ${manage}
       </div>
-      ${blocks}${formatWarn(tool)}
+      <div class="pblocks">${blocks}${formatWarn(tool)}</div>
       <div class="mini">
-        <span>${t.common.today} <b>${fmt(tokTotal(sumRange(agg, d1)))}</b> ${usdHtml(aggCost(agg, d1))}</span>
-        <span>${t.summary.sevenDays} <b>${fmt(tokTotal(sumRange(agg, d7)))}</b> ${usdHtml(aggCost(agg, d7))}</span>
-        ${help(`${t.help.tokens} ${t.help.cost}`)}
+        <span class="mini-pair">
+          <span>${t.common.today} <b>${fmt(tokTotal(sumRange(agg, d1)))}</b></span>
+          <span>${t.summary.sevenDays} <b>${fmt(tokTotal(sumRange(agg, d7)))}</b></span>
+        </span>
+        ${usdHtml(aggCost(agg, d7))}
       </div>
     </article>`;
 }
@@ -115,14 +116,9 @@ function renderStart(): void {
   const used = !!S.lastScanAt && (['claude', 'codex'] as const).some((k) => tokTotal(sumRange(S.usage?.[k], lastDays(30))) > 0);
   const st = t.summary.start;
   const steps = [
-    {
-      done: connected,
-      t: st.connect,
-      d: st.connectText,
-      b: `<button class="btn small primary" data-view="accounts">${st.goAccounts}</button>`,
-    },
-    { done: hasProject, t: st.add, d: st.addText, b: `<button class="btn small primary" data-view="folders">${st.goProjects}</button>` },
-    { done: used, t: st.work, d: st.workText, b: '' },
+    { done: connected, t: st.connect, view: 'accounts', btn: st.goAccounts },
+    { done: hasProject, t: st.add, view: 'folders', btn: st.goProjects },
+    { done: used, t: st.work, view: '', btn: '' },
   ];
   const left = steps.filter((x) => !x.done).length;
   if (!left || F === null || localStorage.getItem('startHidden') === '1') {
@@ -130,21 +126,20 @@ function renderStart(): void {
     return;
   }
   const next = steps.findIndex((x) => !x.done);
-  el.innerHTML = `<div class="panel start-card">
-      <div class="panel-head">
-        <h2>${st.title}</h2>
-        <span class="panel-sub">${st.done(3 - left)} · <button class="linkbtn" data-start-hide>${st.hide}</button></span>
-      </div>
-      <div class="steps">${steps
+  const nextStep = steps[next];
+  el.innerHTML = `<div class="start-strip">
+      <span class="start-head">${st.title} (${3 - left}/3)</span>
+      <div class="start-items">${steps
         .map(
           (x, i) => `
-        <div class="step${x.done ? ' done' : ''}${i === next ? ' next' : ''}">
-          <span class="n">${x.done ? '✓' : i + 1}</span>
-          <span><b>${x.t}</b><span class="muted">${x.d}</span>${i === next && x.b ? `<span class="sbtn">${x.b}</span>` : ''}</span>
-        </div>`,
+        <span class="start-chip${x.done ? ' done' : ''}${i === next ? ' next' : ''}">
+          <span class="n">${x.done ? '✓' : i + 1}</span><span>${x.t}</span>
+        </span>`,
         )
         .join('')}
       </div>
+      ${nextStep?.view ? `<button class="btn small primary" data-view="${nextStep.view}">${nextStep.btn} ›</button>` : ''}
+      <button class="btn small ghost" data-start-hide>${st.hide}</button>
     </div>`;
 }
 
@@ -168,75 +163,31 @@ function renderKpis(): void {
   const k = t.summary.kpi;
   $('#sumKpis').innerHTML = `
       <div class="kpi-card">
-        <span class="kpi-label">${k.today} ${help(t.help.tokens)}</span>
+        <div class="kpi-left">
+          <span class="kpi-label">${k.today} ${help(`${t.help.tokens} ${t.help.cost}`)}</span>
+          <span class="kpi-sub">${todayUsd ? k.apiReference(fmtUsd(todayUsd)) : k.tokensProcessed}</span>
+        </div>
         <span class="kpi-val">${fmt(todayTok)}</span>
-        <span class="kpi-sub">${todayUsd ? k.apiReference(fmtUsd(todayUsd)) : k.tokensProcessed}</span>
       </div>
       <div class="kpi-card">
-        <span class="kpi-label">${k.last7}</span>
+        <div class="kpi-left">
+          <span class="kpi-label">${k.last7}</span>
+          <span class="kpi-sub">${k.totalOf3}</span>
+        </div>
         <span class="kpi-val">${fmt(weekTok)}</span>
-        <span class="kpi-sub">${k.totalOf3}</span>
       </div>
       <div class="kpi-card">
-        <span class="kpi-label">${k.activeTools}</span>
-        <span class="kpi-val">${activeTools} <span class="muted" style="font-size:15px;font-weight:500">/ 3</span></span>
-        <span class="kpi-sub">${k.linkedProjects(projCount)}</span>
+        <div class="kpi-left">
+          <span class="kpi-label">${k.activeTools}</span>
+          <span class="kpi-sub">${k.linkedProjects(projCount)}</span>
+        </div>
+        <span class="kpi-val">${activeTools}<span class="muted" style="font-size:13px;font-weight:500">/3</span></span>
       </div>`;
 }
 
 /** The conversation's title; Codex's automatic reviews get a readable one. */
 export const sessionTitle = (sn: Pick<SessionView, 'title'>): string | null =>
   sn.title?.startsWith('The following is the Codex agent history') ? t.common.codexReview : (sn.title ?? null);
-
-function renderHeavy(): void {
-  const S = data.S;
-  const el = $('#heavy');
-  const now = Date.now();
-  const rows = (S?.usage?.sessions ?? [])
-    .filter((sn) => sn.turn && now - sn.last < HEAVY_WITHIN)
-    .flatMap((sn) => {
-      if (!sn.turn) return [];
-      const [model, c] = sn.turn;
-      const ctx = c.in + c.cr + c.cw;
-      const p = price(model);
-      return [{ sn, model, ctx, warm: p ? (ctx * p.cr) / 1e6 : null, cold: p ? (ctx * (p.cw || p.i)) / 1e6 : null }];
-    })
-    .filter((r) => r.ctx >= HEAVY_TOK)
-    .sort((a, b) => b.ctx - a.ctx)
-    .slice(0, 6);
-
-  el.hidden = !rows.length;
-  if (!rows.length) return;
-  const h = t.summary.heavy;
-  el.innerHTML = `<div class="panel-head">
-        <h2>💡 ${h.title(rows.length)}</h2>
-        <span class="panel-sub">${h.sub}</span>
-      </div>
-      <div class="table-wrap"><table class="stable">
-        <thead><tr><th>${t.common.conversation}</th><th>${t.common.project}</th><th>${t.common.tool}</th><th title="${esc(h.contextTitle)}">${h.context}</th><th title="${esc(t.help.cost)}">${h.perMessage} ≈</th></tr></thead>
-        <tbody>${rows
-          .map((r) => {
-            const title = sessionTitle(r.sn);
-            const tool = r.sn.tool as Tool;
-            return `<tr>
-          <td class="stitle" title="${esc(title)}">${title ? esc(title) : `<span class="muted">${t.common.untitled}</span>`}</td>
-          <td title="${esc(r.sn.cwd)}">${esc(r.sn.cwd ? baseName(r.sn.cwd) : '—')}</td>
-          <td><span class="dot" style="background:${cssVar(tool)}"></span>${NAMES[tool]} <span class="muted">· ${esc(r.model)}</span></td>
-          <td><b>${fmt(r.ctx)}</b> tokens</td>
-          <td>${
-            r.warm == null
-              ? '<span class="muted">—</span>'
-              : `<span class="usd">${fmtUsd(r.warm)}</span> <span class="muted tech-only" title="${esc(h.cacheExpires)}">· ${fmtUsd(r.cold)} ${h.withoutCache}</span>`
-          }</td>
-        </tr>`;
-          })
-          .join('')}</tbody>
-      </table></div>
-      <div class="callout" style="margin-top:12px">
-        <span>✨</span>
-        <span>${h.tip}</span>
-      </div>`;
-}
 
 /** The status line at the bottom of the sidebar. */
 export function updateSidebarStatus(): void {
@@ -248,7 +199,7 @@ export function updateSidebarStatus(): void {
     .flatMap((a) => a.live.windows)
     .filter((w) => w.minutes === 300 || w.minutes === 10080);
   if (!ws.length) {
-    el.innerHTML = `<span class="sdot"></span><span>${t.common.noReadingsYet}</span>`;
+    el.innerHTML = `<span class="sdot"></span><span class="slbl">${t.common.noReadingsYet}</span>`;
     return;
   }
   const top = Math.max(...ws.map(pctOf));
@@ -259,14 +210,13 @@ export function updateSidebarStatus(): void {
       : top >= 70
         ? ['mid', t.summary.side.highUsage(p)]
         : ['ok', t.summary.side.available(p)];
-  el.innerHTML = `<span class="sdot ${cls}"></span><span>${txt}</span>`;
+  el.innerHTML = `<span class="sdot ${cls}"></span><span class="slbl">${txt}</span>`;
 }
 
 export function render(): void {
   renderStart();
   renderKpis();
   $('#sumCards').innerHTML = CARD_ORDER.map(summaryCard).join('');
-  renderHeavy();
   $('#sumLegend').innerHTML = legendHtml();
-  renderBarChart($('#sumChart'), lastDays(14), true);
+  requestAnimationFrame(() => renderBarChart($('#sumChart'), lastDays(14), true));
 }

@@ -9,6 +9,7 @@ const entry = (path: string): EntryView => ({
   exists: true,
   profile: '',
   missing: false,
+  workspaceFolders: [],
 });
 
 it('groups the folders by path and joins single-child chains', () => {
