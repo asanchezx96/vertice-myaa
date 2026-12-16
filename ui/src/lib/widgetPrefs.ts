@@ -22,6 +22,10 @@ export interface WidgetPrefs {
   reset: boolean;
   /** Projects button (opens a project with its account). */
   projects: boolean;
+  /** Account id pinned per tool (omitted = automatic, most recently used). */
+  accounts: Partial<Record<'claude' | 'codex', string>>;
+  /** Idle opacity when not hovered (0.25 to 1.0). */
+  opacity: number;
 }
 
 export const WIDGET_PREFS_KEY = 'vertice:widgetPrefs';
@@ -36,6 +40,8 @@ export const DEFAULT_PREFS: WidgetPrefs = {
   today: true,
   reset: true,
   projects: true,
+  accounts: {},
+  opacity: 0.72,
 };
 
 const isTool = (x: unknown): x is Tool => typeof x === 'string' && (TOOLS as readonly string[]).includes(x);
@@ -54,6 +60,14 @@ export function loadWidgetPrefs(): WidgetPrefs {
   // Every tool once, in the saved order, the ones it lacks at the end.
   const saved = Array.isArray(v.order) ? v.order.filter(isTool) : [];
   const order = [...new Set([...saved, ...TOOLS])];
+  const accounts: Partial<Record<'claude' | 'codex', string>> = {};
+  if (v.accounts && typeof v.accounts === 'object' && !Array.isArray(v.accounts)) {
+    const rawAcc = v.accounts as Record<string, unknown>;
+    if (typeof rawAcc.claude === 'string') accounts.claude = rawAcc.claude;
+    if (typeof rawAcc.codex === 'string') accounts.codex = rawAcc.codex;
+  }
+  const rawOp = typeof v.opacity === 'number' && Number.isFinite(v.opacity) ? v.opacity : d.opacity;
+  const opacity = Math.round(Math.min(1, Math.max(0.25, rawOp)) * 100) / 100;
   return {
     layout: v.layout === 'rows' ? 'rows' : 'columns',
     order,
@@ -64,6 +78,8 @@ export function loadWidgetPrefs(): WidgetPrefs {
     today: bool('today'),
     reset: bool('reset'),
     projects: bool('projects'),
+    accounts,
+    opacity,
   };
 }
 

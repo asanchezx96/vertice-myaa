@@ -28,10 +28,12 @@ pub struct WidgetCfg {
     pub show: bool,
     pub x: Option<f64>,
     pub y: Option<f64>,
+    /// Account id pinned per tool ("claude" / "codex") for the widget and tray icon.
+    pub accounts: std::collections::BTreeMap<String, String>,
 }
 impl Default for WidgetCfg {
     fn default() -> Self {
-        WidgetCfg { show: true, x: None, y: None }
+        WidgetCfg { show: true, x: None, y: None, accounts: Default::default() }
     }
 }
 
@@ -234,6 +236,17 @@ pub fn set_widget(app: &AppHandle, on: bool) {
 
 pub fn widget_visible(app: &AppHandle) -> bool {
     app.get_webview_window(WIDGET).is_some()
+}
+
+pub fn widget_accounts(app: &AppHandle) -> std::collections::BTreeMap<String, String> {
+    app.try_state::<WidgetState>().map(|ws| lock(&ws.cfg).accounts.clone()).unwrap_or_default()
+}
+
+pub fn set_widget_accounts(app: &AppHandle, accounts: std::collections::BTreeMap<String, String>) {
+    let ws = app.state::<WidgetState>();
+    lock(&ws.cfg).accounts = accounts;
+    ws.save();
+    crate::engine::push_state(app);
 }
 
 /// Called by the widget page with its content size (it depends on what the user chose to show):

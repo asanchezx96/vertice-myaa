@@ -2,6 +2,7 @@
 import '../../launcher.css';
 
 import { commands, foldersCheck, type EntryView, type View } from '../lib/api';
+import { categoryIn, isFav, loadCats, loadFavs, loadProjCats } from '../lib/categories';
 import { esc } from '../lib/format';
 import { match } from '../lib/fuzzy';
 import { apply as applyTexts, locale, setLang, t } from '../lib/i18n';
@@ -33,12 +34,18 @@ function mark(text: string, hits: number[]): string {
 
 function render(): void {
   const q = $<HTMLInputElement>('#q').value.trim().toLowerCase().replace(/\s+/g, '');
+  const cats = loadCats();
+  const projCats = loadProjCats();
+  const favs = loadFavs();
   shown = F.entries
     .flatMap((e) => {
-      if (!q) return [{ e, score: uses[e.path] ?? 0, hits: [] }];
+      const cat = categoryIn(cats, projCats, e.path);
+      const favBoost = isFav(favs, e.path) ? 1000 : 0;
+      if (!q) return [{ e, score: favBoost + (uses[e.path] ?? 0), hits: [] }];
       const byName = match(q, e.name);
-      const m = byName ?? (q.length > 2 ? match(q, e.path) : null);
-      return m ? [{ e, score: m.score + (uses[e.path] ?? 0) * 0.2, hits: byName ? m.hits : [] }] : [];
+      const byCat = cat ? match(q, cat) : null;
+      const m = byName ?? byCat ?? (q.length > 2 ? match(q, e.path) : null);
+      return m ? [{ e, score: m.score + (favBoost ? 4 : 0) + (uses[e.path] ?? 0) * 0.2, hits: byName ? m.hits : [] }] : [];
     })
     .sort((a, b) => b.score - a.score || a.e.name.localeCompare(b.e.name, locale()));
 
@@ -49,8 +56,10 @@ function render(): void {
         .map(({ e, hits }, i) => {
           const p = F.profiles.find((x) => x.id === e.profile);
           const ok = e.exists && !e.missing;
+          const cat = categoryIn(cats, projCats, e.path);
+          const fav = isFav(favs, e.path);
           return `<li role="option" data-i="${i}" class="${i === sel ? 'on' : ''}${ok ? '' : ' off'}" aria-selected="${i === sel}">
-      <b>${e.kind === 'workspace' ? '🗂 ' : ''}${mark(e.name, hits)}</b>
+      <span class="title-row">${fav ? '<span class="star">★</span>' : ''}<b>${e.kind === 'workspace' ? '🗂 ' : ''}${mark(e.name, hits)}</b>${cat ? `<span class="lcat">${esc(cat)}</span>` : ''}</span>
       <span class="acct"><i style="background:${p ? (p.color ?? '#777') : 'var(--critical)'}"></i>${esc(p ? p.name : t.common.removedAccount)}</span>
       <span class="path">${esc(e.path)}${ok ? '' : l.notAvailable}</span>
     </li>`;
@@ -107,6 +116,13 @@ document.addEventListener('contextmenu', (e) => {
   if (!(e.target as Element).closest('input')) e.preventDefault();
 });
 
+function applyTheme(): void {
+  const th = localStorage.getItem('theme') ?? 'auto';
+  if (th === 'dark' || th === 'light') document.documentElement.setAttribute('data-theme', th);
+  else document.documentElement.removeAttribute('data-theme');
+}
+
+applyTheme();
 applyTexts();
 void commands
   .stateGet()

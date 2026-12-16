@@ -83,12 +83,16 @@ export const es: Messages = {
     deleteConfirm: (name: string) => `¿Eliminar la categoría «${name}»? Los proyectos seguirán en tu lista sin categoría.`,
     created: 'Categoría creada',
     removed: 'Categoría eliminada',
+    favorites: 'Favoritos',
+    pinTitle: 'Fijar en favoritos',
+    unpinTitle: 'Quitar de favoritos',
   },
 
   smartAdd: {
     title: 'Configurar proyecto',
     accountLabel: '1. Cuenta con la que se abrirá',
-    modeLabel: '2. ¿Cómo deseas guardarlo?',
+    categoryLabel: '2. Categoría (opcional)',
+    modeLabel: '3. ¿Cómo deseas guardarlo?',
     folderTitle: 'Como carpeta normal',
     folderDesc: 'Abre esta carpeta en VS Code. Todas las subcarpetas que estén dentro heredan automáticamente esta cuenta.',
     workspaceTitle: 'Como workspace (.code-workspace)',
@@ -199,6 +203,10 @@ export const es: Messages = {
     change: 'Variación',
     noProjectActivity: 'Sin actividad por proyecto en este periodo.',
     showAllProjects: (n: number) => `Mostrar los ${n} proyectos`,
+    groupByProject: 'Por proyecto',
+    groupByCategory: 'Por categoría',
+    categoryCol: 'Categoría',
+    projectsCount: (n: number) => `${n} ${plural(n, 'proyecto', 'proyectos')}`,
     lastActivity: 'Última actividad',
     startedOn: (when: string) => `Iniciada el ${when}`,
     noConversations: 'Sin conversaciones registradas en este periodo.',
@@ -410,6 +418,12 @@ export const es: Messages = {
     up: 'Subir',
     down: 'Bajar',
     defaults: 'Restablecer',
+    accountsRow:
+      '<b>Cuenta mostrada</b><span class="muted">Fija una cuenta concreta o muestra automáticamente la última que usaste.</span>',
+    accountAuto: 'Automática (última usada)',
+    cycleAccount: 'Clic para cambiar de cuenta',
+    opacity: '<b>Opacidad en reposo</b><span class="muted">Transparencia del widget cuando el cursor no está encima.</span>',
+    staleWarn: (days: number) => `Sesión sin renovar hace ${days} días`,
   },
 
   launcher: {

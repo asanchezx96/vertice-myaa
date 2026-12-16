@@ -33,6 +33,23 @@ if ($running) { $running | Stop-Process -Force; Start-Sleep -Milliseconds 800 }
 
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 Copy-Item $built $exe -Force
+$uninst = Join-Path $dest 'uninstall.ps1'
+Copy-Item (Join-Path $PSScriptRoot 'uninstall.ps1') $uninst -Force
+
+# Register in Windows Settings › Installed apps (per-user, no admin rights needed).
+$pkgVer = try { (Get-Content -Raw (Join-Path $PSScriptRoot 'package.json') | ConvertFrom-Json).version } catch { '2.1.0' }
+$sizeKb = [int][Math]::Ceiling((Get-Item $exe).Length / 1KB)
+$uKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Vertice'
+New-Item -Path $uKey -Force | Out-Null
+Set-ItemProperty -Path $uKey -Name 'DisplayName' -Value $name
+Set-ItemProperty -Path $uKey -Name 'DisplayIcon' -Value "$exe,0"
+Set-ItemProperty -Path $uKey -Name 'DisplayVersion' -Value $pkgVer
+Set-ItemProperty -Path $uKey -Name 'Publisher' -Value $name
+Set-ItemProperty -Path $uKey -Name 'InstallLocation' -Value $dest
+Set-ItemProperty -Path $uKey -Name 'EstimatedSize' -Type DWord -Value $sizeKb
+Set-ItemProperty -Path $uKey -Name 'NoModify' -Type DWord -Value 1
+Set-ItemProperty -Path $uKey -Name 'NoRepair' -Type DWord -Value 1
+Set-ItemProperty -Path $uKey -Name 'UninstallString' -Value "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$uninst`""
 
 $shell = New-Object -ComObject WScript.Shell
 $desktop = [Environment]::GetFolderPath('Desktop')
