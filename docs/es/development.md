@@ -61,12 +61,13 @@ vertice-myaa/
 │     │  ├─ usage.ts       sumas de tokens del historial
 │     │  ├─ pricing.ts     costo estimado
 │     │  ├─ picker.ts      selectores propios (también dentro de diálogos)
+│     │  ├─ agents.ts      datos y grafo de la vista Agentes
 │     │  └─ fuzzy.ts       búsqueda del lanzador
 │     ├─ panel/
 │     │  ├─ main.ts        navegación, eventos, diálogos y conexión con el backend
 │     │  ├─ state.ts       estado de la página y utilidades de HTML compartidas
 │     │  ├─ charts.ts      gráficos SVG y mapa de calor
-│     │  └─ views/         summary, usage, accounts, folders, settings
+│     │  └─ views/         summary, usage, agents, accounts, folders, alerts, settings
 │     ├─ widget/main.ts    widget flotante
 │     ├─ launcher/main.ts  lanzador de proyectos
 │     └─ **/*.test.ts      pruebas de Vitest
@@ -82,6 +83,7 @@ vertice-myaa/
 │     ├─ accounts.rs       quién tiene sesión y límites de Claude/Codex
 │     ├─ providers/        tipos de límite y cuota de Gemini (servidor local de Antigravity)
 │     ├─ usage.rs          lectores incrementales de los tres historiales (+ protobuf/SQLite)
+│     ├─ agents.rs         vista Agentes: lee las conversaciones en vivo, solo mientras está abierta
 │     ├─ folders.rs        cuentas, proyectos → cuenta, estado de git
 │     ├─ shell.rs          menú del Explorador y accesos del menú Inicio (--open)
 │     ├─ ui.rs, tray.rs    ventanas (panel bajo demanda, widget, lanzador), bandeja e icono; el evento "goto"

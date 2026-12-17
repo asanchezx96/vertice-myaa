@@ -9,6 +9,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
+use crate::agents::AgentsDelta;
 use crate::backup::BackupView;
 use crate::diag::DiagItem;
 use crate::engine::{lock, push_state, refresh_all, AppState, Core};
@@ -409,6 +410,26 @@ pub async fn folders_memory(app: AppHandle) -> Result<BTreeMap<String, ProjectMe
 #[tauri::command]
 pub async fn plan_set(app: AppHandle, id: String, tool: String, usd: Option<f64>) -> Result<FolderReply<()>> {
     blocking(move || with_folders(&app.state::<Arc<Core>>(), |f| f.set_plan(&id, &tool, usd))).await
+}
+
+/// What the agents did since the page last asked (see agents.rs). `epoch` and `since` are the
+/// ones of the previous answer, 0 the first time; `hours` is how far back to look.
+#[tauri::command]
+pub async fn agents_poll(app: AppHandle, epoch: i64, since: i64, hours: u32) -> Result<AgentsDelta> {
+    blocking(move || Ok(app.state::<crate::agents::Agents>().poll(epoch, since, hours))).await
+}
+
+/// An image a transcript mentions, as a `data:` URL.
+#[tauri::command]
+pub async fn agents_image(app: AppHandle, id: String) -> Result<String> {
+    blocking(move || app.state::<crate::agents::Agents>().image(&id)).await
+}
+
+/// The Agents view was closed: forget what was read.
+#[tauri::command]
+pub async fn agents_stop(app: AppHandle) -> Result<()> {
+    app.state::<crate::agents::Agents>().stop();
+    Ok(())
 }
 
 /// Checks that what Vértice depends on is in place.

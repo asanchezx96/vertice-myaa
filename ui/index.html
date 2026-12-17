@@ -47,6 +47,15 @@
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M10 20V5M15 20v-7M20 20V8" /></svg>
           <span class="lbl" data-i18n="views.usage.title"></span>
         </button>
+        <button class="side-btn" data-view="agents" data-i18n-title="views.agents.title">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="6" cy="7" r="2.5" />
+            <circle cx="18" cy="7" r="2.5" />
+            <circle cx="12" cy="18" r="2.5" />
+            <path d="M8.5 7h7M7.2 9.2l3.5 6.5M16.8 9.2l-3.5 6.5" />
+          </svg>
+          <span class="lbl" data-i18n="views.agents.title"></span>
+        </button>
       </div>
 
       <div class="nav-sep"></div>
@@ -291,6 +300,40 @@
         <!-- ==================== ALERTS (ALL CENTRALIZED) ==================== -->
         <section data-view="alerts" class="view">
           <div id="alertsBody" class="alerts-list scroll-y"></div>
+        </section>
+
+        <!-- ==================== AGENTS ==================== -->
+        <section data-view="agents" class="view">
+          <div class="ag-bar">
+            <div id="agProject"></div>
+            <div id="agConversation"></div>
+            <div class="seg" id="agHours" data-i18n-aria-label="agents.period" data-i18n-title="agents.period">
+              <button data-v="1">1 h</button>
+              <button data-v="4" class="on">4 h</button>
+              <button data-v="12">12 h</button>
+              <button data-v="24">24 h</button>
+            </div>
+            <div class="ag-legend">
+              <span data-agent="claude">Claude Code</span>
+              <span data-agent="codex">Codex</span>
+              <span data-agent="gemini">Antigravity</span>
+              <span class="help" tabindex="0" data-i18n-help="agents.help">?</span>
+            </div>
+            <span id="agStatus" class="ag-status"></span>
+            <button type="button" class="btn small" id="agFit" data-i18n="agents.fit" data-i18n-title="agents.fitTitle"></button>
+          </div>
+          <div class="ag-stage" id="agStage">
+            <canvas id="agCanvas" data-i18n-aria-label="agents.canvasLabel"></canvas>
+            <div id="agTip" class="ag-tip" hidden></div>
+            <div id="agEmpty" class="empty-state ag-empty" hidden></div>
+            <aside id="agPanel" class="ag-panel" hidden>
+              <header id="agHead" class="ag-head"></header>
+              <div id="agBody" class="ag-body">
+                <div id="agExchange"></div>
+                <div id="agSteps"></div>
+              </div>
+            </aside>
+          </div>
         </section>
 
         <!-- ==================== SETTINGS (TABS) ==================== -->

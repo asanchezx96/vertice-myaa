@@ -11,7 +11,7 @@ export const ORDER: Tool[] = ['codex', 'claude', 'gemini'];
 export const CARD_ORDER: Tool[] = ['claude', 'codex', 'gemini'];
 export const NAMES: Record<Tool, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' };
 
-export const VIEWS = ['summary', 'usage', 'accounts', 'folders', 'alerts', 'settings'] as const;
+export const VIEWS = ['summary', 'usage', 'agents', 'accounts', 'folders', 'alerts', 'settings'] as const;
 export type ViewName = (typeof VIEWS)[number];
 export const isView = (v: string | undefined): v is ViewName => (VIEWS as readonly string[]).includes(v ?? '');
 

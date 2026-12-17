@@ -97,6 +97,7 @@ El menú lateral recuerda la última sección abierta. El panel está pensado pa
 |---|---|
 | Inicio | Límites de cada cuenta y consumo de hoy y de la semana. |
 | Actividad | Consumo por periodo, modelo, hora y proyecto. |
+| Agentes | Lo que Claude Code, Codex y Antigravity se piden y se responden, en vivo. |
 | Cuentas | Cuentas, sesiones, plan y veces que se llegó al tope. |
 | Proyectos | Proyectos y la cuenta con la que se abre cada uno. |
 | Alertas | Uso elevado, conversaciones largas y avisos de sesión. |
@@ -116,6 +117,17 @@ Filtros: periodo (**hoy / 7 / 30 / 90 días**) y **Todos / Sin caché**.
 - **Horarios**: cuadrícula día de la semana × hora con los tokens del periodo y la franja más activa.
 - **Por proyecto**: carpeta donde corrió cada conversación, la cuenta de esa carpeta, tokens, Caché %, cambio (periodos de hasta 30 días) y costo.
 - **Conversaciones**: título (lo primero que pediste), proyecto, herramienta, última actividad, modelo principal, tokens y costo total.
+
+### Agentes
+
+Cuando una conversación de Claude Code pone a trabajar a Codex o a Antigravity, aquí se ve **quién le pidió qué a quién y qué respondió**, mientras ocurre.
+
+- **Cada círculo es una conversación** (naranja Claude Code, azul Codex, verde Antigravity; el blanco eres tú) y **los puntos a su alrededor** son lo que dijo e hizo: mensajes, comandos, imágenes, errores en rojo. Un círculo relleno y con brillo está trabajando ahora; uno hueco está en pausa o terminó.
+- **Las líneas son encargos.** Continua: se vio el comando con el que Claude Code lanzó a la otra herramienta. Punteada: se dedujo por la carpeta y la hora («probable»). Las líneas finas de Antigravity son sus propios subagentes.
+- **Clic en un círculo, un punto o una línea** abre a la derecha lo que le dijeron, lo que respondió y el paso a paso, lo más reciente arriba. Las imágenes generadas se ven ahí mismo; clic para ampliarlas.
+- **Proyecto** filtra por la carpeta donde se abrió la conversación de Claude Code y **Conversación** deja una sola con todo lo que lanzó (también desde el panel de detalle, «Ver solo esta conversación»); **1 h / 4 h / 12 h / 24 h** dice cuánto atrás mirar. Se puede arrastrar, hacer zoom con la rueda y mover los círculos; **Ajustar** vuelve a mostrar todo.
+
+Solo lee mientras la sección está abierta, y nada se guarda ni sale del equipo (ver [Datos y privacidad](data-and-privacy.md)). El razonamiento interno que las herramientas no escriben en su historial no aparece.
 
 ### Cuentas
 

@@ -11,6 +11,7 @@
 - **It calls no server** of Anthropic, OpenAI or Google. The only HTTP request goes to Antigravity, on your own computer.
 - To know whether a Claude account is signed in, it only checks that `.credentials.json` exists; **it never opens it**.
 - The cloud backup **contains no sign-ins**.
+- The **Agents** section shows the **content of the conversations** (what was asked, the answers, the commands and their output, the images). It reads it from the histories on the computer **only while that section is open**, keeps it in memory to draw it and drops it when closed: **it is not stored, not sent anywhere and not part of the cloud backup**. It opens no credentials and does not connect to the tools: it reads the same files the usage already comes from.
 
 **Why:** Anthropic's terms say other applications may not "collect, store or broker" Claude.ai credentials or tokens. For Gemini, Google's terms forbid switching accounts to extend limits, so only one is supported.
 
@@ -36,6 +37,16 @@ Vértice finds the folders that **OneDrive**, **Google Drive for desktop**, **Dr
 | **Claude** | `~/.claude/projects/**/*.jsonl` (and those of each `~/.claude-cuentas/*/claude`) | `cachedUsageUtilization` that Claude Code writes in its `.claude.json` | `oauthAccount` in that same `.claude.json` |
 | **Codex** | `~/.codex/sessions` and `archived_sessions` (also in `~/.claude-cuentas/*/codex`) | `rate_limits` that Codex writes in those sessions | email and plan in `auth.json` (read to show them; never stored) |
 | **Gemini** | Antigravity's SQLite conversation databases | Antigravity's local server (`GetUserStatus`), only with Antigravity open | the same |
+
+The **Agents** section also reads, from those same histories, the text of every step:
+
+| | Conversation |
+|---|---|
+| **Claude Code** | `~/.claude/projects/<project>/<session>.jsonl` (and those of each account) |
+| **Codex** | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (and those of each account) |
+| **Antigravity** | `~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl` and the same under `antigravity-cli` |
+
+Only conversations active in the chosen period (up to 24 h) and, of each, the most recent part; reasoning the tool stores encrypted or does not store is not shown.
 
 Keep in mind:
 

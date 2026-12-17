@@ -5,7 +5,9 @@
 //!
 //! Layout: `accounts` + `providers` (limits) and `usage` (history scanners), `folders`
 //! (accounts and folders) → `engine` (state + refresh) → `commands` / `tray` / `ui`.
+//! `agents` stands apart: the live view of the conversations, read only while it is open.
 mod accounts;
+mod agents;
 mod autostart;
 mod backup;
 mod commands;
@@ -59,6 +61,7 @@ fn poll(app: AppHandle) {
         }
         engine::push_if_changed(&app, &mut last);
         app.state::<backup::Backup>().tick();
+        app.state::<agents::Agents>().gc();
     }
 }
 
@@ -110,6 +113,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             profile_open,
             plan_set,
             diagnose,
+            agents_poll,
+            agents_image,
+            agents_stop,
         ])
         .events(tauri_specta::collect_events![engine::StateEvent, ui::GotoEvent])
         // Every integer sent is a count or a time in ms: far below 2^53.
@@ -186,6 +192,7 @@ pub fn run() {
             app.manage(notify::Notifier::load(&data_dir));
             app.manage(backup::Backup::load(&data_dir));
             app.manage(limits::Limits::load(&data_dir));
+            app.manage(agents::Agents::default());
             notify::on_click(app.handle());
             util::log(format!("Vértice {} started", env!("CARGO_PKG_VERSION")));
             autostart::migrate();

@@ -624,7 +624,7 @@ fn prune<T>(map: &mut HashMap<String, T>, files: &[PathBuf]) -> bool {
 
 /// Reads the complete lines appended to `file` after byte `offset` and returns the new
 /// offset (just past the last newline), so a half-written last line is read next time.
-fn read_new_lines(file: &Path, offset: u64, mut on_line: impl FnMut(&str)) -> u64 {
+pub(crate) fn read_new_lines(file: &Path, offset: u64, mut on_line: impl FnMut(&str)) -> u64 {
     let Ok(mut fh) = File::open(file) else { return offset };
     if fh.seek(SeekFrom::Start(offset)).is_err() {
         return offset;

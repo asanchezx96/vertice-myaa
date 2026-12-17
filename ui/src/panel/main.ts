@@ -38,6 +38,7 @@ import {
   type ViewName,
 } from './state';
 import * as accounts from './views/accounts';
+import * as agents from './views/agents';
 import * as alerts from './views/alerts';
 import * as folders from './views/folders';
 import * as settings from './views/settings';
@@ -75,12 +76,16 @@ function showView(v: string | undefined, goSubtab?: string): void {
   if (ui.view !== 'settings') void reloadFolders();
   if (ui.view === 'folders') void loadFolderExtras();
   if (ui.view === 'settings') void settings.loadBackup();
+  // The conversations are read and drawn only while their view is open.
+  if (ui.view === 'agents') agents.start();
+  else agents.stop();
   render();
 }
 
 const VIEW_RENDER: Record<ViewName, () => void> = {
   summary: summary.render,
   usage: usage.render,
+  agents: agents.render,
   accounts: accounts.render,
   folders: folders.render,
   alerts: alerts.render,
@@ -239,6 +244,7 @@ async function onClick(e: MouseEvent): Promise<void> {
       ui.projGroup = ds.v === 'category' ? 'category' : 'project';
       localStorage.setItem('projGroup', ui.projGroup);
     }
+    if (seg.id === 'agHours') agents.setHours(Number(ds.v));
     if (seg.id === 'themeSeg') applyTheme(ds.v);
     if (seg.id === 'langSeg') return setLanguage(ds.v);
     return render();

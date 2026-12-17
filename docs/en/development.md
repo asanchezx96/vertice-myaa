@@ -61,12 +61,13 @@ vertice-myaa/
 │     │  ├─ usage.ts       token sums of the history
 │     │  ├─ pricing.ts     estimated cost
 │     │  ├─ picker.ts      custom pickers (also inside dialogs)
+│     │  ├─ agents.ts      data and graph of the Agents view
 │     │  └─ fuzzy.ts       launcher search
 │     ├─ panel/
 │     │  ├─ main.ts        navigation, events, dialogs, backend wiring
 │     │  ├─ state.ts       page state and shared HTML helpers
 │     │  ├─ charts.ts      SVG charts and heatmap
-│     │  └─ views/         summary, usage, accounts, folders, settings
+│     │  └─ views/         summary, usage, agents, accounts, folders, alerts, settings
 │     ├─ widget/main.ts    floating widget
 │     ├─ launcher/main.ts  project launcher
 │     └─ **/*.test.ts      Vitest tests
@@ -82,6 +83,7 @@ vertice-myaa/
 │     ├─ accounts.rs       who is signed in and Claude/Codex limits
 │     ├─ providers/        limit types and Gemini quota (Antigravity's local server)
 │     ├─ usage.rs          incremental readers of the three histories (+ protobuf/SQLite)
+│     ├─ agents.rs         Agents view: reads the conversations live, only while it is open
 │     ├─ folders.rs        accounts, projects → account, git status
 │     ├─ shell.rs          Explorer menu and Start-menu shortcuts (--open)
 │     ├─ ui.rs, tray.rs    windows (on-demand panel, widget, launcher), tray and icon; the "goto" event

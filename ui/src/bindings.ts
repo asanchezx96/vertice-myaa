@@ -71,6 +71,15 @@ export const commands = {
 	planSet: (id: string, tool: string, usd: number | null, options?: InvokeOptions) => __TAURI_INVOKE<FolderReply<null>>("plan_set", { id, tool, usd }, options),
 	/** Checks that what Vértice depends on is in place. */
 	diagnose: (options?: InvokeOptions) => __TAURI_INVOKE<DiagItem[]>("diagnose", undefined, options),
+	/**
+	 * What the agents did since the page last asked (see agents.rs). `epoch` and `since` are the
+	 * ones of the previous answer, 0 the first time; `hours` is how far back to look.
+	 */
+	agentsPoll: (epoch: number, since: number, hours: number, options?: InvokeOptions) => __TAURI_INVOKE<AgentsDelta>("agents_poll", { epoch, since, hours }, options),
+	/** An image a transcript mentions, as a `data:` URL. */
+	agentsImage: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("agents_image", { id }, options),
+	/** The Agents view was closed: forget what was read. */
+	agentsStop: (options?: InvokeOptions) => __TAURI_INVOKE<null>("agents_stop", undefined, options),
 };
 
 /** Events */
@@ -123,6 +132,85 @@ export type Account = {
 	normal: boolean,
 	claude: ToolView,
 	codex: ToolView,
+};
+
+export type AgentEvent = {
+	id: string,
+	/**  Order of arrival, to break ties between events of the same instant. */
+	seq: number,
+	/**  Changes every time the event does: the page asks for what is newer than its cursor. */
+	rev: number,
+	ts: number,
+	agent: AgentTool,
+	/**  Key of its session. */
+	sid: string,
+	kind: AgentKind,
+	label: string,
+	text: string,
+	/**  Output of a command or tool, once it finished. */
+	out: string,
+	err: boolean,
+	meta: string,
+	/**  For a handoff: the tool that received the task. */
+	to?: AgentTool | null,
+	images: AgentImage[],
+};
+
+/**  An image a transcript mentions; its bytes are fetched with `agents_image`. */
+export type AgentImage = {
+	id: string,
+	name: string,
+};
+
+export type AgentKind = 
+/**  What the agent was asked (by you, or by the agent that launched it). */
+"user" | "say" | "think" | "tool" | "result" | "image" | 
+/**  Claude Code launching another agent. */
+"handoff" | "status";
+
+export type AgentSaid = {
+	text: string,
+	ts: number,
+};
+
+export type AgentSession = {
+	key: string,
+	agent: AgentTool,
+	/**  1, 2, 3… per tool, in the order they were first seen. */
+	n: number,
+	rev: number,
+	/**  Antigravity's IDE (as opposed to its command line). */
+	ide: boolean,
+	title: string,
+	cwd: string,
+	model: string,
+	tokens: number,
+	last: number,
+	done: boolean,
+	/**  Antigravity sub-agent: the session that created it. */
+	parent: string,
+	/**  The Claude Code session that launched it. */
+	from: string,
+	/**  `from` was deduced from the folder and the time, not seen in a command. */
+	weak: boolean,
+	ask?: AgentSaid | null,
+	reply?: AgentSaid | null,
+	/**  Folder of the project it belongs to (as usage.rs writes project folders). */
+	project: string,
+};
+
+export type AgentTool = "claude" | "codex" | 
+/**  Antigravity (the same key the rest of the app uses for it). */
+"gemini";
+
+export type AgentsDelta = {
+	/**  Identifies the watcher: when it changes, everything the page had is stale. */
+	epoch: number,
+	cursor: number,
+	reset: boolean,
+	sessions: AgentSession[],
+	/**  Oldest first. */
+	events: AgentEvent[],
 };
 
 /**
