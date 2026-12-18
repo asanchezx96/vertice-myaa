@@ -91,13 +91,16 @@ export const isLive = (s: AgentSession, now: number = Date.now()): boolean => !s
 /** The session that launched this one: its tool's own parent, or the Claude Code session. */
 export const sourceOf = (s: AgentSession): string => s.parent || s.from;
 
+/** A conversation of yours with Claude Code (not a sub-agent Claude Code launched). */
+export const isTop = (s: AgentSession): boolean => s.agent === 'claude' && !s.parent;
+
 /**
  * The conversation a session belongs to: the Claude Code session at the top of the chain
  * of who launched whom (its own key when nothing launched it).
  */
 export function rootOf(sessions: ReadonlyMap<string, AgentSession>, s: AgentSession): string {
   let top = s;
-  for (let i = 0; i < 8 && top.agent !== 'claude'; i++) {
+  for (let i = 0; i < 8 && !isTop(top); i++) {
     const up = sessions.get(sourceOf(top));
     if (!up) break;
     top = up;
@@ -107,7 +110,7 @@ export function rootOf(sessions: ReadonlyMap<string, AgentSession>, s: AgentSess
 
 export interface Conversation {
   session: AgentSession;
-  /** Sessions of other tools it launched, directly or through them. */
+  /** Sessions it launched (sub-agents and other tools), directly or through them. */
   agents: number;
   last: number;
 }
@@ -116,10 +119,10 @@ export interface Conversation {
 export function conversationsOf(sessions: ReadonlyMap<string, AgentSession>, project: string): Conversation[] {
   const map = new Map<string, Conversation>();
   for (const s of sessions.values()) {
-    if (s.agent === 'claude' && (project === ALL || s.project === project)) map.set(s.key, { session: s, agents: 0, last: s.last });
+    if (isTop(s) && (project === ALL || s.project === project)) map.set(s.key, { session: s, agents: 0, last: s.last });
   }
   for (const s of sessions.values()) {
-    const c = s.agent === 'claude' ? undefined : map.get(rootOf(sessions, s));
+    const c = isTop(s) ? undefined : map.get(rootOf(sessions, s));
     if (!c) continue;
     c.agents++;
     c.last = Math.max(c.last, s.last);
@@ -141,8 +144,8 @@ export function linksOf(sessions: Iterable<AgentSession>, shown: ReadonlySet<str
   const links: Link[] = [];
   for (const s of sessions) {
     if (!shown.has(s.key)) continue;
-    if (s.agent === 'claude') links.push({ a: YOU, b: s.key, kind: 'you', weak: false });
-    else if (s.parent && shown.has(s.parent)) links.push({ a: s.parent, b: s.key, kind: 'sub', weak: false });
+    if (s.parent && shown.has(s.parent)) links.push({ a: s.parent, b: s.key, kind: 'sub', weak: false });
+    else if (s.agent === 'claude') links.push({ a: YOU, b: s.key, kind: 'you', weak: false });
     else if (s.from && shown.has(s.from)) links.push({ a: s.from, b: s.key, kind: 'job', weak: s.weak });
   }
   return links;
@@ -151,7 +154,7 @@ export function linksOf(sessions: Iterable<AgentSession>, shown: ReadonlySet<str
 export interface ProjectCount {
   path: string;
   sessions: number;
-  /** Sessions of Codex and Antigravity: where there is something to see between agents. */
+  /** Sessions launched by another (Codex, Antigravity, sub-agents): where there is something to see between agents. */
   others: number;
   last: number;
 }
@@ -163,7 +166,7 @@ export function projectsOf(sessions: Iterable<AgentSession>): ProjectCount[] {
     let p = map.get(s.project);
     if (!p) map.set(s.project, (p = { path: s.project, sessions: 0, others: 0, last: 0 }));
     p.sessions++;
-    if (s.agent !== 'claude') p.others++;
+    if (!isTop(s)) p.others++;
     p.last = Math.max(p.last, s.last);
   }
   return [...map.values()].sort((a, b) => b.last - a.last);

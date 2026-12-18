@@ -137,7 +137,7 @@ pub struct AgentSession {
     pub tokens: i64,
     pub last: i64,
     pub done: bool,
-    /// Antigravity sub-agent: the session that created it.
+    /// Sub-agent (Antigravity's, or one Claude Code launched with its Agent tool): the session that created it.
     pub parent: String,
     /// The Claude Code session that launched it.
     pub from: String,
@@ -345,6 +345,19 @@ struct Sess {
     /// Codex started with `codex exec` (no window): something else launched it.
     headless: bool,
     count: u32,
+    /// Claude Code sub-agent: what its `.meta.json` says.
+    sub: Option<ClaudeSub>,
+}
+
+/// A Claude Code sub-agent: `<session>/subagents/agent-<id>.jsonl`, beside `agent-<id>.meta.json`.
+struct ClaudeSub {
+    /// The session whose folder holds it.
+    owner: String,
+    meta: PathBuf,
+    /// The Agent call that launched it, in the owner or in another sub-agent.
+    tool_use: String,
+    depth: u64,
+    done: bool,
 }
 
 #[derive(Default)]
@@ -415,6 +428,10 @@ impl Watcher {
         if Instant::now() >= self.next_weak {
             self.next_weak = Instant::now() + Duration::from_secs(5);
             self.weak_link_all();
+            let nested: Vec<String> = self.sessions.iter().filter(|(_, s)| s.sub.as_ref().is_some_and(|x| x.depth > 1)).map(|(k, _)| k.clone()).collect();
+            for key in nested {
+                self.resolve_claude_parent(&key);
+            }
         }
         self.refresh_projects();
         self.delta(since)
@@ -456,7 +473,7 @@ impl Watcher {
             reply: None,
             project: String::new(),
         };
-        self.sessions.insert(key.clone(), Sess { view, root: String::new(), born, headless: false, count: 0 });
+        self.sessions.insert(key.clone(), Sess { view, root: String::new(), born, headless: false, count: 0, sub: None });
         key
     }
 
@@ -620,9 +637,17 @@ impl Watcher {
         let now = Instant::now();
         if now >= self.next_scan[0] {
             self.next_scan[0] = now + Duration::from_secs(10);
-            for file in claude_files() {
-                let sid = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            for (sid, file, sub) in claude_files() {
+                let key = format!("claude:{sid}");
+                let fresh = !self.tracked.contains_key(&key);
                 self.track(AgentTool::Claude, &sid, file, false);
+                let Some((owner, meta)) = sub else { continue };
+                if let Some(s) = self.sessions.get_mut(&key).filter(|_| fresh) {
+                    // Before its lines are read: they all say isSidechain, which a main session skips.
+                    s.view.parent = format!("claude:{owner}");
+                    s.sub = Some(ClaudeSub { owner, meta, tool_use: String::new(), depth: 1, done: false });
+                }
+                self.read_claude_meta(&key);
             }
         }
         if now >= self.next_scan[1] {
@@ -907,7 +932,9 @@ impl Watcher {
             self.set_title(key, str_of(&o, "aiTitle"), true);
             return;
         }
-        if o["isSidechain"].as_bool() == Some(true) || o["isMeta"].as_bool() == Some(true) {
+        // A sub-agent's own transcript is all sidechain; in a main session those lines are not its conversation.
+        let sub = self.sessions.get(key).is_some_and(|s| s.sub.is_some());
+        if (o["isSidechain"].as_bool() == Some(true) && !sub) || o["isMeta"].as_bool() == Some(true) {
             return;
         }
         self.set_cwd(key, str_of(&o, "cwd"));
@@ -967,7 +994,8 @@ impl Watcher {
             // What the client adds around the conversation: not part of it.
         } else {
             self.set_title(key, text, false);
-            self.emit(key, id, ts, AgentKind::User, draft(tr("You", "Tú"), text));
+            let who = if self.sessions.get(key).is_some_and(|s| s.sub.is_some()) { tr("Task from Claude Code", "Encargo de Claude Code") } else { tr("You", "Tú") };
+            self.emit(key, id, ts, AgentKind::User, draft(who, text));
         }
     }
 
@@ -1013,6 +1041,45 @@ impl Watcher {
         let out = cut(&text, OUT_MAX);
         if !self.patch(&format!("{key}:tu:{tool_use}"), |ev| (ev.out, ev.err) = (out, err)) {
             self.emit(key, &format!("tr:{tool_use}"), ts, AgentKind::Result, Draft { err, ..draft(tr("Result", "Resultado"), text) });
+        }
+    }
+
+    /// A sub-agent's `.meta.json`: what it was asked to do, which call launched it and whether it finished.
+    fn read_claude_meta(&mut self, key: &str) {
+        let Some(sub) = self.sessions.get(key).and_then(|s| s.sub.as_ref()) else { return };
+        if sub.done {
+            return;
+        }
+        let Ok(m) = fs::read_to_string(&sub.meta).map_err(|_| ()).and_then(|t| serde_json::from_str::<Value>(&t).map_err(|_| ())) else { return };
+        let (tool_use, depth, done) = (str_of(&m, "toolUseId").to_string(), m["spawnDepth"].as_u64().unwrap_or(1), m["finished"].as_bool() == Some(true));
+        if let Some(sub) = self.sessions.get_mut(key).and_then(|s| s.sub.as_mut()) {
+            (sub.tool_use, sub.depth, sub.done) = (tool_use, depth, done);
+        }
+        self.set_title(key, str_of(&m, "description"), true);
+        if self.sessions.get(key).is_some_and(|s| s.view.model.is_empty()) {
+            self.set_model(key, str_of(&m, "model"));
+        }
+        if self.sessions.get(key).is_some_and(|s| s.view.done != done) {
+            self.touch(key, |s| s.view.done = done);
+        }
+        self.resolve_claude_parent(key);
+    }
+
+    /// Who launched a sub-agent: the session whose folder holds it or, for a sub-agent's own
+    /// sub-agent, the one with the Agent call it came from.
+    fn resolve_claude_parent(&mut self, key: &str) {
+        let Some(sub) = self.sessions.get(key).and_then(|s| s.sub.as_ref()) else { return };
+        let main = format!("claude:{}", sub.owner);
+        let call = format!(":tu:{}", sub.tool_use);
+        let mut parent = main.clone();
+        if !sub.tool_use.is_empty() && !self.events.contains_key(&format!("{main}{call}")) {
+            let found = self.sessions.keys().find(|k| k.as_str() != key && k.starts_with("claude:") && self.events.contains_key(&format!("{k}{call}")));
+            if let Some(k) = found {
+                parent = k.clone();
+            }
+        }
+        if self.sessions.get(key).is_some_and(|s| s.view.parent != parent) {
+            self.touch(key, |s| s.view.parent = parent);
         }
     }
 
@@ -1147,13 +1214,30 @@ fn subdirs(dir: &Path) -> Vec<PathBuf> {
     fs::read_dir(dir).map(|rd| rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect()).unwrap_or_default()
 }
 
-/// Claude Code: <projects>/<project>/<session>.jsonl, in the normal place and in every account.
-fn claude_files() -> Vec<PathBuf> {
+/// Claude Code: <projects>/<project>/<session>.jsonl, in the normal place and in every account,
+/// and its sub-agents in <session>/subagents/agent-<id>.jsonl (with the owner and the .meta.json).
+fn claude_files() -> Vec<(String, PathBuf, Option<(String, PathBuf)>)> {
+    let stem = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let mut out = Vec::new();
     for root in std::iter::once(paths::get().claude_projects.clone()).chain(paths::in_profiles("claude/projects")) {
         for project in subdirs(&root) {
             let Ok(rd) = fs::read_dir(&project) else { continue };
-            out.extend(rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "jsonl")));
+            for e in rd.flatten() {
+                let path = e.path();
+                if e.file_type().is_ok_and(|t| t.is_dir()) {
+                    let owner = stem(&path);
+                    let Ok(subs) = fs::read_dir(path.join("subagents")) else { continue };
+                    for f in subs.flatten().map(|f| f.path()) {
+                        let id = stem(&f);
+                        if f.extension().is_some_and(|x| x == "jsonl") && id.starts_with("agent-") {
+                            let meta = f.with_file_name(format!("{id}.meta.json"));
+                            out.push((format!("{owner}/{id}"), f, Some((owner.clone(), meta))));
+                        }
+                    }
+                } else if path.extension().is_some_and(|x| x == "jsonl") {
+                    out.push((stem(&path), path, None));
+                }
+            }
         }
     }
     out
@@ -1322,6 +1406,38 @@ mod tests {
         assert_eq!(all[3].text, r"Path: C:\proj\game\art\lote_d.md");
         assert!(all[4].text.starts_with("Created the following subagent"));
         assert!(all[5].err && all[5].text == "Failed to generate `a`");
+    }
+
+    #[test]
+    fn claude_sub_agents_hang_from_whoever_launched_them() {
+        let mut w = watcher();
+        let main = w.add_session(AgentTool::Claude, "m1", false, 0, 0);
+        w.ingest(AgentTool::Claude, &main, r#"{"isSidechain":false,"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Agent","input":{"description":"Moderation","prompt":"Add bans"}}]},"uuid":"a1","timestamp":"2026-12-17T16:20:43.000Z"}"#);
+        let dir = std::env::temp_dir().join(format!("vertice-agents-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let sub = |w: &mut Watcher, id: &str, meta: &str| {
+            let file = dir.join(format!("{id}.meta.json"));
+            fs::write(&file, meta).unwrap();
+            let key = w.add_session(AgentTool::Claude, &format!("m1/{id}"), false, 0, 0);
+            w.sessions.get_mut(&key).unwrap().sub = Some(ClaudeSub { owner: "m1".into(), meta: file, tool_use: String::new(), depth: 1, done: false });
+            w.read_claude_meta(&key);
+            key
+        };
+        let a = sub(&mut w, "agent-a", r#"{"description":"Moderation: bans","toolUseId":"t1","spawnDepth":1,"model":"claude-x","finished":true}"#);
+        w.ingest(
+            AgentTool::Claude,
+            &a,
+            r#"{"isSidechain":true,"agentId":"a","type":"user","message":{"role":"user","content":"Add bans"},"uuid":"s1","timestamp":"2026-12-17T16:20:44.000Z"}"#,
+        );
+        w.ingest(AgentTool::Claude, &a, r#"{"isSidechain":true,"agentId":"a","type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Agent","input":{"description":"Tests","prompt":"Write tests"}}]},"uuid":"s2","timestamp":"2026-12-17T16:20:45.000Z"}"#);
+        let b = sub(&mut w, "agent-b", r#"{"description":"Tests","toolUseId":"t2","spawnDepth":2,"finished":false}"#);
+        let _ = fs::remove_dir_all(&dir);
+        let v = &w.sessions[&a].view;
+        assert_eq!((v.parent.as_str(), v.title.as_str(), v.model.as_str(), v.done), (main.as_str(), "Moderation: bans", "claude-x", true));
+        assert_eq!(v.ask.as_ref().map(|x| x.text.as_str()), Some("Add bans"));
+        assert_eq!(w.events[&format!("{a}:s1")].label, tr("Task from Claude Code", "Encargo de Claude Code"));
+        assert_eq!(w.sessions[&b].view.parent, a);
+        assert!(!w.sessions[&b].view.done);
     }
 
     #[test]

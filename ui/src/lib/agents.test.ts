@@ -127,6 +127,18 @@ describe('graph', () => {
     expect(linksOf(sessions, new Set(['claude:a', 'gemini:d']))[1]).toEqual({ a: 'claude:a', b: 'gemini:d', kind: 'job', weak: false });
   });
 
+  it('treats a Claude Code sub-agent as part of the conversation that launched it', () => {
+    const all = [...sessions, session('claude:a/agent-x', { parent: 'claude:a', project: 'C:\\game', last: 60 })];
+    const map = new Map(all.map((s) => [s.key, s]));
+    const sub = all.at(-1) as AgentSession;
+    expect(rootOf(map, sub)).toBe('claude:a');
+    expect(conversationsOf(map, 'C:\\game').map((c) => [c.session.key, c.agents, c.last])).toEqual([['claude:a', 4, 60]]);
+    expect(linksOf(all, new Set(['claude:a', 'claude:a/agent-x']))).toEqual([
+      { a: YOU, b: 'claude:a', kind: 'you', weak: false },
+      { a: 'claude:a', b: 'claude:a/agent-x', kind: 'sub', weak: false },
+    ]);
+  });
+
   it('counts sessions by project and picks the one with agents working together', () => {
     const list = projectsOf(sessions);
     expect(list.map((p) => [p.path, p.sessions, p.others])).toEqual([

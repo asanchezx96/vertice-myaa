@@ -11,6 +11,7 @@ import {
   rootOf,
   dotAt,
   isLive,
+  isTop,
   linksOf,
   newStore,
   pickProject,
@@ -149,12 +150,12 @@ function syncGraph(): void {
   // Launchers first, so each new node starts next to the one it hangs from.
   const level = (id: string): number => {
     const s = store.sessions.get(id);
-    return !s ? 0 : s.agent === 'claude' ? 1 : s.parent ? 3 : 2;
+    return !s ? 0 : isTop(s) ? 1 : s.parent ? 3 : 2;
   };
   for (const id of [...want].sort((a, b) => level(a) - level(b))) {
     if (G.nodes.has(id)) continue;
     const s = store.sessions.get(id);
-    const anchor = s ? G.nodes.get(sourceOf(s) || (s.agent === 'claude' ? YOU : '')) : undefined;
+    const anchor = s ? (G.nodes.get(sourceOf(s)) ?? (s.agent === 'claude' ? G.nodes.get(YOU) : undefined)) : undefined;
     let x = 0;
     let y = 0;
     if (id !== YOU) {
@@ -176,7 +177,7 @@ function syncGraph(): void {
   G.linked = new Set(G.links.flatMap((l) => [l.a, l.b]));
   for (const n of G.nodes.values()) {
     n.s = store.sessions.get(n.id) ?? null;
-    n.r = n.you ? 15 : !n.s ? 10 : n.s.agent === 'claude' ? 17 : isSub(n) ? 7 : 13;
+    n.r = n.you ? 15 : !n.s ? 10 : isSub(n) ? (n.s.agent === 'claude' ? 11 : 7) : n.s.agent === 'claude' ? 17 : 13;
   }
   if (changed) G.alpha = Math.max(G.alpha, 0.7);
   G.dirty = true;
@@ -566,7 +567,7 @@ function onFresh(ev: AgentEvent): void {
   if (n) n.fire = now;
   const s = store.sessions.get(ev.sid);
   if (!s || (ev.kind !== 'user' && ev.kind !== 'say')) return;
-  const src = s.agent === 'claude' ? YOU : sourceOf(s);
+  const src = isTop(s) ? YOU : sourceOf(s);
   if (!src) return;
   if (ev.kind === 'user') pulse(src, s.key, src === YOU ? COL.ink : colorOf(store.sessions.get(src)?.agent));
   else pulse(s.key, src, COL[s.agent]);
@@ -806,7 +807,7 @@ function renderPanel(full: boolean): void {
   if (P.id === YOU) {
     panel.dataset.agent = 'you';
     head.innerHTML = `<h2>${esc(ag.you)}</h2>${closeBtn()}<p class="ag-pt">${esc(ag.youPanel)}</p>`;
-    const mine = [...store.sessions.values()].filter((s) => s.agent === 'claude' && inScope(s)).sort((a, b) => b.last - a.last);
+    const mine = [...store.sessions.values()].filter((s) => isTop(s) && inScope(s)).sort((a, b) => b.last - a.last);
     if (!selecting) exchange.innerHTML = mine.map((s) => exchangeHtml('ask', ag.youAskedTo, s, s.ask, ag.noAsk, 'you')).join('');
     steps.innerHTML = '';
     P.cards.clear();
@@ -831,7 +832,7 @@ function renderPanel(full: boolean): void {
     const src = store.sessions.get(sourceOf(s)) ?? null;
     const waiting = isLive(s) ? ag.waiting : ag.noReply;
     const parts: string[] = [];
-    if (s.agent === 'claude') {
+    if (isTop(s)) {
       parts.push(exchangeHtml('ask', ag.youAsked, null, s.ask, ag.noAsk, 'you'));
       parts.push(exchangeHtml('reply', ag.lastReply, null, s.reply, waiting, s.agent));
     } else {

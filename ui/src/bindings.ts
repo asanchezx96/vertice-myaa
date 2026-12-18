@@ -187,7 +187,7 @@ export type AgentSession = {
 	tokens: number,
 	last: number,
 	done: boolean,
-	/**  Antigravity sub-agent: the session that created it. */
+	/**  Sub-agent (Antigravity's, or one Claude Code launched with its Agent tool): the session that created it. */
 	parent: string,
 	/**  The Claude Code session that launched it. */
 	from: string,
