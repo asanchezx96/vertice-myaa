@@ -20,6 +20,7 @@ mod notify;
 mod paths;
 mod pricing;
 mod providers;
+mod setup;
 mod shell;
 mod tray;
 mod ui;
@@ -113,6 +114,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             profile_open,
             plan_set,
             diagnose,
+            extension_install,
             agents_poll,
             agents_image,
             agents_stop,
@@ -126,6 +128,10 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
 
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
+    // A copy started from anywhere but its install folder installs itself and leaves.
+    if setup::self_install(&args) {
+        return;
+    }
     let hidden = args.iter().any(|a| a == "--hidden" || a == "--widget");
     let force_widget = args.iter().any(|a| a == "--widget");
     // --open <path>: from the Explorer menu or a Start-menu shortcut (see shell.rs).

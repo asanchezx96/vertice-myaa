@@ -149,23 +149,56 @@ const closeOnly = () => buttons(`<button class="btn primary" value="cancel">${t.
 
 const DIAG_ICON: Record<DiagItem['level'], string> = { ok: '✓', info: 'ℹ', warn: '⚠', error: '✕' };
 
+/** Label of the button a row of the check offers (`DiagItem.action`), if any. */
+function diagActionLabel(action: string): string | undefined {
+  if (action === 'extension-install') return t.dialogs.install;
+  if (action === 'extension-update') return t.dialogs.update;
+  return undefined;
+}
+
 async function runDiagnostics(b: HTMLButtonElement): Promise<void> {
   const d = t.dialogs;
   b.disabled = true;
   b.textContent = d.checking;
-  const list: DiagItem[] = await commands
-    .diagnose()
-    .catch((err: unknown) => [{ level: 'error' as const, name: d.diagnostics, detail: errorText(err), fix: '' }]);
+  await showDiagnostics();
   b.disabled = false;
   b.textContent = d.checkNow;
+}
+
+/** Runs the check and shows it in the dialog (again, if it is already open). */
+async function showDiagnostics(): Promise<void> {
+  const d = t.dialogs;
+  const list: DiagItem[] = await commands
+    .diagnose()
+    .catch((err: unknown) => [{ level: 'error' as const, name: d.diagnostics, detail: errorText(err), fix: '', action: '' }]);
   const bad = list.filter((x) => x.level === 'warn' || x.level === 'error').length;
   const rows = list
-    .map(
-      (x) =>
-        `<div class="drow ${x.level}"><span class="dico">${DIAG_ICON[x.level]}</span><span><b>${esc(x.name)}</b> <span class="muted">${esc(x.detail)}</span>${x.fix && x.level !== 'ok' ? `<span class="dfix">${esc(x.fix)}</span>` : ''}</span></div>`,
-    )
+    .map((x) => {
+      const label = x.level === 'ok' ? undefined : diagActionLabel(x.action);
+      const fix = x.fix && x.level !== 'ok' ? `<span class="dfix">${esc(x.fix)}</span>` : '';
+      const act = label ? `<button type="button" class="btn small dact" data-diag-action="${esc(x.action)}">${label}</button>` : '';
+      return `<div class="drow ${x.level}"><span class="dico">${DIAG_ICON[x.level]}</span><span><b>${esc(x.name)}</b> <span class="muted">${esc(x.detail)}</span>${fix}${act}</span></div>`;
+    })
     .join('');
+  const dlg = $<HTMLDialogElement>('#dlg');
+  if (dlg.open) dlg.close();
   dialog(`<h3>${d.systemCheck}</h3><p>${bad ? d.attention(bad) : d.allGood}</p><div class="diag">${rows}</div>${closeOnly()}`);
+  for (const btn of $$<HTMLButtonElement>('#dlgForm [data-diag-action]')) btn.addEventListener('click', () => void diagAction(btn));
+}
+
+/** A row's button: installs (or updates) the Vértice extension in VS Code, then checks again. */
+async function diagAction(btn: HTMLButtonElement): Promise<void> {
+  const d = t.dialogs;
+  for (const x of $$<HTMLButtonElement>('#dlgForm [data-diag-action]')) x.disabled = true;
+  btn.textContent = d.installing;
+  try {
+    await commands.extensionInstall();
+    toast(d.extensionInstalled);
+  } catch (err) {
+    toast(t.common.error(errorText(err)));
+  }
+  // Closed meanwhile: the toast is enough.
+  if ($<HTMLDialogElement>('#dlg').open) await showDiagnostics();
 }
 
 function planDialog(key: string): void {

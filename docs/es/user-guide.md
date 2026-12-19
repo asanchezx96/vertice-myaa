@@ -166,7 +166,7 @@ Entre las conversaciones de Claude Code y Codex activas en las últimas seis hor
 - Alertas de límite y resumen semanal.
 - Menú del Explorador, accesos del menú Inicio, atajos de teclado.
 - Copia en la nube.
-- **Comprobación del sistema** («Comprobar ahora»): VS Code, Claude Code y Codex instalados, PowerShell, carpeta de datos, historiales, Antigravity, sesión de cada cuenta, inicio con Windows, menú del Explorador, atajos y antigüedad de la tabla de precios, con cómo arreglar lo que falle.
+- **Comprobación del sistema** («Comprobar ahora»): VS Code, Claude Code y Codex instalados, PowerShell, la instalación de Vértice y su extensión de VS Code (con botón **Instalar** / **Actualizar**), carpeta de datos, historiales, Antigravity, sesión de cada cuenta, inicio con Windows, menú del Explorador, atajos y antigüedad de la tabla de precios, con cómo arreglar lo que falle.
 - **Mostrar detalles técnicos**, registro y carpeta de datos.
 
 ## Gestionar cuentas
@@ -236,7 +236,7 @@ Ambos ejecutan `vertice.exe --open <ruta>`. Una subcarpeta usa la cuenta de la c
 
 **Problema:** una ventana abierta **desde dentro de VS Code** (Archivo › Abrir reciente, arrastrar una carpeta…) hereda el entorno de la ventana desde la que se abrió, así que Claude Code y Codex usarían la cuenta equivocada.
 
-**Solución:** `install.ps1` instala una pequeña extensión (`vscode/`), en el perfil predeterminado y en cada perfil tuyo, que lo corrige sola, sin clics:
+**Solución:** Vértice instala al instalarse una pequeña extensión (`vscode/`, va dentro del `.exe`), en el perfil predeterminado y en cada perfil tuyo, que lo corrige sola, sin clics:
 
 - Arranca antes que Claude Code y Codex y, si el proyecto es de otra cuenta, pone `CLAUDE_CONFIG_DIR` / `CODEX_HOME` de la suya en el proceso de extensiones de esa ventana y en sus terminales nuevas.
 - Si Claude Code o Codex ya estaban en marcha (un panel restaurado), Vértice reabre la ventana con su cuenta sin preguntar (`vertice.exe --reopen <ruta>` → `open.ps1 -Force`).
@@ -244,7 +244,9 @@ Ambos ejecutan `vertice.exe --open <ruta>`. Una subcarpeta usa la cuenta de la c
 - Comando: **Vértice: reabrir este proyecto con su cuenta**.
 - Sigue el idioma de Vértice (o el de VS Code si Vértice no tiene uno guardado).
 
-Solo lee `folders.json` y `settings.json` de Vértice. Para reinstalarla sola:
+Solo lee `folders.json` y `settings.json` de Vértice.
+
+Si falta en algún perfil o es de otra versión (p. ej. instalaste VS Code después que Vértice), **Ajustes › Comprobación del sistema** lo dice y ofrece **Instalar** o **Actualizar**, con la copia que trae el `.exe`. Desde la carpeta del proyecto también se puede:
 
 ```powershell
 .\vscode\install-extension.ps1

@@ -38,7 +38,8 @@ npm run bindings     # = cargo test export_bindings: rewrites ui/src/bindings.ts
 
 ```
 vertice-myaa/
-├─ install.ps1             builds, installs, creates shortcuts, installs the extension
+├─ install.ps1             builds and runs setup.ps1
+├─ setup.ps1               installs a built vertice.exe: copy, shortcuts, Installed apps, extension (embedded in the .exe)
 ├─ uninstall.ps1           removes everything (with -DeleteData, also the settings)
 ├─ package.json            Node tooling: Vite, TypeScript, ESLint, Prettier, Vitest, Tauri CLI
 ├─ vite.config.ts          one entry per window; build → dist/ (embedded in the .exe)
@@ -92,6 +93,7 @@ vertice-myaa/
 │     ├─ backup.rs         settings backup to a cloud folder
 │     ├─ limits.rs         history of limit hits and weekly peaks
 │     ├─ diag.rs           system check in Settings
+│     ├─ setup.rs          the .exe installs itself (setup.ps1); state and install of the VS Code extension
 │     ├─ win.rs            the only unsafe code: processes and Windows registry
 │     └─ autostart.rs, paths.rs, util.rs
 └─ vscode/                 VS Code extension (extension.js, package.nls*.json, install-extension.ps1)

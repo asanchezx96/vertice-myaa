@@ -71,6 +71,8 @@ export const commands = {
 	planSet: (id: string, tool: string, usd: number | null, options?: InvokeOptions) => __TAURI_INVOKE<FolderReply<null>>("plan_set", { id, tool, usd }, options),
 	/** Checks that what Vértice depends on is in place. */
 	diagnose: (options?: InvokeOptions) => __TAURI_INVOKE<DiagItem[]>("diagnose", undefined, options),
+	/** Installs the VS Code extension this build carries, in every profile (System check). */
+	extensionInstall: (options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_install", undefined, options),
 	/**
 	 * What the agents did since the page last asked (see agents.rs). `epoch` and `since` are the
 	 * ones of the previous answer, 0 the first time; `hours` is how far back to look.
@@ -276,6 +278,8 @@ export type DiagItem = {
 	name: string,
 	detail: string,
 	fix: string,
+	/**  A fix the page offers as a button: "extension-install", "extension-update", or "" for none. */
+	action: string,
 };
 
 export type EntryView = {

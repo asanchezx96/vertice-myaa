@@ -323,6 +323,15 @@
   white-space: nowrap;
 }
 
+/* Home scrolls when its cards outgrow the window (e.g. Gemini's list
+   expanded); the chart keeps its own height there instead of collapsing. */
+.view[data-view='summary'] {
+  overflow-y: auto;
+}
+.view[data-view='summary'] .chart-panel {
+  min-height: 240px;
+}
+
 /* Dynamic Chart Panel */
 .chart-panel {
   padding: 13px 16px;
@@ -1510,6 +1519,9 @@
   display: block;
   color: var(--ink);
   margin-top: 2px;
+}
+.drow .dact {
+  margin-top: 6px;
 }
 
 /* ==========================================================================

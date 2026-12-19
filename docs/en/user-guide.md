@@ -166,7 +166,7 @@ For Claude Code and Codex conversations active in the last six hours, Alerts fla
 - Limit alerts and weekly summary.
 - Explorer menu, Start-menu shortcuts, keyboard shortcuts.
 - Cloud backup.
-- **System check** ("Check now"): VS Code, Claude Code and Codex installed, PowerShell, data folder, histories, Antigravity, each account's sign-in, start with Windows, Explorer menu, shortcuts and age of the price table, with how to fix what fails.
+- **System check** ("Check now"): VS Code, Claude Code and Codex installed, PowerShell, Vértice's installation and its VS Code extension (with an **Install** / **Update** button), data folder, histories, Antigravity, each account's sign-in, start with Windows, Explorer menu, shortcuts and age of the price table, with how to fix what fails.
 - **Show technical details**, log and data folder.
 
 ## Manage accounts
@@ -236,7 +236,7 @@ Both run `vertice.exe --open <path>`. A subfolder uses the account of the added 
 
 **Problem:** a window opened **from inside VS Code** (File › Open Recent, dragging a folder…) inherits the environment of the window it was opened from, so Claude Code and Codex would use the wrong account.
 
-**Solution:** `install.ps1` installs a small extension (`vscode/`), in the default profile and in each of yours, that fixes it by itself, with no clicks:
+**Solution:** when Vértice is installed it installs a small extension (`vscode/`, embedded in the `.exe`), in the default profile and in each of yours, that fixes it by itself, with no clicks:
 
 - It starts before Claude Code and Codex and, if the project belongs to another account, sets that account's `CLAUDE_CONFIG_DIR` / `CODEX_HOME` in the window's extension host and its new terminals.
 - If Claude Code or Codex were already running (a restored panel), Vértice reopens the window with its account without asking (`vertice.exe --reopen <path>` → `open.ps1 -Force`).
@@ -244,7 +244,9 @@ Both run `vertice.exe --open <path>`. A subfolder uses the account of the added 
 - Command: **Vértice: reopen this project with its account**.
 - Follows Vértice's language (or VS Code's when Vértice has none saved).
 
-It only reads Vértice's `folders.json` and `settings.json`. To reinstall it alone:
+It only reads Vértice's `folders.json` and `settings.json`.
+
+If it is missing from a profile or is another version (e.g. VS Code was installed after Vértice), **Settings › System check** says so and offers **Install** or **Update**, with the copy the `.exe` carries. From the project folder it also works with:
 
 ```powershell
 .\vscode\install-extension.ps1

@@ -438,6 +438,12 @@ pub async fn diagnose(app: AppHandle) -> Result<Vec<DiagItem>> {
     blocking(move || Ok(crate::diag::run(&app))).await
 }
 
+/// Installs the VS Code extension this build carries, in every profile (System check).
+#[tauri::command]
+pub async fn extension_install() -> Result<()> {
+    blocking(crate::setup::install_extension).await
+}
+
 /// Interface language ("en" or "es"): the tray, notifications and messages follow it, and the
 /// pages get it in the state as `lang`.
 #[tauri::command]
