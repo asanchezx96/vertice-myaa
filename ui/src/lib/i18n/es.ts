@@ -322,8 +322,7 @@ export const es: Messages = {
   folders: {
     own: (tools: string[]) => `${tools.join(' y ')} propios`,
     mainAccount: 'Cuenta principal de VS Code',
-    accountTitle: 'Cuenta asignada a este proyecto. Haz clic para cambiarla.',
-    change: 'cambiar',
+    accountTitle: 'Cuenta con la que se abre este proyecto. Elige otra en la lista para cambiarla.',
     memoryTip: (list: string, calls: string, usd: string, big: boolean) =>
       `Archivos de contexto cargados en cada mensaje (aprox.):\n${list}\n\nÚltimos 30 días: ${calls} llamadas ≈ ${usd} en caché.${big ? '\nSupera los 10 mil tokens: resumirlo reduce el consumo por mensaje.' : ''}`,
     activityTitle: 'Actividad de los últimos 30 días (Claude + Codex)',
@@ -431,10 +430,7 @@ export const es: Messages = {
     openAnyway: 'Abrir de todos modos',
     connectFirst: 'Conectar primero',
     openingWithAccount: 'Abriendo VS Code con esa cuenta: inicia sesión y luego abre el proyecto.',
-    changeTitle: (name: string) => `Cambiar cuenta de «${name}»`,
-    changeText: 'Cada proyecto mantiene una cuenta fija para evitar mezclar historiales o datos entre entornos distintos.',
-    saveChange: 'Guardar cambio',
-    changed: 'Cuenta actualizada para futuras aperturas',
+    switched: (project: string, account: string) => `«${project}» se abrirá con ${account}`,
     projectRemoved: 'Proyecto quitado de la lista',
     addWorkspace: 'Agregar workspace',
     chooseAccount: 'Selecciona la cuenta con la que se abrirá:',

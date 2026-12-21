@@ -321,8 +321,7 @@ export const en = {
   folders: {
     own: (tools: string[]) => `Own ${tools.join(' and ')}`,
     mainAccount: 'Main VS Code account',
-    accountTitle: 'Account of this project. Click to change it.',
-    change: 'change',
+    accountTitle: 'The account this project opens with. Pick another from the list to change it.',
     memoryTip: (list: string, calls: string, usd: string, big: boolean) =>
       `Context files loaded with every message (approx.):\n${list}\n\nLast 30 days: ${calls} calls ≈ ${usd} in cache.${big ? '\nOver 10K tokens: trimming it lowers the cost of every message.' : ''}`,
     activityTitle: 'Activity of the last 30 days (Claude + Codex)',
@@ -425,10 +424,7 @@ export const en = {
     openAnyway: 'Open anyway',
     connectFirst: 'Connect first',
     openingWithAccount: 'Opening VS Code with that account: sign in, then open the project.',
-    changeTitle: (name: string) => `Change the account of "${name}"`,
-    changeText: 'Each project keeps one account so histories and data from different setups never mix.',
-    saveChange: 'Save change',
-    changed: 'Account updated for the next openings',
+    switched: (project: string, account: string) => `"${project}" will open with ${account}`,
     projectRemoved: 'Project removed from the list',
     addWorkspace: 'Add workspace',
     chooseAccount: 'Choose the account it opens with:',

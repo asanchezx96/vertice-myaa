@@ -446,20 +446,6 @@ async function onClick(e: MouseEvent): Promise<void> {
     return void commands.foldersTerminal(ds.fTerm).catch((err: unknown) => toast(t.common.error(errorText(err))));
   }
   if (ds.fFold !== undefined) return folders.toggleFold(ds.fFold);
-  if (ds.fChange) {
-    const entry = data.F?.entries.find((x) => x.path === ds.fChange);
-    if (!entry) return;
-    return dialog(
-      `<h3>${esc(d.changeTitle(entry.name))}</h3>
-        <p>${d.changeText}</p>
-        <div class="dlg-picks">${folders.accountPicker(entry.profile, { name: 'profile' })}</div>
-        ${buttons(cancelBtn(), okBtn(d.saveChange))}`,
-      (fd) => {
-        const v = field(fd, 'profile');
-        if (v !== entry.profile) void folderDo(folderCall(commands.foldersSet(entry.path, v)), d.changed);
-      },
-    );
-  }
   if (ds.fDel) return void folderDo(folderCall(commands.foldersRemove(ds.fDel)), d.projectRemoved);
   if (ds.fAdd) {
     const picked = await commands.foldersPickDir().catch(() => null);
@@ -559,6 +545,17 @@ document.addEventListener('input', (e) => {
     ui.folderQuery = el.value;
     folders.render();
   }
+});
+
+// Picker changes: a project's account, from its row in Projects
+document.addEventListener('pick', (e) => {
+  const path = (e.target as HTMLElement).dataset.fAcct;
+  if (path === undefined) return;
+  const entry = data.F?.entries.find((x) => x.path === path);
+  const v = (e as PickEvent).detail.value;
+  if (!entry || v === entry.profile) return;
+  const name = data.F?.profiles.find((x) => x.id === v)?.name ?? '';
+  void folderDo(folderCall(commands.foldersSet(entry.path, v)), t.dialogs.switched(entry.name, name));
 });
 
 // Picker changes: an account's sign-in place for a tool

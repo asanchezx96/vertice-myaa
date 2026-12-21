@@ -1212,28 +1212,22 @@
   background: var(--bg-surface-2);
   overflow: hidden;
 }
-.facts .facct {
+.facts > .pick {
+  display: flex;
   width: 195px;
+}
+.facts > .pick > .pick-btn {
   border: 0;
   border-radius: 0;
   background: transparent;
-  padding: 0 8px 0 5px;
-  cursor: pointer;
+  padding: 0 10px 0 5px;
 }
-.facts .facct:hover {
+.facts > .pick > .pick-btn:hover,
+.facts > .pick.open > .pick-btn {
   background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
-.facct-lock {
-  flex: none;
-  font-size: 11px;
-  color: var(--ink-2);
-  text-decoration: underline;
-  opacity: 0;
-  transition: opacity 0.14s;
-}
-.facct:hover .facct-lock,
-.facct:focus-visible .facct-lock {
-  opacity: 1;
+.facts > .pick > .pick-btn:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .fterm {
