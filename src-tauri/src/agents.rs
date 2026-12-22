@@ -1214,9 +1214,12 @@ fn subdirs(dir: &Path) -> Vec<PathBuf> {
     fs::read_dir(dir).map(|rd| rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect()).unwrap_or_default()
 }
 
+/// Conversation id, its transcript and, for a sub-agent, its owner and its .meta.json.
+type ClaudeFile = (String, PathBuf, Option<(String, PathBuf)>);
+
 /// Claude Code: <projects>/<project>/<session>.jsonl, in the normal place and in every account,
 /// and its sub-agents in <session>/subagents/agent-<id>.jsonl (with the owner and the .meta.json).
-fn claude_files() -> Vec<(String, PathBuf, Option<(String, PathBuf)>)> {
+fn claude_files() -> Vec<ClaudeFile> {
     let stem = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let mut out = Vec::new();
     for root in std::iter::once(paths::get().claude_projects.clone()).chain(paths::in_profiles("claude/projects")) {
