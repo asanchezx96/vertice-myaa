@@ -244,7 +244,7 @@ fn same(a: &Path, b: &Path) -> bool {
 }
 
 /// `p` is `base` or somewhere inside it.
-fn within(p: &Path, base: &Path) -> bool {
+pub fn within(p: &Path, base: &Path) -> bool {
     let (p, b) = (p.to_string_lossy().to_lowercase(), base.to_string_lossy().to_lowercase());
     let b = b.trim_end_matches('\\');
     p == b || p.strip_prefix(b).is_some_and(|rest| rest.starts_with('\\'))
@@ -263,26 +263,44 @@ fn profile_dir(id: &str) -> PathBuf {
     paths::get().accounts_base.join(id)
 }
 
-/// Where a tool runs for a project, and with which account.
+/// An added project that is still there.
 #[derive(Debug, Clone)]
-pub struct RunPlace {
-    /// The project's folder (the one of a .code-workspace file).
-    pub dir: PathBuf,
-    /// Folders of the workspace that are outside `dir`.
-    pub extra: Vec<PathBuf>,
+pub struct Project {
     pub name: String,
-    /// Account id ("" = the normal one) and its name.
-    pub account_id: String,
-    pub account: String,
-    /// CLAUDE_CONFIG_DIR / CODEX_HOME of the account; none for the normal one.
-    pub vars: Vec<(&'static str, PathBuf)>,
+    /// Its folder (the one of a .code-workspace file) and those of the workspace outside it.
+    pub dirs: Vec<PathBuf>,
+    /// The repositories inside them, when it is made of several: people call them by their name.
+    pub parts: Vec<PathBuf>,
+}
+
+impl Project {
+    fn new(name: String, dirs: Vec<PathBuf>) -> Project {
+        let mut parts = Vec::new();
+        for d in &dirs {
+            if d.join(".git").exists() {
+                if dirs.len() > 1 {
+                    parts.push(d.clone());
+                }
+                continue;
+            }
+            let inside = fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path());
+            parts.extend(inside.filter(|p| p.join(".git").exists()));
+        }
+        parts.sort();
+        parts.truncate(20);
+        Project { name, dirs, parts }
+    }
+}
+
+/// The name of a folder.
+pub fn folder_name(p: &Path) -> String {
+    p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
 /// PowerShell text that gives the terminal its account: the shell sets the variables itself,
 /// because a Windows Terminal that is already running opens the tab in its own process,
 /// with its own environment, not the one of the command that asked for it.
-/// `run`: a program and its arguments to start there right away.
-fn terminal_script(dir: &Path, title: &str, account: &str, vars: &[(&str, PathBuf)], run: &[String]) -> String {
+fn terminal_script(dir: &Path, title: &str, account: &str, vars: &[(&str, PathBuf)]) -> String {
     let q = |s: &str| format!("'{}'", s.replace('\'', "''"));
     let mut s = String::from("Remove-Item Env:CLAUDE_CONFIG_DIR, Env:CODEX_HOME -ErrorAction SilentlyContinue\n");
     for (k, v) in vars {
@@ -291,9 +309,6 @@ fn terminal_script(dir: &Path, title: &str, account: &str, vars: &[(&str, PathBu
     s += &format!("Set-Location -LiteralPath {}\n", q(&dir.to_string_lossy()));
     s += &format!("$Host.UI.RawUI.WindowTitle = {}\n", q(title));
     s += &format!("Write-Host {} -ForegroundColor DarkGray\n", q(&format!("Vértice · {}: {account}", tr("account", "cuenta"))));
-    if !run.is_empty() {
-        s += &format!("& {}\n", run.iter().map(|a| q(a)).collect::<Vec<_>>().join(" "));
-    }
     s
 }
 
@@ -326,12 +341,6 @@ fn spawn_terminal(dir: &Path, script: &str) -> std::io::Result<()> {
         cmd.creation_flags(CREATE_NEW_CONSOLE);
     }
     cmd.spawn().map(|_| ())
-}
-
-/// A terminal in `place`, with `run` (a program and its arguments) already started in it.
-pub fn open_terminal_at(place: &RunPlace, run: &[String]) -> Result<()> {
-    let script = terminal_script(&place.dir, &format!("{} · {}", place.name, place.account), &place.account, &place.vars, run);
-    spawn_terminal(&place.dir, &script).map_err(|e| format!("{}: {e}", tr("Could not open the terminal", "No se pudo abrir la terminal")).into())
 }
 
 /// Creates the sign-in places an account needs. Codex also gets the user's settings
@@ -651,13 +660,10 @@ impl Folders {
         Ok((p.name.clone(), vars))
     }
 
-    /// `path` is one of the added projects.
-    pub fn has_entry(&self, path: &str) -> bool {
-        self.cfg.entries.iter().any(|e| same(&e.path, Path::new(path)))
-    }
-
-    /// The folder of a project and the account its tools run with.
-    pub fn run_place(&self, path: &str) -> Result<RunPlace> {
+    /// Opens a terminal in `path` (the folder of a .code-workspace file) with the account of
+    /// its project, so `claude` and `codex` typed there use it. Windows Terminal if there is
+    /// one, otherwise a PowerShell console.
+    pub fn open_terminal(&self, path: &str) -> Result<()> {
         let target = PathBuf::from(path);
         if !target.exists() {
             crate::bail!("{}: {path}", tr("The folder no longer exists", "La carpeta ya no existe"));
@@ -667,16 +673,9 @@ impl Folders {
             crate::bail!("{}", tr("This folder's account no longer exists: choose another in Projects", "La cuenta de esta carpeta ya no existe: elige otra en Carpetas"));
         }
         let dir = if target.is_file() { target.parent().map(Path::to_path_buf).unwrap_or_else(|| target.clone()) } else { target.clone() };
-        let extra = if is_workspace(&target) { workspace_folders(&target).into_iter().filter(|f| !within(f, &dir) && f.is_dir()).collect() } else { Vec::new() };
         let (account, vars) = self.account_env(&id)?;
-        Ok(RunPlace { dir, extra, name: display_name(&target), account_id: id, account, vars })
-    }
-
-    /// Opens a terminal in `path` (the folder of a .code-workspace file) with the account of
-    /// its project, so `claude` and `codex` typed there use it. Windows Terminal if there is
-    /// one, otherwise a PowerShell console.
-    pub fn open_terminal(&self, path: &str) -> Result<()> {
-        open_terminal_at(&self.run_place(path)?, &[])
+        let script = terminal_script(&dir, &format!("{} · {account}", display_name(&target)), &account, &vars);
+        spawn_terminal(&dir, &script).map_err(|e| format!("{}: {e}", tr("Could not open the terminal", "No se pudo abrir la terminal")).into())
     }
 
     /// A new VS Code window with no folder and this account, to sign in the first time.
@@ -726,6 +725,18 @@ impl Folders {
         out.sort_by_key(|s| std::cmp::Reverse(s.tokens));
         out.truncate(max);
         out
+    }
+
+    /// The added projects that are still there.
+    pub fn projects(&self) -> Vec<Project> {
+        let there = self.cfg.entries.iter().map(|e| &e.path).filter(|p| p.exists());
+        there
+            .map(|p| {
+                let dir = if p.is_file() { p.parent().unwrap_or(p) } else { p }.to_path_buf();
+                let more: Vec<PathBuf> = if is_workspace(p) { workspace_folders(p).into_iter().filter(|f| !within(f, &dir) && f.is_dir()).collect() } else { Vec::new() };
+                Project::new(display_name(p), std::iter::once(dir).chain(more).collect())
+            })
+            .collect()
     }
 
     /// A copy with only the folder list (to run git without holding the real one).
@@ -986,16 +997,13 @@ mod tests {
     fn terminal_script_sets_only_the_account_variables_and_quotes_paths() {
         let dir = Path::new(r"C:\code\it's mine");
         let vars = [("CLAUDE_CONFIG_DIR", PathBuf::from(r"C:\Users\a\.claude-cuentas\work\claude"))];
-        let s = terminal_script(dir, "it's mine · Work", "Work", &vars, &[]);
+        let s = terminal_script(dir, "it's mine · Work", "Work", &vars);
         assert!(s.starts_with("Remove-Item Env:CLAUDE_CONFIG_DIR, Env:CODEX_HOME"));
         assert!(s.contains(r"$env:CLAUDE_CONFIG_DIR = 'C:\Users\a\.claude-cuentas\work\claude'"));
         assert!(!s.contains("$env:CODEX_HOME"));
         assert!(s.contains(r"Set-Location -LiteralPath 'C:\code\it''s mine'"));
         // The normal account: no variables at all.
-        assert!(!terminal_script(dir, "x", "Normal", &[], &[]).contains("$env:"));
-        // Something to start there: every part quoted, after the account is set.
-        let s = terminal_script(dir, "x", "Work", &vars, &[r"C:\it's\codex.exe".into(), "resume".into(), "01a2".into()]);
-        assert!(s.ends_with("& 'C:\\it''s\\codex.exe' 'resume' '01a2'\n"));
+        assert!(!terminal_script(dir, "x", "Normal", &[]).contains("$env:"));
     }
 
     #[test]

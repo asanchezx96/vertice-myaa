@@ -340,6 +340,7 @@
         <section data-view="settings" class="view">
           <div class="subtabs" role="tablist" data-tabgroup="settings">
             <button class="subtab on" role="tab" data-subtab="general" data-i18n="page.settingsTabs.general"></button>
+            <button class="subtab" role="tab" data-subtab="chat" data-i18n="page.settingsTabs.chat"></button>
             <button class="subtab" role="tab" data-subtab="shortcuts" data-i18n="page.settingsTabs.shortcuts"></button>
             <button class="subtab" role="tab" data-subtab="backup" data-i18n="page.settingsTabs.backup"></button>
             <button class="subtab" role="tab" data-subtab="system" data-i18n="page.settingsTabs.system"></button>
@@ -388,6 +389,10 @@
                 </label>
               </div>
             </div>
+          </div>
+
+          <div class="subpane" data-subpane="settings:chat">
+            <div class="settings-grid scroll-y" id="chatSettings"></div>
           </div>
 
           <div class="subpane" data-subpane="settings:shortcuts">

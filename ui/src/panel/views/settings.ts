@@ -3,7 +3,16 @@ import { commands, errorText } from '../../lib/api';
 import { esc } from '../../lib/format';
 import { lang, locale, t } from '../../lib/i18n';
 import { pickerHtml } from '../../lib/picker';
-import { DEFAULT_PREFS, loadWidgetPrefs, moveTool, saveWidgetPrefs, type Tool, type WidgetPrefs } from '../../lib/widgetPrefs';
+import {
+  DEFAULT_PREFS,
+  loadWidgetPrefs,
+  moveTool,
+  saveWidgetPrefs,
+  WIDGET_PREFS_KEY,
+  withWidth,
+  type Tool,
+  type WidgetPrefs,
+} from '../../lib/widgetPrefs';
 import { $, $$, data, toast, ui } from '../state';
 
 export function renderBackup(): void {
@@ -100,6 +109,7 @@ function renderWidgetPrefs(): void {
   if (!el) return;
   const P = loadWidgetPrefs();
   const w = t.widget;
+  const width = P.widths[P.layout];
   const seg = (key: 'layout' | 'limits', opts: [string, string][]) =>
     `<div class="seg">${opts
       .map(([v, label]) => `<button type="button" data-wp-seg="${key}" data-v="${v}" class="${P[key] === v ? 'on' : ''}">${label}</button>`)
@@ -141,6 +151,7 @@ function renderWidgetPrefs(): void {
       ['columns', w.layoutColumns],
       ['rows', w.layoutRows],
     ])}</div>
+    <div class="row"><span>${w.width}</span><span class="wp-op">${width ? `<b>${width} px</b>` : ''}<button type="button" class="btn small" data-wp-auto${width ? '' : ' disabled'}>${w.widthAuto}</button></span></div>
     <div class="row wp-tools-row"><span>${w.tools}</span><div class="wp-tools">${tools}</div></div>
     ${acctPickers}
     <div class="row"><span>${w.limits}</span>${seg('limits', [
@@ -174,11 +185,16 @@ wpEl?.addEventListener('click', (e) => {
   const P = loadWidgetPrefs();
   if (ds.wpSeg === 'layout') setWidgetPrefs({ ...P, layout: ds.v === 'rows' ? 'rows' : 'columns' });
   else if (ds.wpSeg === 'limits') setWidgetPrefs({ ...P, limits: ds.v === 'text' || ds.v === 'off' ? ds.v : 'bars' });
+  else if (ds.wpAuto !== undefined) setWidgetPrefs(withWidth(P));
   else if (ds.wpMove) setWidgetPrefs(moveTool(P, ds.wpMove as Tool, ds.dir === '-1' ? -1 : 1));
   else if (ds.wpDefaults !== undefined) {
-    setWidgetPrefs({ ...DEFAULT_PREFS, order: [...DEFAULT_PREFS.order], accounts: {} });
+    setWidgetPrefs({ ...DEFAULT_PREFS, order: [...DEFAULT_PREFS.order], accounts: {}, widths: {} });
     void commands.widgetAccountsSet({});
   }
+});
+// The widget changes them too: its width and the account it shows.
+window.addEventListener('storage', (e) => {
+  if (e.key === WIDGET_PREFS_KEY) renderWidgetPrefs();
 });
 wpEl?.addEventListener('pick', (e) => {
   const p = e.target as HTMLElement;

@@ -1,62 +1,50 @@
-//! The chat window: questions to the agents already installed (Claude Code, Codex, Antigravity),
-//! asked from a project's folder with its account.
+//! The chat: one conversation where the user writes whatever comes up, and the agent works out
+//! what it is (a question, something to keep in the notes, both) and which project it is about.
 //!
-//! Every question runs the tool's own command line once and reads what it prints as it goes;
-//! the next question resumes the same conversation. The app has no login or API of its own here.
+//! Every message is one run of the chosen tool (cli.rs), which can read the added projects but
+//! change nothing. What it needs goes with the message: the notes (notebook.rs), the project it
+//! names and what the agents are doing (context.rs), and the last messages. Nothing is resumed,
+//! so any message may be answered by another agent, model or account. The answer ends, if there
+//! is something to keep, with the list of changes to the notes, which Vértice makes (filing.rs).
 //!
-//! The chat only reads. Each tool is held to it by its own means, not by asking the model:
-//!  - Claude Code: `--restricted` and only the tools that read and search (`--tools`);
-//!  - Codex: its read-only sandbox, with nothing to approve;
-//!  - Antigravity: deny rules for this run (its plan mode does not stop a write).
-//!
-//! There is one conversation per project, agent and account, kept in chats.json.
-use std::collections::{BTreeMap, HashMap};
-use std::io::{BufRead, BufReader, Read, Write};
+//! What cannot be placed with confidence is not guessed: it becomes a question, kept until the
+//! user finishes. Messages can be sent while the ones before are being answered.
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
+use chrono::{Duration, NaiveDate};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
+use crate::cli::{self, hidden, kill_tree, ChatAgent, ChatStep, Live, Place, StepKind};
+use crate::context;
 use crate::engine::{lock, Core};
-use crate::folders::{in_path, RunPlace};
-use crate::i18n::tr;
-use crate::paths;
-use crate::util::{now_ms, read_json, str_at, write_atomic, Result};
+use crate::filing::{self, log_folder, parse_day, raw, rules_note, shown, weekday, NoteChange, NoteKnown, Touched};
+use crate::folders::{folder_name, Project};
+use crate::i18n::{es, tr};
+use crate::notebook::{self, Note};
+use crate::speech::{is_audio, Speech, SpeechView};
+use crate::util::{now_ms, write_atomic, Result};
 
-/// Kept per conversation / conversations kept (the oldest go first).
-const MAX_MESSAGES: usize = 100;
-const MAX_CHATS: usize = 60;
-const MAX_QUESTION: usize = 100_000;
+const MAX_MESSAGES: usize = 150;
+const MAX_TEXT: usize = 60_000;
+/// What is sent of the notes and of the projects named, in bytes.
+const DIGEST_MAX: usize = 70_000;
+const MAPS_MAX: usize = 30_000;
+/// What is sent of the conversation: messages and bytes.
+const BEFORE: usize = 10;
+const BEFORE_MAX: usize = 14_000;
+/// Changes that can be undone.
+const MAX_UNDO: usize = 25;
 /// The page is told about new text at most this often.
-const EMIT_EVERY: Duration = Duration::from_millis(80);
-/// A tool that has answered gets this long to close by itself.
-const EXIT_WAIT: Duration = Duration::from_secs(5);
+const EMIT_EVERY: std::time::Duration = std::time::Duration::from_millis(80);
 
-/// Deny rules win over the user's own settings; they last for this run only.
-const AGY_READ_ONLY: &str = r#"{"permissions":{"deny":["write_file(*)","command(*)","mcp(*)","execute_url(*)","download_url(*)"]}}"#;
-
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, specta::Type)]
-#[serde(rename_all = "lowercase")]
-pub enum ChatAgent {
-    Claude,
-    Codex,
-    Gemini,
-}
-
-/// Which conversation: the page always sends all of it.
-#[derive(Deserialize, Clone, Debug, specta::Type)]
-pub struct ChatTarget {
-    pub agent: ChatAgent,
-    /// Path of an added project; "" = no project.
-    pub project: String,
-    /// Account id, only looked at without a project (a project has its own account).
-    pub account: String,
-}
+// ---------------- what the page sees ----------------
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, specta::Type)]
 #[serde(rename_all = "lowercase")]
@@ -66,762 +54,1018 @@ pub enum ChatRole {
     Error,
 }
 
+/// A question for the end.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
+pub struct ChatDoubt {
+    pub id: i64,
+    pub note: String,
+    pub question: String,
+    pub options: Vec<String>,
+    /// Day of the notes it comes from: its answer is filed with them.
+    pub day: String,
+    /// The user left it for another time.
+    pub left: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, specta::Type)]
 pub struct ChatMessage {
+    pub id: i64,
     pub role: ChatRole,
     pub text: String,
     pub at: i64,
+    pub changes: Vec<NoteChange>,
+    pub known: Vec<NoteKnown>,
+    /// How many questions it left for the end.
+    pub doubts: u32,
+    /// Its changes can be undone.
+    pub can_undo: bool,
+    pub undone: bool,
     /// The user stopped this answer.
-    #[serde(default)]
     pub stopped: bool,
+    /// What failed can be tried again.
+    pub can_retry: bool,
+    /// It failed for something that is set up in Settings.
+    pub settings: bool,
 }
 
-#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug, specta::Type)]
-#[serde(rename_all = "lowercase")]
-pub enum StepKind {
-    Read,
-    Search,
-    Run,
-    Web,
-    Note,
-    Other,
-}
-
-/// What the agent is doing right now.
-#[derive(Serialize, Clone, PartialEq, Debug, specta::Type)]
-pub struct ChatStep {
-    pub kind: StepKind,
-    pub detail: String,
+#[derive(Serialize, Clone, Debug, specta::Type)]
+pub struct NotesPlace {
+    pub path: String,
+    pub name: String,
+    pub obsidian: bool,
 }
 
 #[derive(Serialize, Clone, Debug, specta::Type)]
 pub struct ChatView {
-    pub key: String,
+    /// A later one has a higher number: they may arrive out of order.
+    pub n: i64,
+    /// Where the notes are kept; none until the user chooses.
+    pub place: Option<NotesPlace>,
+    /// Folders of notes found on this computer to choose from.
+    pub found: Vec<NotesPlace>,
     pub messages: Vec<ChatMessage>,
+    pub doubts: Vec<ChatDoubt>,
+    /// The user is finishing: it is time to ask what was left.
+    pub ending: bool,
     pub busy: bool,
-    /// The answer so far, while busy.
+    /// The answer so far and what the agent is doing, while busy.
     pub partial: String,
     pub step: Option<ChatStep>,
+    /// Waiting for their turn.
+    pub queued: u32,
+    /// Recordings waiting for something to transcribe them with.
+    pub waiting: u32,
+    /// Something was filed since the user last finished.
+    pub open: bool,
+    pub speech: SpeechView,
 }
 
-/// The `chat` event: how the answer of a conversation is going. With `busy` false it ended and
-/// the page reads the conversation again.
+/// The `chat` event: something changed, and this is how everything is now.
 #[derive(Serialize, Clone, specta::Type, tauri_specta::Event)]
 #[tauri_specta(event_name = "chat")]
-pub struct ChatEvent {
-    pub key: String,
-    pub busy: bool,
+pub struct ChatEvent(pub ChatView);
+
+/// The `chat-live` event: how the answer on its way is going.
+#[derive(Serialize, Clone, specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "chat-live")]
+pub struct ChatLive {
     pub partial: String,
     pub step: Option<ChatStep>,
 }
 
-#[derive(Serialize, Clone, Debug, specta::Type)]
-pub struct ChatAgentInfo {
-    pub id: ChatAgent,
-    pub name: String,
-    pub installed: bool,
+/// Who answers.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
+pub struct ChatBy {
+    pub agent: ChatAgent,
+    pub account: String,
+    /// "" = the tool's own.
+    pub model: String,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
-pub struct ChatModel {
-    pub id: String,
-    pub name: String,
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, specta::Type)]
+pub struct ChatAnswer {
+    pub id: i64,
+    pub text: String,
 }
 
-// ---------------- the installed tools ----------------
+// ---------------- what is kept ----------------
 
-/// Numbers in a name, to sort versions ("26.1215.1" after "26.930.2").
-fn version_key(name: &str) -> Vec<u64> {
-    name.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect()
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+enum Work {
+    Message(String),
+    /// What the user answered to the questions, each with its note.
+    Answers(Vec<(ChatDoubt, String)>),
+    Audio(PathBuf),
 }
 
-/// The program a VS Code extension carries, from its newest version.
-fn in_extension(prefix: &str, sub: &str) -> Option<PathBuf> {
-    let dir = paths::get().claude_dir.parent()?.join(".vscode").join("extensions");
-    let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().to_lowercase().starts_with(prefix))
-        .map(|e| e.path().join(sub))
-        .filter(|p| p.is_file())
-        .collect();
-    found.sort_by_key(|p| version_key(&p.to_string_lossy()));
-    found.pop()
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct Job {
+    by: ChatBy,
+    work: Work,
+    /// The message with what the user wrote.
+    message: i64,
+    /// It was written with the questions of the end on screen: it may answer them.
+    asked: bool,
 }
 
-impl ChatAgent {
-    const ALL: [ChatAgent; 3] = [ChatAgent::Claude, ChatAgent::Codex, ChatAgent::Gemini];
-
-    fn id(self) -> &'static str {
-        match self {
-            ChatAgent::Claude => "claude",
-            ChatAgent::Codex => "codex",
-            ChatAgent::Gemini => "gemini",
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            ChatAgent::Claude => "Claude Code",
-            ChatAgent::Codex => "Codex",
-            ChatAgent::Gemini => "Gemini (Antigravity)",
-        }
-    }
-
-    /// The tool's program: the command line if there is one, otherwise the one its VS Code
-    /// extension carries.
-    fn exe(self) -> Option<PathBuf> {
-        match self {
-            ChatAgent::Claude => in_path(&["claude.exe", "claude.cmd"]).or_else(|| in_extension("anthropic.claude-code-", r"resources\native-binary\claude.exe")),
-            ChatAgent::Codex => in_path(&["codex.exe", "codex.cmd"]).or_else(|| in_extension("openai.chatgpt-", r"bin\windows-x86_64\codex.exe")),
-            ChatAgent::Gemini => in_path(&["agy.exe"]).or_else(|| paths::get().claude_dir.parent().map(|h| h.join(r".gemini\bin\agy.exe")).filter(|p| p.is_file())),
-        }
-    }
-
-    fn need_exe(self) -> Result<PathBuf> {
-        self.exe().ok_or_else(|| format!("{}: {}", self.name(), tr("not found on this computer", "no está en este equipo")).into())
-    }
+/// How to take back the changes of a message.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct Undo {
+    id: i64,
+    /// Day of the notes, whose record says it was undone.
+    day: String,
+    files: Vec<Touched>,
 }
 
-pub fn agents() -> Vec<ChatAgentInfo> {
-    ChatAgent::ALL.iter().map(|&a| ChatAgentInfo { id: a, name: a.name().into(), installed: a.exe().is_some() }).collect()
-}
-
-/// `cmd` without a console window.
-fn hidden(cmd: &mut Command) -> &mut Command {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    cmd
-}
-
-/// Lines of `agy models`: "id<tab>Name".
-fn parse_agy_models(out: &str) -> Vec<ChatModel> {
-    out.lines()
-        .filter_map(|l| l.split_once('\t'))
-        .map(|(id, name)| ChatModel { id: id.trim().into(), name: name.trim().into() })
-        .filter(|m| valid_model(&m.id) && !m.name.is_empty())
-        .collect()
-}
-
-/// Codex's own list (models_cache.json), the ones it shows.
-fn codex_models(v: &Value) -> Vec<ChatModel> {
-    let list = v["models"].as_array().cloned().unwrap_or_default();
-    list.iter()
-        .filter(|m| m["visibility"] == "list")
-        .filter_map(|m| {
-            let id = m["slug"].as_str()?;
-            Some(ChatModel { id: id.into(), name: m["display_name"].as_str().unwrap_or(id).into() })
-        })
-        .filter(|m| valid_model(&m.id))
-        .collect()
-}
-
-/// Models to choose from, besides the tool's default.
-pub fn models(agent: ChatAgent) -> Vec<ChatModel> {
-    match agent {
-        // Aliases: Claude Code turns each into the latest model of its kind.
-        ChatAgent::Claude => ["Sonnet", "Opus", "Haiku", "Fable"].iter().map(|n| ChatModel { id: n.to_lowercase(), name: (*n).into() }).collect(),
-        ChatAgent::Codex => read_json(&paths::get().codex_dir.join("models_cache.json")).map(|v| codex_models(&v)).unwrap_or_default(),
-        ChatAgent::Gemini => {
-            // It asks its server: once per run of the app is enough.
-            static LIST: Mutex<Vec<ChatModel>> = Mutex::new(Vec::new());
-            let mut list = lock(&LIST);
-            if list.is_empty() {
-                if let Some(out) = agent.exe().and_then(|exe| hidden(Command::new(exe).arg("models").stdin(Stdio::null())).output().ok()) {
-                    *list = parse_agy_models(&String::from_utf8_lossy(&out.stdout));
-                }
-            }
-            list.clone()
-        }
-    }
-}
-
-fn valid_model(m: &str) -> bool {
-    !m.is_empty() && m.len() <= 80 && !m.starts_with('-') && m.chars().all(|c| c.is_ascii_alphanumeric() || "._:-[]/".contains(c))
-}
-
-fn valid_session(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 80 && !s.starts_with('-') && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-}
-
-// ---------------- what each tool is run with ----------------
-
-/// What the agent is told about where it is answering. One line without quotes: it travels as
-/// an argument, and a .cmd cannot take more.
-fn intro(place: &RunPlace, project: bool) -> String {
-    let mut s = String::from(
-        "You are answering in a small chat window on the desktop. Keep answers short and direct, in the language of the question, in Markdown. \
-         This chat is read-only: do not try to change files or settings. ",
-    );
-    if project {
-        s += "Look at the files of the project in the current folder when the question is about it, and name files by their path inside the project. \
-              If a change is needed, say what you would change; the user can continue this conversation in a terminal with the >_ button of the chat.";
-        if !place.extra.is_empty() {
-            s += &format!(" The project also has these folders: {}.", place.extra.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("; "));
-        }
-    } else {
-        s += "No project is chosen: answer from what you know, and search the web if you can and it helps.";
-    }
-    s
-}
-
-struct Ask<'a> {
-    agent: ChatAgent,
-    place: &'a RunPlace,
-    project: bool,
-    model: &'a str,
-    /// Conversation to resume, "" for a new one.
-    session: &'a str,
-    question: &'a str,
-}
-
-/// The arguments and what goes in through stdin.
-fn command_line(a: &Ask) -> (Vec<String>, String) {
-    let intro = intro(a.place, a.project);
-    let mut args: Vec<String> = Vec::new();
-    let mut add = |xs: &[&str]| args.extend(xs.iter().map(|x| x.to_string()));
-    let extra: Vec<String> = a.place.extra.iter().map(|p| p.display().to_string()).collect();
-    match a.agent {
-        ChatAgent::Claude => {
-            add(&["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--restricted", "--strict-mcp-config"]);
-            add(&["--tools", if a.project { "Read,Grep,Glob,WebSearch" } else { "WebSearch" }, "--allowedTools", "WebSearch"]);
-            add(&["--append-system-prompt", &intro]);
-            if !a.model.is_empty() {
-                add(&["--model", a.model]);
-            }
-            if !a.session.is_empty() {
-                add(&["--resume", a.session]);
-            }
-            for d in &extra {
-                add(&["--add-dir", d]);
-            }
-            (args, a.question.to_string())
-        }
-        ChatAgent::Codex => {
-            // Values that are not TOML are taken as plain text: no quotes to get wrong.
-            add(&["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "-c", "approval_policy=never"]);
-            add(&["-c", &format!("developer_instructions={intro}")]);
-            if !a.model.is_empty() {
-                add(&["--model", a.model]);
-            }
-            if !a.session.is_empty() {
-                add(&["resume", a.session]);
-            }
-            add(&["-"]);
-            (args, a.question.to_string())
-        }
-        ChatAgent::Gemini => {
-            // Its own server: stopping an answer must not take down the shared one.
-            add(&["--no-server", "--settings", AGY_READ_ONLY, "--input-format", "stream-json", "--output-format", "stream-json"]);
-            if !a.model.is_empty() {
-                add(&["--model", a.model]);
-            }
-            if !a.session.is_empty() {
-                add(&["--conversation", a.session]);
-            }
-            for d in &extra {
-                add(&["--add-dir", d]);
-            }
-            // It has no option for instructions: they go before the first question.
-            let text = if a.session.is_empty() { format!("{intro}\n\n---\n\n{}", a.question) } else { a.question.to_string() };
-            (args, format!("{}\n", json!({ "event": "user", "message": { "content": text } })))
-        }
-    }
-}
-
-/// The tool itself, on the same conversation, for a terminal.
-fn resume_line(agent: ChatAgent, exe: &Path, session: &str) -> Vec<String> {
-    let mut v = vec![exe.display().to_string()];
-    // The Codex inside the VS Code extension is not a whole installation: without this its
-    // terminal interface refuses to start.
-    if agent == ChatAgent::Codex && exe.components().any(|c| c.as_os_str() == "extensions") {
-        v.push("--no-daemon".into());
-    }
-    if valid_session(session) {
-        v.push(
-            match agent {
-                ChatAgent::Claude => "--resume",
-                ChatAgent::Codex => "resume",
-                ChatAgent::Gemini => "--conversation",
-            }
-            .into(),
-        );
-        v.push(session.into());
-    }
-    v
-}
-
-// ---------------- what each tool prints ----------------
-
-#[derive(PartialEq, Debug)]
-enum Ev {
-    Session(String),
-    /// Another message starts: the text before it was a comment on the way.
-    Fresh,
-    Text(String),
-    Step(ChatStep),
-    /// The answer is complete; the text is the final one, "" to keep what was read.
-    Done(String),
-    Fail(String),
-    /// A problem that may be recovered from: only shown if there is no answer.
-    Warn(String),
-}
-
-/// Reads the output of one run, line by line.
-struct Parser {
-    agent: ChatAgent,
-    /// Antigravity: the step the last text belongs to.
-    step: i64,
-}
-
-fn clip(s: &str, max: usize) -> String {
-    let line = s.trim().lines().next().unwrap_or("").trim();
-    if line.chars().count() <= max {
-        line.to_string()
-    } else {
-        format!("{}…", line.chars().take(max).collect::<String>())
-    }
-}
-
-fn step(kind: StepKind, detail: &str) -> Ev {
-    Ev::Step(ChatStep { kind, detail: clip(detail, 160) })
-}
-
-/// Codex runs everything through PowerShell: only the command it wrote is of interest.
-fn inner_command(cmd: &str) -> &str {
-    let c = cmd.split_once(" -Command ").map_or(cmd, |(_, c)| c).trim();
-    [('"', '"'), ('\'', '\'')].iter().find_map(|&(a, b)| c.strip_prefix(a)?.strip_suffix(b)).unwrap_or(c)
-}
-
-impl Parser {
-    fn new(agent: ChatAgent) -> Self {
-        Parser { agent, step: -1 }
-    }
-
-    fn line(&mut self, line: &str) -> Vec<Ev> {
-        let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { return Vec::new() };
-        match self.agent {
-            ChatAgent::Claude => claude_line(&v),
-            ChatAgent::Codex => codex_line(&v),
-            ChatAgent::Gemini => self.agy_line(&v),
-        }
-    }
-
-    fn agy_line(&mut self, v: &Value) -> Vec<Ev> {
-        let mut out = Vec::new();
-        match v["event"].as_str() {
-            Some("init") => out.extend(v["conversation_id"].as_str().map(|s| Ev::Session(s.into()))),
-            Some("step_update") => {
-                let u = &v["step_update"];
-                match u["step_type"].as_str() {
-                    Some("agent_response") => {
-                        let n = u["step_index"].as_i64().unwrap_or(0);
-                        if let Some(t) = u["text_delta"].as_str().filter(|t| !t.is_empty()) {
-                            if n != self.step {
-                                self.step = n;
-                                out.push(Ev::Fresh);
-                            }
-                            out.push(Ev::Text(t.into()));
-                        }
-                    }
-                    Some("tool") if u["state"] == "ACTIVE" => {
-                        let name = u["tool_name"].as_str().unwrap_or("");
-                        let p = &u["tool_info"]["parameters"];
-                        let arg = |keys: &[&str]| keys.iter().find_map(|k| p[*k].as_str()).unwrap_or("").to_string();
-                        out.push(match name {
-                            "read_file" | "view_file" | "list_dir" => step(StepKind::Read, &arg(&["Path", "AbsolutePath", "DirectoryPath"])),
-                            "grep_search" | "find_by_name" => step(StepKind::Search, &arg(&["Query", "Pattern"])),
-                            "search_web" | "read_url_content" | "read_url" => step(StepKind::Web, &arg(&["query", "Query", "Url"])),
-                            _ => step(StepKind::Other, name),
-                        });
-                    }
-                    _ => {}
-                }
-            }
-            Some("result") => {
-                let r = &v["result"];
-                let text = r["response"].as_str().unwrap_or("").trim().to_string();
-                out.push(if r["status"] == "SUCCESS" {
-                    Ev::Done(text)
-                } else {
-                    let why = r["error"].as_str().or_else(|| str_at(r, &["error", "message"])).map(str::to_string);
-                    Ev::Fail(why.or((!text.is_empty()).then_some(text)).unwrap_or_else(|| r["status"].as_str().unwrap_or("").into()))
-                });
-            }
-            Some("error") => out.extend(v["error"].as_str().or_else(|| str_at(v, &["error", "message"])).map(|e| Ev::Warn(e.into()))),
-            _ => {}
-        }
-        out
-    }
-}
-
-fn claude_line(v: &Value) -> Vec<Ev> {
-    let mut out = Vec::new();
-    // What a sub-agent says is not part of the answer.
-    if v["parent_tool_use_id"].is_string() {
-        return out;
-    }
-    match v["type"].as_str() {
-        Some("system") if v["subtype"] == "init" => out.extend(v["session_id"].as_str().map(|s| Ev::Session(s.into()))),
-        Some("stream_event") => {
-            let e = &v["event"];
-            match e["type"].as_str() {
-                Some("message_start") => out.push(Ev::Fresh),
-                Some("content_block_delta") if e["delta"]["type"] == "text_delta" => out.extend(e["delta"]["text"].as_str().map(|t| Ev::Text(t.into()))),
-                _ => {}
-            }
-        }
-        Some("assistant") => {
-            for b in v["message"]["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "tool_use") {
-                let i = |k: &str| b["input"][k].as_str().unwrap_or("");
-                out.push(match b["name"].as_str().unwrap_or("") {
-                    "Read" => step(StepKind::Read, i("file_path")),
-                    "Grep" | "Glob" => step(StepKind::Search, i("pattern")),
-                    "WebSearch" => step(StepKind::Web, i("query")),
-                    other => step(StepKind::Other, other),
-                });
-            }
-        }
-        Some("result") => {
-            let text = v["result"].as_str().unwrap_or("").trim().to_string();
-            out.push(if v["is_error"] == true {
-                let errors = v["errors"].as_array().into_iter().flatten().filter_map(|e| e.as_str()).collect::<Vec<_>>().join("\n");
-                Ev::Fail(if text.is_empty() { errors } else { text })
-            } else {
-                Ev::Done(text)
-            });
-        }
-        _ => {}
-    }
-    out
-}
-
-fn codex_line(v: &Value) -> Vec<Ev> {
-    let item = &v["item"];
-    let mut out = Vec::new();
-    match (v["type"].as_str(), item["type"].as_str()) {
-        (Some("thread.started"), _) => out.extend(v["thread_id"].as_str().map(|s| Ev::Session(s.into()))),
-        (Some("item.started"), Some("command_execution")) => out.push(step(StepKind::Run, inner_command(item["command"].as_str().unwrap_or("")))),
-        (Some("item.started" | "item.completed"), Some("web_search")) => out.push(step(StepKind::Web, item["query"].as_str().unwrap_or(""))),
-        (Some("item.completed"), Some("agent_message")) => {
-            let text = item["text"].as_str().unwrap_or("");
-            if item["phase"] == "commentary" {
-                out.push(step(StepKind::Note, text));
-            } else {
-                out.extend([Ev::Fresh, Ev::Text(text.into())]);
-            }
-        }
-        (Some("turn.completed"), _) => out.push(Ev::Done(String::new())),
-        (Some("turn.failed"), _) => out.push(Ev::Fail(str_at(v, &["error", "message"]).unwrap_or("").into())),
-        // Also sent while it reconnects.
-        (Some("error"), _) => out.extend(v["message"].as_str().map(|m| Ev::Warn(m.into()))),
-        _ => {}
-    }
-    out
-}
-
-// ---------------- conversations ----------------
-
-#[derive(Serialize, Deserialize, Clone, Default)]
+#[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
-struct Chat {
-    /// The tool's own id of the conversation, to resume it.
-    session: String,
+struct Saved {
+    place: String,
     messages: Vec<ChatMessage>,
+    doubts: Vec<ChatDoubt>,
+    /// What is waiting or being done: if the app closes, it is offered again.
+    queue: VecDeque<Job>,
+    failed: Vec<(i64, Job)>,
+    waiting: Vec<(ChatBy, PathBuf)>,
+    #[serde(skip)]
+    ending: bool,
+    /// The message that closed the last session of notes.
+    ended: i64,
+    undo: Vec<Undo>,
+    last_id: i64,
 }
 
-impl Chat {
-    fn push(&mut self, role: ChatRole, text: String, stopped: bool) {
-        self.messages.push(ChatMessage { role, text, at: now_ms(), stopped });
-        let over = self.messages.len().saturating_sub(MAX_MESSAGES);
-        self.messages.drain(..over);
-    }
-    fn last_at(&self) -> i64 {
-        self.messages.last().map_or(0, |m| m.at)
-    }
-}
-
-/// An answer on its way.
 #[derive(Default)]
-struct Run {
-    pid: u32,
+struct Now {
+    busy: bool,
     partial: String,
     step: Option<ChatStep>,
+    pid: u32,
     stopped: bool,
 }
 
-#[derive(Default)]
-struct Inner {
-    chats: BTreeMap<String, Chat>,
-    runs: HashMap<String, Run>,
-}
-
-pub struct Chats {
+pub struct Chat {
     file: PathBuf,
-    /// Where the questions without a project run: an empty folder.
-    general: PathBuf,
-    inner: Mutex<Inner>,
+    /// Where the tools run: an empty folder.
+    dir: PathBuf,
+    saved: Mutex<Saved>,
+    now: Mutex<Now>,
+    views: AtomicI64,
 }
 
-/// Everything a conversation needs, worked out from what the page sent.
-struct Spot {
-    key: String,
-    place: RunPlace,
-    project: bool,
+// ---------------- what the agent is told ----------------
+
+const SYSTEM: &str = "You are the assistant behind a small chat window on the desktop. The user writes there whatever comes up: notes to keep, questions about their projects, their notes or their agents, or about anything else. You work out which it is and which project it is about, and give what is asked. You can read and search but not change anything: the app files the notes the way your answer says.";
+
+const RULES: &str = r#"How to answer the message at the end.
+
+Work out by yourself what it is; one message may be several things, each treated in its own way. Never ask whether it is a note or a question, or which project it is about, when the message, the conversation, the notes or the list of projects tell it.
+- Something they want to know: answer it in Markdown, short and direct, in the language of the user. About a project, look at its files before answering: go straight to the ones that matter with its map, if it is above, and name them by their path inside the project. About the notes (what is left to do, what was agreed, what there is for a day), the notes above are enough. About the agents, what is said of them above. About something recent, search the web. The rest, from what you know.
+- Something to keep (a task, a reminder, an idea, a requirement, a fault, an agreement, something that was done or has changed): file it as said below. Use no tool for it: all you need is here. If they ask you to change a project yourself, file it as a task and say in one line that it is noted, not done: nothing can be changed from here.
+
+To file, end the answer with one block and nothing after it:
+<notes>{"changes":[
+  {"op":"task","file":"path","section":"Heading > Inner heading","top":false,"text":"- [ ] ...","project":""},
+  {"op":"note","file":"path","section":"","text":"- ...","project":""},
+  {"op":"edit","file":"path","old":"existing line","new":"the line after the change"},
+  {"op":"move","file":"path","to":"new path"}],
+ "known":[{"file":"path","text":"the line that already says it","done":false}],
+ "doubts":[{"note":"what the user wrote about it","question":"...","options":["best guess","..."]}],
+ "answered":[],"end":false,"date":""}</notes>
+The app does what it says and shows the user where each thing went. So do not repeat it outside the block, and never say that something is filed without a block. With nothing else to say, the answer is the block alone. A question by itself files nothing: then there is no block.
+
+How to fill the block:
+1. Split what is to keep into separate ideas. Each one ends up in exactly one of changes, known or doubts. Never leave one out.
+2. What the user says wins: where it goes, for when, how urgent. If they state a rule for the future ("from now on..."), also write it in the note {rules} (op "note") and follow it. If that note exists, its rules win over these.
+3. Follow the order the notes already have: what their index or guide says, their sections, how their tasks are written, their language. Use the existing notes; make a new one only when nothing fits, named and placed like its neighbours. If there is no order yet, start simple: one note for tasks and one note per project or subject, in a folder per area when there are several.
+4. "task" is for something someone has to do. It goes in the list of tasks of these notes, in the section that fits. "section" is the path of headings, or of labels in bold on their own line, as they are written, from the outer to the inner one. Write it like its neighbours, usually "- [ ] ...". If it is urgent, start it with 🔴 and use "top": true.
+5. A task without a date is of today, and you do not write today's date yourself. When the user says it is for another day, put that date in the text as {date_format} and place it with that day: in the note or the section the notes have for it (that date, tomorrow, this week, later...) or, if they have none, in the list of tasks.
+6. "note" is for ideas, requirements, faults and information. It goes in the note of its project or subject. Give a "section" only when one clearly fits; otherwise leave it "" and the app puts it under the day it was noted.
+7. "edit" changes what is there: something done, a new date, a correction. "old" is the existing line, exactly as it is. Only when the user says so. To take a line to another section, "edit" it with "new":"" and add it again, whole, with "task" or "note".
+8. Before adding anything, look whether it is there. If it is, put it in "known", with "done": true when it is marked or described as done; if the user adds something new to it (a date, urgency, a detail), use "edit" on that line instead. A mention in a report or a transcript is not a task: a task the user asks for is still added.
+9. When you cannot tell with fair confidence what an idea means or where it goes, do not guess: put it in "doubts" with one short question, understandable on its own, and 2 to 4 options, best guess first (not "other": they can always write something else). They are asked when the user finishes, so leave there only what really needs them, and not what is already among the pending questions.
+10. Fix the spelling and keep the meaning, the names and the figures. Add nothing of your own.
+11. "project" is the name, as it is in the list of projects, of the one the idea is about, or of the folder inside it, when it is about its software; otherwise "".
+12. "answered" has the numbers of the pending questions that the message answers; file what they were about accordingly. "end" is true when the user says they are done or asks for the pending questions: the app then asks them, so you do not. "date" is only for when they say the notes themselves are of another day, as YYYY-MM-DD."#;
+
+const FROM_AUDIO: &str = r#"This time there is only something to file: the transcript of a recording, made by a program. It does not say who speaks and some words are wrong, above all names. Take out what is worth keeping: agreements, tasks (with who has to do them, if it is said), ideas and requirements by project, dates. Leave out small talk and what was only being thought aloud. Put nothing that is not in the transcript. Names you are not sure of go in "doubts", 6 at most.
+Also add "summary" to the block: Markdown in the language of the recording, 40 lines at most, with what was talked about, what was agreed, the tasks and who has them, and what was left to confirm."#;
+
+/// Everything that goes with a message.
+struct Prompt<'a> {
+    /// None if the user has not said where they keep them.
+    notes: Option<&'a [Note]>,
+    projects: &'a [Project],
+    /// Maps of the projects named and what the agents are doing.
+    context: &'a str,
+    machine: &'a str,
+    before: &'a str,
+    /// What the user has been talking about, to choose the notes that go.
+    about: &'a str,
+    pending: &'a [ChatDoubt],
+    /// Day of what there is to file, if it is not today.
+    day: Option<NaiveDate>,
+    today: NaiveDate,
+    what: &'a str,
+    audio: bool,
 }
 
-impl Chats {
-    pub fn load(data_dir: &Path) -> Self {
-        let file = data_dir.join("chats.json");
-        let chats = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Chats { file, general: data_dir.join("general-chat"), inner: Mutex::new(Inner { chats, runs: HashMap::new() }) }
-    }
-
-    fn save(&self, inner: &mut Inner) {
-        while inner.chats.len() > MAX_CHATS {
-            let Some(old) = inner.chats.iter().filter(|(k, _)| !inner.runs.contains_key(*k)).min_by_key(|(_, c)| c.last_at()).map(|(k, _)| k.clone()) else { break };
-            inner.chats.remove(&old);
-        }
-        let done = serde_json::to_vec(&inner.chats).map_err(|e| e.to_string()).and_then(|b| write_atomic(&self.file, &b).map_err(|e| e.to_string()));
-        if let Err(e) = done {
-            crate::util::log(format!("Could not save the chats: {e}"));
-        }
-    }
-
-    fn spot(&self, app: &AppHandle, t: &ChatTarget) -> Result<Spot> {
-        let core = app.state::<Arc<Core>>();
-        let folders = lock(&core.folders);
-        let place = if t.project.is_empty() {
-            std::fs::create_dir_all(&self.general)?;
-            // Antigravity has one login per Windows user.
-            let id = if t.agent == ChatAgent::Gemini { "" } else { t.account.as_str() };
-            let (account, vars) = folders.account_env(id)?;
-            RunPlace { dir: self.general.clone(), extra: Vec::new(), name: "Chat".into(), account_id: id.into(), account, vars }
-        } else {
-            if !folders.has_entry(&t.project) {
-                crate::bail!("{}", tr("That project is no longer in the list", "Ese proyecto ya no está en la lista"));
-            }
-            folders.run_place(&t.project)?
+impl Prompt<'_> {
+    /// In the order that changes least first.
+    fn text(&self) -> String {
+        let mut s = match self.notes {
+            None => String::new(),
+            Some([]) => "<notes_index>\n(The folder is empty: there are no notes yet.)\n</notes_index>\n".into(),
+            Some(notes) => notebook::digest(notes, &format!("{}\n{}", self.what, self.about), DIGEST_MAX, log_folder()),
         };
-        let account = if t.agent == ChatAgent::Gemini { "" } else { &place.account_id };
-        let key = format!("{}|{}|{account}", t.project.to_lowercase(), t.agent.id());
-        Ok(Spot { key, project: !t.project.is_empty(), place })
+        let mut projects = String::new();
+        for p in self.projects {
+            projects += &format!("{}: {}\n", p.name, p.dirs.iter().map(|d| d.display().to_string()).collect::<Vec<_>>().join("; "));
+            for d in &p.parts {
+                projects += &format!("  - {}: {}\n", folder_name(d), d.display());
+            }
+        }
+        s += &format!("\n<projects>\n{projects}</projects>\n{}", self.context);
+        s += &format!("<computer note=\"for when they ask what suits them to transcribe recordings, which is installed in Settings, Chat\">\n{}</computer>\n", self.machine);
+        if !self.before.is_empty() {
+            s += &format!("<conversation note=\"what was filed is already in the notes\">\n{}</conversation>\n", self.before);
+        }
+        if !self.pending.is_empty() {
+            let list: String = self.pending.iter().enumerate().map(|(i, d)| format!("{}. {} — {}\n", i + 1, d.note, d.question)).collect();
+            s += &format!("<pending_questions>\n{list}</pending_questions>\n");
+        }
+        s += &format!("\n{}\n", RULES.replace("{rules}", rules_note()).replace("{date_format}", if es() { "DD-MM-YYYY" } else { "YYYY-MM-DD" }));
+        if self.audio {
+            s += &format!("\n{FROM_AUDIO}\n");
+        }
+        if self.notes.is_none() {
+            s += "\nThe user has not said yet where they keep their notes. If there is something to file, the block is just <notes>{}</notes>: the app tells them how to choose it.\n";
+        }
+        let named = |d: NaiveDate| format!("{} {}", weekday(d), shown(d));
+        let from = self.day.unwrap_or(self.today);
+        let after: Vec<String> = (1..8).map(|n| named(from + Duration::days(n))).collect();
+        s += &format!("\nToday is {}.", named(self.today));
+        if let Some(day) = self.day.filter(|d| *d != self.today) {
+            s += &format!(" What there is to file is of {}: \"tomorrow\" and the like count from it.", named(day));
+        }
+        s += &format!(" The days after: {}.\n", after.join(", "));
+        s += &format!("\n<{0}>\n{1}\n</{0}>", if self.audio { "transcript" } else { "message" }, self.what);
+        s
+    }
+}
+
+fn today() -> NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+fn cut(s: &str, max: usize) -> String {
+    let mut out: String = s.trim().chars().take(max).collect();
+    if out.len() < s.trim().len() {
+        out.push('…');
+    }
+    out
+}
+
+impl Saved {
+    fn next(&mut self) -> i64 {
+        self.last_id = now_ms().max(self.last_id + 1);
+        self.last_id
     }
 
-    fn view(inner: &Inner, spot: &Spot) -> ChatView {
-        let run = inner.runs.get(&spot.key);
+    fn push(&mut self, role: ChatRole, text: String) -> &mut ChatMessage {
+        let id = self.next();
+        self.messages.push(ChatMessage {
+            id,
+            role,
+            text,
+            at: now_ms(),
+            changes: Vec::new(),
+            known: Vec::new(),
+            doubts: 0,
+            can_undo: false,
+            undone: false,
+            stopped: false,
+            can_retry: false,
+            settings: false,
+        });
+        let over = self.messages.len().saturating_sub(MAX_MESSAGES);
+        self.messages.drain(..over);
+        self.messages.last_mut().expect("just added")
+    }
+
+    fn fail(&mut self, why: String, job: Job) -> &mut ChatMessage {
+        let id = self.push(ChatRole::Error, why).id;
+        self.failed.push((id, job));
+        let m = self.messages.last_mut().expect("just added");
+        m.can_retry = true;
+        m
+    }
+
+    /// The last messages and what was done with them, for "that one is urgent" or "and where is
+    /// it used?". `now`: the message being answered; from it on, the user's are still waiting.
+    fn before(&self, now: i64) -> String {
+        let mut out: Vec<String> = Vec::new();
+        let mut size = 0;
+        for m in self.messages.iter().rev().filter(|m| m.role != ChatRole::User || m.id < now) {
+            let text = match m.role {
+                ChatRole::User => format!("User: {}\n", cut(&m.text, 1500)),
+                ChatRole::Agent if m.undone => "You filed something that the user has undone.\n".into(),
+                ChatRole::Agent => {
+                    let said = if m.text.is_empty() { String::new() } else { format!("You: {}\n", cut(&m.text, 2500)) };
+                    m.changes.iter().fold(said, |s, c| s + &format!("Filed in {}: {}\n", c.file, cut(&c.text, 300)))
+                }
+                ChatRole::Error => continue,
+            };
+            size += text.len();
+            if size > BEFORE_MAX || out.len() == BEFORE {
+                break;
+            }
+            out.push(text);
+        }
+        out.reverse();
+        out.concat()
+    }
+
+    /// What the last messages of the user were about, and where what they said was filed. Not the
+    /// answers: they speak of too many things.
+    fn about(&self, now: i64) -> String {
+        let last = self.messages.iter().rev().filter(|m| m.id < now).take(6);
+        last.map(|m| if m.role == ChatRole::User { cut(&m.text, 1500) } else { m.changes.iter().map(|c| format!("{} {}\n", c.file, cut(&c.text, 300))).collect() })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// What the user wrote before `now`, to know what "it" is.
+    fn last_said(&self, now: i64) -> &str {
+        self.messages.iter().rev().find(|m| m.role == ChatRole::User && m.id < now).map_or("", |m| &m.text)
+    }
+
+    /// The user is done: what is left is asked now.
+    fn finish(&mut self) {
+        self.ending = true;
+        self.doubts.iter_mut().for_each(|d| d.left = false);
+    }
+
+    /// Closes the session of notes once everything is filed and there is nothing left to ask.
+    fn settle(&mut self) {
+        if !self.ending || !self.queue.is_empty() {
+            return;
+        }
+        // Something could not be filed: it is seen to first.
+        if self.messages.last().is_some_and(|m| m.role == ChatRole::Error) {
+            self.ending = false;
+            return;
+        }
+        if self.doubts.iter().any(|d| !d.left) {
+            return;
+        }
+        self.ending = false;
+        let done: Vec<&NoteChange> = self.messages.iter().filter(|m| m.id > self.ended && !m.undone).flat_map(|m| &m.changes).collect();
+        let files: std::collections::HashSet<&str> = done.iter().map(|c| c.file.as_str()).collect();
+        let (n, f, left) = (done.len(), files.len(), self.doubts.len());
+        let mut text = match (es(), n) {
+            (true, 0) => "**Listo.** No hubo cambios en tus notas.".to_string(),
+            (false, 0) => "**Done.** Your notes did not change.".to_string(),
+            (true, _) => format!("**Listo.** {n} {} en {f} {}.", if n == 1 { "cambio" } else { "cambios" }, if f == 1 { "nota" } else { "notas" }),
+            (false, _) => format!("**Done.** {n} {} in {f} {}.", if n == 1 { "change" } else { "changes" }, if f == 1 { "note" } else { "notes" }),
+        };
+        if left > 0 {
+            text += &if es() { format!(" Preguntas pendientes: {left}.") } else { format!(" Questions left: {left}.") };
+        }
+        self.ended = self.push(ChatRole::Agent, text).id;
+    }
+}
+
+impl Chat {
+    pub fn load(data_dir: &Path) -> Self {
+        let file = data_dir.join("chat.json");
+        let mut saved: Saved = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        // The app closed with work to do: it is not repeated on its own.
+        for job in std::mem::take(&mut saved.queue) {
+            saved.fail(tr("Vértice closed before answering this.", "Vértice se cerró antes de responder esto.").into(), job);
+        }
+        Chat { file, dir: data_dir.join("general-chat"), saved: Mutex::new(saved), now: Default::default(), views: Default::default() }
+    }
+
+    fn store(&self, s: &Saved) {
+        let done = serde_json::to_vec(s).map_err(|e| e.to_string()).and_then(|b| write_atomic(&self.file, &b).map_err(|e| e.to_string()));
+        if let Err(e) = done {
+            crate::util::log(format!("Could not save the chat: {e}"));
+        }
+    }
+
+    pub fn view(&self, app: &AppHandle) -> ChatView {
+        let speech = app.state::<Speech>().view();
+        let s = lock(&self.saved);
+        let n = lock(&self.now);
+        let place = |p: &Path| NotesPlace { path: p.display().to_string(), name: folder_name(p), obsidian: notebook::is_obsidian(p) };
+        let root = PathBuf::from(&s.place);
         ChatView {
-            key: spot.key.clone(),
-            messages: inner.chats.get(&spot.key).map(|c| c.messages.clone()).unwrap_or_default(),
-            busy: run.is_some(),
-            partial: run.map(|r| r.partial.clone()).unwrap_or_default(),
-            step: run.and_then(|r| r.step.clone()),
+            n: self.views.fetch_add(1, Ordering::Relaxed),
+            place: (!s.place.is_empty() && root.is_dir()).then(|| place(&root)),
+            found: notebook::obsidian_vaults().iter().map(|p| place(p)).collect(),
+            messages: s.messages.clone(),
+            doubts: s.doubts.clone(),
+            ending: s.ending,
+            busy: n.busy,
+            partial: n.partial.clone(),
+            step: n.step.clone(),
+            queued: (s.queue.len() as u32).saturating_sub(u32::from(n.busy)),
+            waiting: s.waiting.len() as u32,
+            open: s.messages.iter().any(|m| m.id > s.ended && !m.undone && !m.changes.is_empty()),
+            speech,
         }
     }
 
-    pub fn get(&self, app: &AppHandle, t: &ChatTarget) -> Result<ChatView> {
-        let spot = self.spot(app, t)?;
-        Ok(Self::view(&lock(&self.inner), &spot))
+    pub fn push(&self, app: &AppHandle) {
+        let _ = ChatEvent(self.view(app)).emit(app);
     }
 
-    /// Asks `text`; the answer arrives with the `chat` event.
-    pub fn send(&self, app: &AppHandle, t: &ChatTarget, model: &str, text: &str) -> Result<ChatView> {
-        let text = text.trim();
-        if text.is_empty() {
-            crate::bail!("{}", tr("Write a question", "Escribe una pregunta"));
-        }
-        if text.len() > MAX_QUESTION {
-            crate::bail!("{}", tr("The question is too long", "La pregunta es demasiado larga"));
-        }
-        if !model.is_empty() && !valid_model(model) {
-            crate::bail!("{}", tr("Unknown model", "Modelo desconocido"));
-        }
-        let spot = self.spot(app, t)?;
-        let exe = t.agent.need_exe()?;
-        let mut inner = lock(&self.inner);
-        if inner.runs.contains_key(&spot.key) {
-            crate::bail!("{}", tr("Still answering the last question", "Aún responde la pregunta anterior"));
-        }
-        let chat = inner.chats.entry(spot.key.clone()).or_default();
-        let session = Some(chat.session.clone()).filter(|s| valid_session(s)).unwrap_or_default();
-        let (args, input) = command_line(&Ask { agent: t.agent, place: &spot.place, project: spot.project, model, session: &session, question: text });
-        let mut cmd = Command::new(&exe);
-        cmd.args(args).current_dir(&spot.place.dir).env_remove("CLAUDE_CONFIG_DIR").env_remove("CODEX_HOME").envs(spot.place.vars.iter().map(|(k, v)| (*k, v)));
-        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let child = hidden(&mut cmd).spawn().map_err(|e| format!("{}: {e}", tr("Could not start the agent", "No se pudo iniciar el agente")))?;
-        chat.push(ChatRole::User, text.to_string(), false);
-        inner.runs.insert(spot.key.clone(), Run { pid: child.id(), ..Default::default() });
-        self.save(&mut inner);
-        let view = Self::view(&inner, &spot);
-        drop(inner);
-        let (app, agent) = (app.clone(), t.agent);
-        std::thread::spawn(move || answer(&app, agent, &spot.key, child, input));
-        Ok(view)
+    fn edit<T>(&self, f: impl FnOnce(&mut Saved) -> Result<T>) -> Result<T> {
+        let mut s = lock(&self.saved);
+        let r = f(&mut s)?;
+        self.store(&s);
+        Ok(r)
     }
 
-    /// Stops the answer on its way, keeping what was written.
-    pub fn stop(&self, app: &AppHandle, t: &ChatTarget) -> Result<()> {
-        let spot = self.spot(app, t)?;
-        // The lock is held until the kill: the process cannot end and leave its id to another.
-        let mut inner = lock(&self.inner);
-        if let Some(run) = inner.runs.get_mut(&spot.key) {
-            run.stopped = true;
-            kill_tree(run.pid);
+    // ---------- where the notes are ----------
+
+    fn root(&self) -> Result<PathBuf> {
+        let p = PathBuf::from(&lock(&self.saved).place);
+        if p.as_os_str().is_empty() {
+            crate::bail!("{}", tr("To keep notes, choose first where, in Settings › Chat", "Para guardar notas, elige antes dónde, en Ajustes › Chat"));
+        }
+        if !p.is_dir() {
+            let why = tr("The folder of your notes is not there. Choose it in Settings › Chat", "La carpeta de tus notas no está. Elígela en Ajustes › Chat");
+            crate::bail!("{why}: {}", p.display());
+        }
+        Ok(p)
+    }
+
+    /// Keeps the notes in `path` from now on.
+    pub fn set_place(&self, path: &Path) -> Result<()> {
+        if !path.is_dir() || path.parent().is_none() {
+            crate::bail!("{}", tr("Choose a folder", "Elige una carpeta"));
+        }
+        let path = path.display().to_string();
+        self.edit(|s| {
+            if s.place != path {
+                if !s.queue.is_empty() {
+                    crate::bail!("{}", tr("Wait until the chat has answered", "Espera a que el chat termine de responder"));
+                }
+                // What is waiting belongs to the notes of the other folder.
+                s.undo.clear();
+                s.messages.iter_mut().for_each(|m| m.can_undo = false);
+                s.place = path;
+            }
+            Ok(())
+        })
+    }
+
+    /// Makes a folder for the notes in `documents` and keeps them there.
+    pub fn new_place(&self, documents: &Path) -> Result<()> {
+        let dir = documents.join(tr("Notes", "Notas"));
+        std::fs::create_dir_all(&dir)?;
+        self.set_place(&dir)
+    }
+
+    /// Opens a note where it is read: in Obsidian if it is one of its folders, otherwise with
+    /// the program Windows has for it.
+    pub fn open_note(&self, rel: &str) -> Result<()> {
+        let root = self.root()?;
+        let target = if rel.is_empty() {
+            root.clone()
+        } else {
+            notebook::place(&root, rel).map(|p| p.0).filter(|p| p.is_file()).ok_or(tr("That note is no longer there", "Esa nota ya no está ahí"))?
+        };
+        if notebook::is_obsidian(&root) {
+            let url: String =
+                target.to_string_lossy().bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+            hidden(Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", &format!("obsidian://open?path={url}")])).spawn()?;
+        } else {
+            Command::new("explorer.exe").arg(target).spawn()?;
         }
         Ok(())
     }
 
-    /// Starts over: the next question opens a new conversation. The old one stays in the
-    /// tool's own history.
-    pub fn clear(&self, app: &AppHandle, t: &ChatTarget) -> Result<ChatView> {
-        let spot = self.spot(app, t)?;
-        let mut inner = lock(&self.inner);
-        if inner.runs.contains_key(&spot.key) {
-            crate::bail!("{}", tr("Stop the answer first", "Detén antes la respuesta"));
+    // ---------- what the user does ----------
+
+    pub fn send(&self, app: &AppHandle, by: ChatBy, text: &str) -> Result<()> {
+        let text = text.trim();
+        if text.is_empty() || text.len() > MAX_TEXT {
+            crate::bail!("{}", if text.is_empty() { tr("Write something", "Escribe algo") } else { tr("The message is too long", "El mensaje es demasiado largo") });
         }
-        if inner.chats.remove(&spot.key).is_some() {
-            self.save(&mut inner);
-        }
-        Ok(Self::view(&inner, &spot))
+        self.add(app, by, Work::Message(text.into()), text.into())
     }
 
-    /// Continues the conversation in a terminal, where the tool has its usual permissions.
-    pub fn terminal(&self, app: &AppHandle, t: &ChatTarget) -> Result<()> {
-        let spot = self.spot(app, t)?;
-        let exe = t.agent.need_exe()?;
-        let session = lock(&self.inner).chats.get(&spot.key).map(|c| c.session.clone()).unwrap_or_default();
-        crate::folders::open_terminal_at(&spot.place, &resume_line(t.agent, &exe, &session))
-    }
-}
-
-/// Ends a process and the ones it started (Codex runs commands through PowerShell).
-fn kill_tree(pid: u32) {
-    let _ = hidden(Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())).status();
-}
-
-/// The last lines of what a program writes to stderr.
-fn collect_stderr(child: &mut Child) -> Arc<Mutex<String>> {
-    let out = Arc::new(Mutex::new(String::new()));
-    if let Some(err) = child.stderr.take() {
-        let out = out.clone();
-        std::thread::spawn(move || {
-            let mut r = BufReader::new(err);
-            let mut buf = Vec::new();
-            while r.read_until(b'\n', &mut buf).is_ok_and(|n| n > 0) {
-                let mut o = lock(&out);
-                o.push_str(&String::from_utf8_lossy(&buf));
-                if o.len() > 4000 {
-                    let cut = (o.len() - 2000..o.len()).find(|&i| o.is_char_boundary(i)).unwrap_or(0);
-                    o.drain(..cut);
+    /// Recordings to turn into text and file what they say.
+    pub fn audio(&self, app: &AppHandle, by: ChatBy, files: Vec<PathBuf>) -> Result<()> {
+        self.root()?;
+        let files: Vec<PathBuf> = files.into_iter().filter(|f| is_audio(f) && f.is_file()).collect();
+        if files.is_empty() {
+            crate::bail!("{}", tr("That is not a recording Vértice can read", "Eso no es una grabación que Vértice pueda leer"));
+        }
+        if !app.state::<Speech>().ready() {
+            return self.edit(|s| {
+                for f in files {
+                    if !s.waiting.iter().any(|w| w.1 == f) {
+                        s.waiting.push((by.clone(), f));
+                    }
                 }
-                buf.clear();
-            }
-        });
+                Ok(())
+            });
+        }
+        for f in files {
+            let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            self.add(app, by.clone(), Work::Audio(f), format!("🎙 {name}"))?;
+        }
+        Ok(())
     }
-    out
-}
 
-/// Follows one run of the tool until it ends, telling the page as it goes.
-fn answer(app: &AppHandle, agent: ChatAgent, key: &str, mut child: Child, input: String) {
-    let chats = app.state::<Chats>();
-    let stderr = collect_stderr(&mut child);
-    if let Some(mut stdin) = child.stdin.take() {
-        // Its own thread: a tool that writes before reading everything must not block us.
-        std::thread::spawn(move || {
-            let _ = stdin.write_all(input.as_bytes());
-        });
+    /// There is something to transcribe with: the recordings that were waiting go on.
+    pub fn go_on(&self, app: &AppHandle) -> Result<()> {
+        for (by, file) in self.edit(|s| Ok(std::mem::take(&mut s.waiting)))? {
+            // It may have been deleted meanwhile.
+            if let Err(e) = self.audio(app, by, vec![file.clone()]) {
+                crate::util::log(format!("Chat: {}: {}", file.display(), e.0));
+            }
+        }
+        Ok(())
     }
-    let mut parser = Parser::new(agent);
-    let mut fail: Option<String> = None;
-    let mut warn = String::new();
-    let mut ended = false;
-    let mut last = Instant::now();
-    if let Some(stdout) = child.stdout.take() {
-        let mut r = BufReader::new(stdout);
-        let mut buf = Vec::new();
-        while !ended {
-            buf.clear();
-            if !r.read_until(b'\n', &mut buf).is_ok_and(|n| n > 0) {
+
+    /// Forgets the recordings that were waiting.
+    pub fn drop_waiting(&self) -> Result<()> {
+        self.edit(|s| {
+            s.waiting.clear();
+            Ok(())
+        })
+    }
+
+    /// The user is done: what was not clear is asked and, when nothing is left, it says what
+    /// was filed.
+    pub fn finish(&self) -> Result<()> {
+        self.edit(|s| {
+            s.finish();
+            s.settle();
+            Ok(())
+        })
+    }
+
+    /// What the user answers to the questions kept for the end. An empty answer drops the note;
+    /// `leave`: the ones without an answer stay for another time.
+    pub fn answer(&self, app: &AppHandle, by: ChatBy, answers: Vec<ChatAnswer>, leave: bool) -> Result<()> {
+        let kept: Vec<(ChatDoubt, String)> = self.edit(|s| {
+            let given: Vec<(ChatDoubt, String)> = answers.iter().filter_map(|a| s.doubts.iter().find(|d| d.id == a.id).map(|d| (d.clone(), a.text.trim().to_string()))).collect();
+            s.doubts.retain(|d| !given.iter().any(|g| g.0.id == d.id));
+            if leave {
+                s.doubts.iter_mut().for_each(|d| d.left = true);
+            }
+            let kept: Vec<_> = given.into_iter().filter(|g| !g.1.is_empty()).collect();
+            if kept.is_empty() {
+                s.settle();
+            }
+            Ok(kept)
+        })?;
+        // Each one goes with the notes of its day: a recording may be of another.
+        let mut days: Vec<&str> = kept.iter().map(|k| k.0.day.as_str()).collect();
+        days.sort_unstable();
+        days.dedup();
+        for day in days {
+            let list: Vec<_> = kept.iter().filter(|k| k.0.day == day).cloned().collect();
+            let text = list.iter().map(|(d, a)| format!("{}\n→ {a}", d.note)).collect::<Vec<_>>().join("\n\n");
+            self.add(app, by.clone(), Work::Answers(list), text)?;
+        }
+        Ok(())
+    }
+
+    fn add(&self, app: &AppHandle, by: ChatBy, work: Work, shown: String) -> Result<()> {
+        if !by.model.is_empty() && !cli::valid_model(&by.model) {
+            crate::bail!("{}", tr("Unknown model", "Modelo desconocido"));
+        }
+        self.edit(|s| {
+            let message = s.push(ChatRole::User, shown).id;
+            let asked = s.ending;
+            // Something else to see to; the answers to the questions are part of finishing.
+            s.ending &= matches!(work, Work::Answers(_));
+            s.queue.push_back(Job { by, work, message, asked });
+            Ok(())
+        })?;
+        self.wake(app);
+        Ok(())
+    }
+
+    /// Tries again what failed, with who answers now.
+    pub fn retry(&self, app: &AppHandle, by: ChatBy, id: i64) -> Result<()> {
+        self.edit(|s| {
+            let Some(i) = s.failed.iter().position(|f| f.0 == id) else { return Ok(()) };
+            let (_, job) = s.failed.remove(i);
+            s.messages.retain(|m| m.id != id);
+            s.queue.push_back(Job { by, ..job });
+            Ok(())
+        })?;
+        self.wake(app);
+        Ok(())
+    }
+
+    /// Stops what is being done; it can be tried again.
+    pub fn stop(&self) {
+        let mut n = lock(&self.now);
+        if n.busy {
+            n.stopped = true;
+            if n.pid != 0 {
+                kill_tree(n.pid);
+            }
+        }
+    }
+
+    /// Leaves the notes as they were before the changes of a message.
+    pub fn undo(&self, id: i64) -> Result<()> {
+        let root = self.root()?;
+        self.edit(|s| {
+            let Some(i) = s.undo.iter().position(|u| u.id == id) else { crate::bail!("{}", tr("It can no longer be undone", "Ya no se puede deshacer")) };
+            filing::put_back(&root, &s.undo[i].files)?;
+            let undone = s.undo.remove(i);
+            if let Some(m) = s.messages.iter_mut().find(|m| m.id == id) {
+                (m.can_undo, m.undone) = (false, true);
+                let at = chrono::DateTime::from_timestamp_millis(m.at).map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string()).unwrap_or_default();
+                if let Some(day) = parse_day(&undone.day) {
+                    let _ = filing::add_to_log(&root, day, &format!("_{} {at}._\n", tr("Undone: what was filed at", "Deshecho: lo que se acomodó a las")));
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Clears the conversation. The notes stay where they are, and so do the questions.
+    pub fn clear(&self) -> Result<()> {
+        self.edit(|s| {
+            if !s.queue.is_empty() {
+                crate::bail!("{}", tr("Wait until the chat has answered", "Espera a que el chat termine de responder"));
+            }
+            s.messages.clear();
+            s.failed.clear();
+            s.undo.clear();
+            s.ending = false;
+            Ok(())
+        })
+    }
+
+    // ---------- answering ----------
+
+    fn stopped(&self) -> bool {
+        lock(&self.now).stopped
+    }
+
+    fn step(&self, app: &AppHandle, kind: StepKind, detail: String) {
+        let step = Some(ChatStep { kind, detail });
+        let partial = {
+            let mut n = lock(&self.now);
+            n.step.clone_from(&step);
+            n.partial.clone()
+        };
+        let _ = ChatLive { partial, step }.emit(app);
+    }
+
+    /// Starts the work if nobody is at it.
+    fn wake(&self, app: &AppHandle) {
+        let mut n = lock(&self.now);
+        if !n.busy {
+            *n = Now { busy: true, ..Default::default() };
+            let app = app.clone();
+            std::thread::spawn(move || app.state::<Chat>().work(&app));
+        }
+        drop(n);
+        self.push(app);
+    }
+
+    fn work(&self, app: &AppHandle) {
+        loop {
+            // Messages sent one after another are answered together.
+            let (jobs, job) = {
+                let s = lock(&self.saved);
+                let Some(first) = s.queue.front().cloned() else {
+                    // With both locks: a message sent right now either is seen here or finds nobody at work.
+                    *lock(&self.now) = Now::default();
+                    break;
+                };
+                let mut n = 1;
+                let mut job = first;
+                if let Work::Message(text) = &mut job.work {
+                    for next in s.queue.iter().skip(1) {
+                        match &next.work {
+                            Work::Message(more) if next.by == job.by => {
+                                *text += &format!("\n\n{more}");
+                                job.asked |= next.asked;
+                            }
+                            _ => break,
+                        }
+                        n += 1;
+                    }
+                }
+                (n, job)
+            };
+            *lock(&self.now) = Now { busy: true, ..Default::default() };
+            self.push(app);
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run(app, &job))).unwrap_or_else(|_| Err("panic".into()));
+            let (stopped, partial) = {
+                let n = lock(&self.now);
+                (n.stopped, n.partial.clone())
+            };
+            let _ = self.edit(|s| {
+                s.queue.drain(..jobs.min(s.queue.len()));
+                if let Err(e) = done {
+                    if stopped {
+                        if partial.is_empty() {
+                            s.fail(tr("Stopped.", "Detenido.").into(), job);
+                        } else {
+                            s.push(ChatRole::Agent, partial).stopped = true;
+                        }
+                    } else {
+                        crate::util::log(format!("Chat with {}: {}", job.by.agent.name(), cut(&e.0, 300)));
+                        // The errors about what is set up there say so.
+                        let settings = e.0.contains("› Chat");
+                        s.fail(e.0, job).settings = settings;
+                    }
+                }
+                s.settle();
+                Ok(())
+            });
+        }
+        self.push(app);
+    }
+
+    fn run(&self, app: &AppHandle, job: &Job) -> Result<()> {
+        match &job.work {
+            Work::Message(text) => self.reply(app, job, text, text, None, None),
+            Work::Answers(list) => {
+                let what = list.iter().map(|(d, a)| format!("Note: {}\nYou asked: {}\nThe user answers: {a}", d.note, d.question)).collect::<Vec<_>>().join("\n\n");
+                let said = list.iter().map(|(d, a)| format!("{} → {a}", d.note)).collect::<Vec<_>>().join("\n");
+                self.reply(app, job, &what, &said, list.first().and_then(|l| parse_day(&l.0.day)), None)
+            }
+            Work::Audio(audio) => self.listen(app, job, audio),
+        }
+    }
+
+    /// Where the tool runs: an empty folder, with the account chosen for the chat.
+    fn place(&self, app: &AppHandle, by: &ChatBy, projects: &[Project]) -> Result<Place> {
+        std::fs::create_dir_all(&self.dir)?;
+        // Antigravity has one login per Windows user.
+        let id = if by.agent == ChatAgent::Gemini { "" } else { &by.account };
+        let (_, vars) = lock(&app.state::<Arc<Core>>().folders).account_env(id)?;
+        let mut extra: Vec<PathBuf> = projects.iter().flat_map(|p| &p.dirs).cloned().collect();
+        extra.sort();
+        extra.dedup();
+        Ok(Place { dir: self.dir.clone(), extra, vars })
+    }
+
+    /// What goes with a message about the projects it names and the agents.
+    fn context(&self, projects: &[Project], text: &str, last: &str) -> String {
+        // "And where is it used?" is about the project of the message before.
+        let asks = text.contains(['?', '¿']);
+        let mut named = context::named(projects, text, 2);
+        if named.is_empty() && asks {
+            named = context::named(projects, last, 1);
+        }
+        let mut s: String = named.iter().map(|p| context::map(p, MAPS_MAX / named.len())).collect();
+        if context::about_agents(text) || (asks && context::about_agents(last)) {
+            s += &context::agents_now(projects, &self.dir, SYSTEM);
+        }
+        s
+    }
+
+    /// Asks the agent, shows its answer and files what it says.
+    fn reply(&self, app: &AppHandle, job: &Job, what: &str, said: &str, day: Option<NaiveDate>, audio: Option<(&str, &str)>) -> Result<()> {
+        let root = self.root();
+        // Only a message may have nothing to file.
+        let message = matches!(job.work, Work::Message(_));
+        if !message {
+            root.as_ref().map_err(|e| e.0.clone())?;
+        }
+        if !message {
+            self.step(app, StepKind::Filing, String::new());
+        }
+        let begun = Instant::now();
+        let notes = root.as_ref().ok().map(|r| notebook::read(r));
+        let projects = lock(&app.state::<Arc<Core>>().folders).projects();
+        let (before, about, last, pending) = {
+            let s = lock(&self.saved);
+            (s.before(job.message), s.about(job.message), s.last_said(job.message).to_string(), s.doubts.clone())
+        };
+        let context = if message { self.context(&projects, what, &last) } else { String::new() };
+        let machine = app.state::<Speech>().describe();
+        let input = Prompt {
+            notes: notes.as_deref(),
+            projects: &projects,
+            context: &context,
+            machine: &machine,
+            before: &before,
+            about: &about,
+            pending: &pending,
+            day,
+            today: today(),
+            what,
+            audio: audio.is_some(),
+        }
+        .text();
+        let place = self.place(app, &job.by, &projects)?;
+        let ask = cli::Ask { agent: job.by.agent, place: &place, model: &job.by.model, system: SYSTEM, input: &input, tools: audio.is_none() };
+        let ready = begun.elapsed();
+        let mut answer = (String::new(), None);
+        for _ in 0..2 {
+            let begun = Instant::now();
+            let text = cli::ask(&ask, &mut |l| self.follow(app, l))?;
+            lock(&self.now).pid = 0;
+            crate::util::log(format!(
+                "Chat: {} answered in {:.1} s ({} KB sent, ready in {} ms)",
+                job.by.agent.name(),
+                begun.elapsed().as_secs_f64(),
+                input.len() / 1024,
+                ready.as_millis()
+            ));
+            if self.stopped() {
+                crate::bail!("stopped");
+            }
+            answer = filing::read_answer(&text);
+            if message && answer.1.is_none() || matches!(answer.1, Some(Ok(_))) {
                 break;
             }
-            let events = parser.line(&String::from_utf8_lossy(&buf));
-            if events.is_empty() {
-                continue;
+            crate::util::log(format!("Chat: {} did not say what to file", job.by.agent.name()));
+        }
+        let (reply, plan) = answer;
+        let Some(plan) = plan else {
+            if message {
+                return self.edit(|s| {
+                    s.push(ChatRole::Agent, reply);
+                    Ok(())
+                });
             }
-            let mut inner = lock(&chats.inner);
-            let mut now = false;
-            for ev in events {
-                if let Ev::Session(s) = ev {
-                    if let Some(c) = inner.chats.get_mut(key).filter(|_| valid_session(&s)) {
-                        c.session = s;
-                    }
-                    continue;
-                }
-                let Some(run) = inner.runs.get_mut(key) else { continue };
-                match ev {
-                    Ev::Fresh => run.partial.clear(),
-                    Ev::Text(t) => run.partial.push_str(&t),
-                    Ev::Step(s) => {
-                        now = true;
-                        run.step = Some(s);
-                    }
-                    Ev::Done(t) => {
-                        ended = true;
-                        if !t.is_empty() {
-                            run.partial = t;
-                        }
-                    }
-                    Ev::Fail(e) => {
-                        ended = true;
-                        fail = Some(e);
-                    }
-                    Ev::Warn(e) => warn = e,
-                    Ev::Session(_) => {}
-                }
+            crate::bail!("{}", tr("The agent did not say what to file. Try again.", "El agente no dijo qué acomodar. Vuelve a intentarlo."));
+        };
+        let mut plan = plan?;
+        let Ok(root) = root else {
+            // What was asked is answered; what was to be kept waits for somewhere to keep it.
+            if !reply.is_empty() {
+                self.edit(|s| {
+                    s.push(ChatRole::Agent, reply);
+                    Ok(())
+                })?;
             }
-            if !ended && (now || last.elapsed() >= EMIT_EVERY) {
-                last = Instant::now();
-                if let Some(run) = inner.runs.get(key) {
-                    let e = ChatEvent { key: key.into(), busy: true, partial: run.partial.clone(), step: run.step.clone() };
-                    drop(inner);
-                    let _ = e.emit(app);
-                }
+            return Err(root.err().unwrap_or_else(|| "".into()));
+        };
+
+        let day = parse_day(&plan.date).filter(|_| message).or(day).unwrap_or_else(today);
+        // The notes may have changed while it was thinking.
+        let notes = notebook::read(&root);
+        let mut done = filing::apply(&root, &notes, &plan.changes, day, &projects);
+        plan.doubts.append(&mut done.doubts);
+        // By their number in the list the agent was given.
+        let answered: Vec<i64> = plan.answered.iter().filter_map(|n| pending.get(n.checked_sub(1)?)).map(|d| d.id).collect();
+        // What is already waiting for an answer is not asked twice.
+        let waits = |q: &str| pending.iter().any(|p| !answered.contains(&p.id) && notebook::fold(&p.question) == notebook::fold(q));
+        plan.doubts.retain(|d| !(d.question.trim().is_empty() && d.note.trim().is_empty() || waits(&d.question)));
+        if let Some((folder, name)) = audio.filter(|_| !plan.summary.trim().is_empty()) {
+            if let Some((change, touched)) = filing::write_summary(&root, folder, name, &plan.summary, day)? {
+                done.changes.insert(0, change);
+                done.touched.push(touched);
             }
         }
-        // Keep the pipe open while the tool closes, or it could fail on its last lines.
-        std::thread::spawn(move || std::io::copy(&mut r.take(u64::MAX), &mut std::io::sink()));
-    }
-    let until = Instant::now() + EXIT_WAIT;
-    while matches!(child.try_wait(), Ok(None)) {
-        if Instant::now() >= until {
-            kill_tree(child.id());
-            let _ = child.wait();
-            break;
+        let known: Vec<NoteKnown> = plan
+            .known
+            .into_iter()
+            .filter(|k| !k.text.trim().is_empty())
+            .map(|k| NoteKnown { file: notebook::find(&notes, &k.file).map_or(k.file, |n| n.path.clone()), text: k.text, done: k.done })
+            .collect();
+        let filed = !(done.changes.is_empty() && known.is_empty() && plan.doubts.is_empty());
+        if filed {
+            if let Err(e) = filing::write_log(&root, day, said, &done.changes, &known, &plan.doubts) {
+                crate::util::log(format!("Chat: could not write the record of the notes: {}", e.0));
+            }
         }
-        std::thread::sleep(Duration::from_millis(30));
+        self.edit(|s| {
+            s.doubts.retain(|d| !answered.contains(&d.id));
+            let doubts = plan.doubts.len() as u32;
+            for d in plan.doubts {
+                let id = s.next();
+                s.doubts.push(ChatDoubt {
+                    id,
+                    note: d.note,
+                    question: d.question,
+                    options: d.options.into_iter().filter(|o| !o.trim().is_empty()).take(4).collect(),
+                    day: day.to_string(),
+                    left: false,
+                });
+            }
+            if plan.end {
+                s.finish();
+            } else if job.asked && !answered.is_empty() {
+                s.ending = true;
+            }
+            if !filed && reply.is_empty() && s.ending {
+                return Ok(()); // what it says next is the end
+            }
+            let m = s.push(ChatRole::Agent, if filed || !reply.is_empty() { reply } else { tr("There was nothing to file.", "No había nada que acomodar.").into() });
+            m.changes = done.changes;
+            m.known = known;
+            m.doubts = doubts;
+            m.can_undo = !done.touched.is_empty();
+            if m.can_undo {
+                let id = m.id;
+                s.undo.push(Undo { id, day: day.to_string(), files: done.touched });
+                while s.undo.len() > MAX_UNDO {
+                    let old = s.undo.remove(0).id;
+                    s.messages.iter_mut().filter(|m| m.id == old).for_each(|m| m.can_undo = false);
+                }
+            }
+            Ok(())
+        })
     }
 
-    let mut inner = lock(&chats.inner);
-    let run = inner.runs.remove(key).unwrap_or_default();
-    let text = run.partial.trim().to_string();
-    let chat = inner.chats.entry(key.to_string()).or_default();
-    if run.stopped {
-        chat.push(ChatRole::Agent, text, true);
-    } else if let Some(e) = fail.or_else(|| text.is_empty().then(String::new)) {
-        let err = lock(&stderr).trim().to_string();
-        let why = [e, warn, err].into_iter().find(|s| !s.trim().is_empty());
-        let why = why.unwrap_or_else(|| tr("The agent ended without an answer.", "El agente terminó sin responder.").into());
-        crate::util::log(format!("Chat with {}: {}", agent.name(), clip(&why, 300)));
-        chat.push(ChatRole::Error, why, false);
-    } else {
-        chat.push(ChatRole::Agent, text, false);
+    /// Keeps how the answer is going and tells the page.
+    fn follow(&self, app: &AppHandle, live: Live) {
+        static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+        let mut n = lock(&self.now);
+        let mut now = false;
+        match live {
+            Live::Started(pid) => {
+                n.pid = pid;
+                // It was stopped before there was anything to stop.
+                if n.stopped {
+                    kill_tree(pid);
+                }
+                return;
+            }
+            Live::Text(t) => {
+                let (said, filing) = filing::readable(t);
+                n.partial = said.to_string();
+                if filing && n.step.as_ref().is_none_or(|s| s.kind != StepKind::Filing) {
+                    n.step = Some(ChatStep { kind: StepKind::Filing, detail: String::new() });
+                    now = true;
+                }
+            }
+            Live::Step(s) => {
+                n.step = Some(s);
+                now = true;
+            }
+        }
+        let mut last = lock(&LAST);
+        if now || last.is_none_or(|l| l.elapsed() >= EMIT_EVERY) {
+            *last = Some(Instant::now());
+            let e = ChatLive { partial: n.partial.clone(), step: n.step.clone() };
+            drop(n);
+            let _ = e.emit(app);
+        }
     }
-    chats.save(&mut inner);
-    drop(inner);
-    let _ = ChatEvent { key: key.into(), busy: false, partial: String::new(), step: None }.emit(app);
+
+    /// A recording: its text goes with the notes of its day, and what it says, where it belongs.
+    fn listen(&self, app: &AppHandle, job: &Job, audio: &Path) -> Result<()> {
+        let root = &self.root()?;
+        let speech = app.state::<Speech>();
+        if !speech.ready() {
+            crate::bail!(
+                "{}",
+                tr(
+                    "To transcribe recordings, install one of the options first, in Settings › Chat.",
+                    "Para transcribir grabaciones, instala antes una de las opciones, en Ajustes › Chat."
+                )
+            );
+        }
+        let day = filing::day_of(audio).unwrap_or_else(today);
+        let notes = notebook::read(root);
+        let name = filing::file_name(audio);
+        let folder = format!("{}/{}", filing::meetings_folder(&notes), shown(day));
+        let Some((file, _)) = notebook::place(root, &format!("{folder}/{} - {name}.md", tr("Transcript", "Transcripción"))) else {
+            crate::bail!("{}: {name}", tr("Not a valid name", "No es un nombre válido"))
+        };
+        let source = audio.display().to_string();
+        // Already done, and only the rest failed: it is not done twice.
+        let ready = raw(&file).filter(|t| t.contains(&source)).and_then(|t| t.split_once("\n---\n").map(|x| x.1.trim().to_string()));
+        let text = match ready {
+            Some(t) => t,
+            None => {
+                let doing = |pct: f64| self.step(app, StepKind::Hearing, format!("{:.0} %", pct * 100.0));
+                doing(0.0);
+                let last = std::cell::Cell::new(0);
+                let t = speech.transcribe(audio, &notebook::names(&notes, 220), &|pid| self.follow(app, Live::Started(pid)), &|p| {
+                    if (p * 100.0) as i32 > last.get() {
+                        last.set((p * 100.0) as i32);
+                        doing(p);
+                    }
+                });
+                lock(&self.now).pid = 0;
+                if self.stopped() {
+                    crate::bail!("stopped");
+                }
+                let t = t?;
+                let text = filing::paragraphs(&t);
+                if text.trim().is_empty() {
+                    crate::bail!("{}", tr("No words were heard in the recording", "No se oyeron palabras en la grabación"));
+                }
+                write_atomic(&file, filing::transcript(&name, day, t.seconds, &source, &text).as_bytes())?;
+                text
+            }
+        };
+        self.reply(app, job, &text, &format!("🎙 {name}"), Some(day), Some((&folder, &name)))
+    }
 }
 
 // ---------------- links ----------------
@@ -841,142 +1085,134 @@ pub fn open_link(url: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::filing::ChangeKind;
 
-    fn place(extra: &[&str]) -> RunPlace {
-        RunPlace { dir: r"C:\p".into(), extra: extra.iter().map(PathBuf::from).collect(), name: "p".into(), account_id: "".into(), account: "Normal".into(), vars: Vec::new() }
+    fn day() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 12, 22).unwrap()
     }
 
-    /// The answer and the last step a run leaves, as `answer` puts them together.
-    fn play(agent: ChatAgent, lines: &[&str]) -> (String, String, Option<ChatStep>, Option<String>) {
-        let mut p = Parser::new(agent);
-        let (mut session, mut text, mut last, mut fail) = (String::new(), String::new(), None, None);
-        for ev in lines.iter().flat_map(|l| p.line(l)) {
-            match ev {
-                Ev::Session(s) => session = s,
-                Ev::Fresh => text.clear(),
-                Ev::Text(t) => text += &t,
-                Ev::Step(s) => last = Some(s),
-                Ev::Done(t) if !t.is_empty() => text = t,
-                Ev::Done(_) | Ev::Warn(_) => {}
-                Ev::Fail(e) => fail = Some(e),
+    fn doubt(id: i64) -> ChatDoubt {
+        ChatDoubt { id, note: format!("note {id}"), question: "Where?".into(), options: Vec::new(), day: day().to_string(), left: false }
+    }
+
+    fn change(text: &str) -> NoteChange {
+        NoteChange { kind: ChangeKind::Added, file: "Tasks.md".into(), text: text.into(), project: String::new() }
+    }
+
+    fn job(text: &str) -> Job {
+        let by = ChatBy { agent: ChatAgent::Claude, account: String::new(), model: String::new() };
+        Job { by, work: Work::Message(text.into()), message: 1, asked: false }
+    }
+
+    #[test]
+    fn a_message_goes_with_all_it_needs() {
+        let notes = [Note { path: "Tasks.md".into(), text: "# Tasks\n\n- [ ] Call Ana\n".into(), at: 0 }];
+        let projects = [Project { name: "Shop".into(), dirs: vec![r"C:\shop".into(), r"D:\lib".into()], parts: vec![r"C:\shop\till".into()] }];
+        let prompt = |notes, day, audio| {
+            let context = "<project_map of=\"Shop\">\n</project_map>\n";
+            Prompt {
+                notes,
+                projects: &projects,
+                context,
+                machine: "Computer: x\n",
+                before: "User: hi\n",
+                about: "hi",
+                pending: &[doubt(7)],
+                day,
+                today: self::day(),
+                what: "pay tomorrow",
+                audio,
             }
+            .text()
+        };
+        let s = prompt(Some(&notes[..]), None, false);
+        for part in [
+            "<note path=\"Tasks.md\">",
+            "- [ ] Call Ana",
+            "Shop: C:\\shop; D:\\lib\n  - till: C:\\shop\\till\n",
+            "<project_map of=\"Shop\">",
+            "User: hi",
+            "1. note 7 — Where?",
+            &format!("Today is {} {}.", weekday(day()), shown(day())),
+            &shown(day() + Duration::days(7)),
+            "<message>\npay tomorrow\n</message>",
+            rules_note(),
+        ] {
+            assert!(s.contains(part), "{part}");
         }
-        (session, text, last, fail)
-    }
-
-    #[test]
-    fn claude_output() {
-        let (session, text, last, fail) = play(
-            ChatAgent::Claude,
-            &[
-                r#"{"type":"system","subtype":"init","session_id":"0aed-1"}"#,
-                r#"{"type":"stream_event","event":{"type":"message_start"},"parent_tool_use_id":null}"#,
-                r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Let me look."}},"parent_tool_use_id":null}"#,
-                r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"C:\\p\\a.ts"}}]},"parent_tool_use_id":null}"#,
-                r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"sub"}},"parent_tool_use_id":"toolu_1"}"#,
-                r#"{"type":"stream_event","event":{"type":"message_start"},"parent_tool_use_id":null}"#,
-                r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"It is "}},"parent_tool_use_id":null}"#,
-                r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"a.ts"}},"parent_tool_use_id":null}"#,
-                "not json",
-                r#"{"type":"result","subtype":"success","is_error":false,"result":"It is a.ts"}"#,
-            ],
-        );
-        assert_eq!((session.as_str(), text.as_str(), fail), ("0aed-1", "It is a.ts", None));
-        assert_eq!(last, Some(ChatStep { kind: StepKind::Read, detail: r"C:\p\a.ts".into() }));
-        let failed = play(ChatAgent::Claude, &[r#"{"type":"result","is_error":true,"result":"Not logged in"}"#]);
-        assert_eq!(failed.3.as_deref(), Some("Not logged in"));
-    }
-
-    #[test]
-    fn codex_output() {
-        let (session, text, last, fail) = play(
-            ChatAgent::Codex,
-            &[
-                r#"{"type":"thread.started","thread_id":"01a2-b"}"#,
-                r#"{"type":"item.completed","item":{"type":"agent_message","text":"I will look.","phase":"commentary"}}"#,
-                r#"{"type":"error","message":"Reconnecting... 1/5"}"#,
-                r#"{"type":"item.started","item":{"type":"command_execution","command":"\"C:\\\\W\\\\powershell.exe\" -Command 'git ls-files'"}}"#,
-                r#"{"type":"item.completed","item":{"type":"agent_message","text":"Done: a.ts","phase":"final_answer"}}"#,
-                r#"{"type":"turn.completed","usage":{}}"#,
-            ],
-        );
-        assert_eq!((session.as_str(), text.as_str(), fail), ("01a2-b", "Done: a.ts", None));
-        assert_eq!(last, Some(ChatStep { kind: StepKind::Run, detail: "git ls-files".into() }));
-        assert_eq!(play(ChatAgent::Codex, &[r#"{"type":"turn.failed","error":{"message":"limit"}}"#]).3.as_deref(), Some("limit"));
-    }
-
-    #[test]
-    fn antigravity_output() {
-        let (session, text, last, fail) = play(
-            ChatAgent::Gemini,
-            &[
-                r#"{"event":"init","conversation_id":"40df-2","init":{}}"#,
-                r#"{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"Looking"}}"#,
-                r#"{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"parameters":{"Path":"C:\\p\\a.ts"}}}}"#,
-                r#"{"event":"step_update","step_update":{"step_index":3,"state":"ACTIVE","step_type":"agent_response","text_delta":"It is "}}"#,
-                r#"{"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"agent_response","text_delta":"a.ts\n"}}"#,
-                r#"{"event":"result","result":{"status":"SUCCESS","response":""}}"#,
-            ],
-        );
-        assert_eq!((session.as_str(), text.as_str(), fail), ("40df-2", "It is a.ts\n", None));
-        assert_eq!(last, Some(ChatStep { kind: StepKind::Read, detail: r"C:\p\a.ts".into() }));
-        assert_eq!(play(ChatAgent::Gemini, &[r#"{"event":"result","result":{"status":"ERROR","response":""}}"#]).3.as_deref(), Some("ERROR"));
-    }
-
-    /// The point of the chat: whatever the question, none of the tools can write.
-    #[test]
-    fn every_tool_is_run_read_only() {
-        for session in ["", "01a2-b"] {
-            for project in [true, false] {
-                let p = place(&[r"D:\lib"]);
-                let line = |agent| command_line(&Ask { agent, place: &p, project, model: "m-1", session, question: "--dangerously-skip-permissions" });
-                let after = |args: &[String], flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned().unwrap_or_default();
-
-                let (args, input) = line(ChatAgent::Claude);
-                assert!(args.contains(&"--restricted".to_string()) && args.contains(&"--strict-mcp-config".to_string()));
-                assert!(after(&args, "--tools").split(',').all(|t| ["Read", "Grep", "Glob", "WebSearch"].contains(&t)));
-                assert_eq!(after(&args, "--allowedTools"), "WebSearch");
-                // The question never becomes an option of the program.
-                assert_eq!(input, "--dangerously-skip-permissions");
-                assert!(!args.iter().any(|a| a.contains("dangerously")));
-
-                let (args, input) = line(ChatAgent::Codex);
-                assert_eq!(after(&args, "--sandbox"), "read-only");
-                assert!(args.contains(&"approval_policy=never".to_string()));
-                assert_eq!((args.last().map(String::as_str), input.as_str()), (Some("-"), "--dangerously-skip-permissions"));
-
-                let (args, input) = line(ChatAgent::Gemini);
-                let deny = serde_json::from_str::<Value>(&after(&args, "--settings")).unwrap()["permissions"]["deny"].clone();
-                for rule in ["write_file(*)", "command(*)", "mcp(*)"] {
-                    assert!(deny.as_array().unwrap().contains(&json!(rule)), "{rule}");
-                }
-                assert!(serde_json::from_str::<Value>(input.trim()).unwrap()["message"]["content"].as_str().unwrap().ends_with("--dangerously-skip-permissions"));
-                assert_eq!(input.matches('\n').count(), 1);
-            }
+        for not in ["transcript of a recording", "{rules}", "{date_format}", "has not said yet", "count from it"] {
+            assert!(!s.contains(not), "{not}");
         }
+        // A recording of another day, and no folder for the notes.
+        let s = prompt(Some(&notes[..]), day().pred_opt(), true);
+        assert!(s.contains("transcript of a recording") && s.contains("<transcript>\npay") && s.contains("count from it. The days after: "));
+        assert!(prompt(None, None, false).contains("has not said yet"));
+        assert!(prompt(Some(&[]), None, false).contains("there are no notes yet"));
+    }
+
+    /// It travels as an argument, and a .cmd cannot take more.
+    #[test]
+    fn what_it_is_told_first_fits_a_cmd_file() {
+        assert!(!SYSTEM.contains(['"', '\n', '\r']));
     }
 
     #[test]
-    fn arguments_fit_a_cmd_file() {
-        for agent in ChatAgent::ALL.into_iter().filter(|a| *a != ChatAgent::Gemini) {
-            let p = place(&[r"D:\lib"]);
-            let (args, _) = command_line(&Ask { agent, place: &p, project: true, model: "", session: "", question: "q" });
-            assert!(args.iter().all(|a| !a.contains(['"', '\n', '\r'])), "{args:?}");
+    fn what_is_being_answered_is_not_told_as_done() {
+        let mut s = Saved::default();
+        let ids: Vec<i64> = ["first", "second", "third"].map(|t| s.push(ChatRole::User, t.into()).id).into();
+        s.push(ChatRole::Agent, "It is so.".into()).changes = vec![change("- [ ] first")];
+        s.push(ChatRole::Error, "no".into());
+        s.push(ChatRole::Agent, String::new()).undone = true;
+        assert_eq!(s.before(ids[1]), "User: first\nYou: It is so.\nFiled in Tasks.md: - [ ] first\nYou filed something that the user has undone.\n");
+        assert_eq!((s.last_said(ids[1]), s.last_said(ids[0])), ("first", ""));
+        assert_eq!((s.about(ids[1]).as_str(), s.about(s.last_id + 1).contains("Tasks.md - [ ] first"), s.about(s.last_id + 1).contains("It is so")), ("first", true, false));
+        for _ in 0..30 {
+            s.push(ChatRole::Agent, "x".repeat(9000));
         }
+        assert!(s.before(ids[2]).len() < BEFORE_MAX);
     }
 
     #[test]
-    fn models_versions_and_ids() {
-        assert!(version_key("openai.chatgpt-26.1215.6-win32-x64") > version_key("openai.chatgpt-26.930.9-win32-x64"));
-        assert_eq!(parse_agy_models("Fetching available models...\ngemini-4-low\tGemini (Low)\n"), vec![ChatModel { id: "gemini-4-low".into(), name: "Gemini (Low)".into() }]);
-        let v = json!({ "models": [{ "slug": "gpt-6", "display_name": "GPT-6", "visibility": "list" }, { "slug": "x", "visibility": "hide" }] });
-        assert_eq!(codex_models(&v), vec![ChatModel { id: "gpt-6".into(), name: "GPT-6".into() }]);
-        assert!(valid_model("claude-opus-5-5[1m]") && !valid_model("--yolo") && !valid_model("a b"));
-        assert!(valid_session("0aed7991-6262") && !valid_session("-x") && !valid_session("a;b") && !valid_session(""));
-        assert_eq!(resume_line(ChatAgent::Codex, Path::new("codex.exe"), "01a2"), ["codex.exe", "resume", "01a2"]);
-        assert_eq!(resume_line(ChatAgent::Claude, Path::new("claude.exe"), ""), ["claude.exe"]);
-        let carried = r"C:\Users\a\.vscode\extensions\openai.chatgpt-1\bin\codex.exe";
-        assert_eq!(resume_line(ChatAgent::Codex, Path::new(carried), "01a2"), [carried, "--no-daemon", "resume", "01a2"]);
+    fn it_ends_when_there_is_nothing_left_to_ask() {
+        let mut s = Saved { doubts: vec![doubt(1), doubt(2)], ..Default::default() };
+        s.push(ChatRole::Agent, String::new()).changes = vec![change("a"), change("b")];
+        s.settle();
+        assert_eq!(s.messages.len(), 1, "nobody finished");
+        s.finish();
+        s.settle();
+        assert!(s.ending && s.messages.len() == 1, "there are questions");
+        s.doubts.remove(0);
+        s.doubts[0].left = true;
+        s.queue.push_back(job("more"));
+        s.settle();
+        assert!(s.ending, "the answer is being filed");
+        s.queue.clear();
+        s.settle();
+        assert!(!s.ending && s.messages[1].text.contains('2') && s.messages[1].text.contains(": 1."), "{}", s.messages[1].text);
+        assert_eq!(s.ended, s.messages[1].id);
+        // What was left is asked the next time, and what failed is seen to first.
+        s.finish();
+        assert!(!s.doubts[0].left);
+        s.doubts.clear();
+        s.fail("no".into(), job("x"));
+        s.settle();
+        assert!(!s.ending && s.messages.len() == 3);
+    }
+
+    #[test]
+    fn what_was_left_undone_is_offered_again() {
+        let dir = std::env::temp_dir().join(format!("vertice-chat-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = Saved::default();
+        s.queue.push_back(job("buy milk"));
+        std::fs::write(dir.join("chat.json"), serde_json::to_vec(&s).unwrap()).unwrap();
+        let c = Chat::load(&dir);
+        {
+            let s = lock(&c.saved);
+            assert!(s.queue.is_empty() && s.failed.len() == 1 && s.messages[0].can_retry);
+            assert_eq!(s.failed[0].1.work, Work::Message("buy milk".into()));
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

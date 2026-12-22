@@ -69,22 +69,52 @@ A small card always on top, semi-transparent (60%) and fully visible on hover. I
 Use:
 
 - **Drag** it anywhere; it remembers the position.
+- **Drag its left or right edge** to change the width. When it gets narrower, the columns go one below the other; the rows layout leaves out the chart, today's usage and the reset time, in that order, when they no longer fit. Each layout remembers its width, and a double click on the edge (or **Automatic**, in *Settings › Floating widget*) goes back to the automatic one.
 - **Double click**: opens the panel.
 - **Right click**: open panel, refresh or hide.
 - Show/hide: *Floating widget* in the tray menu, or the **Vértice widget** shortcut.
 
 ### Chat
 
-The widget's **💬** button opens a small window to ask an agent you already have installed about a project, or about anything. It also opens from the tray menu, and the **💬** of each project in the widget opens it on that project.
+The widget's **💬** button opens a small window with a single conversation, where you write whatever you need: a note, a question about a project, about your notes or about anything. There is no project or mode to choose: the agent works out what it is and what you mean. It also opens from the tray menu, and the **💬** of each project in the widget opens it with its name already written.
 
-- **Project**: choose it at the top, or type **@** and part of its name. The agent works in that project's folder with its account. **General** has no project, and there you can choose the account.
-- **Agent and model**: choose them at the bottom. Claude Code, Codex and Gemini (Antigravity) can be used; the ones that are not installed are disabled. Vértice uses each tool's command line or, if there is none, the one inside the Claude Code and Codex extensions for VS Code.
-- **Conversations**: there is one per project and agent, and they are still there after closing the window. **+** starts another. If you close the window during an answer, the answer goes on.
-- **Read-only**: the agent reads and searches the project but cannot change files. To make changes, **>_** continues the same conversation in a terminal, with the agent's usual permissions.
-- **Usage**: each question counts against that account's limits, as it does in the tool itself, and shows up in Usage and Agents.
+- **Questions**: the agent reads and searches the files of your projects to answer. It also knows what your notes say ("what do I have for tomorrow?") and what your agents are doing at that moment.
+- **Who answers**: chosen at the bottom, the agent together with its model. Each message can go to a different one, because the conversation is sent with it. Claude Code, Codex and Gemini (Antigravity) can be used if they are installed: Vértice uses each tool's command line or, if there is none, the one inside the Claude Code and Codex extensions for VS Code.
+- **Setup**: the rest is in the app, in **Settings › Chat**: the account that answers, the folder of the notes and the transcription of recordings.
+- **Names of projects**: just mention them. **@** looks for them by part of the name.
+- **No waiting**: you can go on writing while it answers; what is new waits its turn.
+- **Window**: it moves together with the widget. If you drag it somewhere else, it follows from there; closing and opening it brings it back next to the widget. If you close it during an answer, the answer goes on. **+** clears the conversation.
+- **Read-only**: the agent cannot change your projects. The only thing written is your notes, and Vértice does it. If you ask for a change in the code, it is noted as a task.
+- **Usage**: each message counts against the account's limits. With Claude Code and Codex no conversation is left in the tool, so it does not show up in Usage or Agents.
 - **Keys**: **Enter** sends, **Shift+Enter** adds a line and **Esc** closes.
 
 The button can be removed in **Settings › Floating widget**.
+
+#### Notes
+
+What is to be kept goes to its place in your notes, and the answer says which one.
+
+- **Where they are kept**: in the folder you choose in **Settings › Chat**. It can be an Obsidian vault (Vértice finds the ones on the computer), the folder of another app that uses text or Markdown files, or a new one in *Documents*.
+- **How they are filed**: following the order your notes already have. What you say wins: "this is urgent", "it goes in that project". If you state a rule for good ("from now on, invoices go in Finance"), it is kept in the note *Rules for my notes*, which you can edit.
+- **Dates**: everything is of today unless you say otherwise. If a task is for another day ("tomorrow", "on Friday", "January 5"), it gets that date and the place your notes have for it.
+- **What was already there**: if something is already noted or already done, it says so and does not repeat it. If the note is about one of your projects, **Is it in the code yet?** looks for it in its files.
+- **Doubts**: what cannot be filed with confidence is not guessed and does not interrupt you. It is kept and asked when you press **Finish**, or when you say you are done, with suggested answers. What you leave unanswered stays for the next time.
+- **Undo**: each answer can be undone, unless what it wrote has changed since. What you wrote is also kept word for word in *Note sessions*, one file per day, with where each thing went.
+
+#### Recordings
+
+The microphone button, or dropping audio or video files on the window, turns a recording into text and files what it says. The transcript and a summary stay in the *Meetings* folder, with the day of the recording (the one in its name or folder or, if there is none, the file's).
+
+It is transcribed on your own computer. The first time you have to install something to do it with, in **Settings › Chat**: Vértice looks at the processor, the memory, the graphics card and the free space, and recommends an option. Recordings dropped before installing it wait, and are transcribed when it ends.
+
+| Option | When it suits |
+|---|---|
+| **With the graphics card** | With an NVIDIA card with 4 GB or more. The most accurate and the fastest. |
+| **With the processor** | Without that card, with 8 threads and 8 GB of memory or more. As accurate, slower. |
+| **Light** | With less memory or a more modest processor. It makes more mistakes, above all in names. |
+| **Minimal** | For computers with very little memory. The text needs reviewing. |
+
+You can also ask the agent: "what suits me to transcribe?". An automatic transcript does not say who is speaking and may have words wrong.
 
 ### Notifications
 
@@ -177,6 +207,7 @@ For Claude Code and Codex conversations active in the last six hours, Alerts fla
 
 - **Language** (English / Español), start with Windows, widget, theme.
 - Limit alerts and weekly summary.
+- **Chat**: agent, model and account that answer, folder of the notes and transcription of recordings.
 - Explorer menu, Start-menu shortcuts, keyboard shortcuts.
 - Cloud backup.
 - **System check** ("Check now"): VS Code, Claude Code and Codex installed, PowerShell, Vértice's installation and its VS Code extension (with an **Install** / **Update** button), data folder, histories, Antigravity, each account's sign-in, start with Windows, Explorer menu, shortcuts and age of the price table, with how to fix what fails.

@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, LogicalSize, Manager, Monitor, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use crate::engine::lock;
 use crate::i18n::tr;
@@ -19,6 +19,8 @@ pub const WIDGET_SETTINGS: &str = "settings|settings:general";
 pub const LAUNCHER: &str = "launcher";
 pub const CHAT: &str = "chat";
 const WIDGET_W: f64 = 540.0;
+/// Transparent margin of the widget window around its card (`#w` in widget.css).
+const WIDGET_EDGE: f64 = 6.0;
 /// Same for every webview (they share one WebView2 browser process). Tauri's defaults plus
 /// software rendering: the GPU process was the biggest single memory user, and two small
 /// static pages do not need it.
@@ -44,6 +46,7 @@ impl Default for WidgetCfg {
 pub struct WidgetState {
     file: PathBuf,
     pub cfg: Mutex<WidgetCfg>,
+    dock: Mutex<Dock>,
 }
 
 impl WidgetState {
@@ -52,7 +55,7 @@ impl WidgetState {
         let file = data_dir.join("widget.json");
         let read = |p: &std::path::Path| std::fs::read(p).ok().and_then(|b| serde_json::from_slice::<WidgetCfg>(&b).ok());
         let cfg = read(&file).unwrap_or_default();
-        WidgetState { file, cfg: Mutex::new(cfg) }
+        WidgetState { file, cfg: Mutex::new(cfg), dock: Default::default() }
     }
     pub fn save(&self) {
         if let Ok(b) = serde_json::to_vec(&*lock(&self.cfg)) {
@@ -155,21 +158,97 @@ pub fn close_launcher(app: &AppHandle) {
 const CHAT_SIZE: (f64, f64) = (420.0, 560.0);
 const CHAT_MIN: (f64, f64) = (340.0, 320.0);
 
-/// A rectangle in logical pixels: x, y, width, height.
+/// A rectangle: x, y, width, height.
 type Rect = (f64, f64, f64, f64);
 
-/// Where a window of `size` goes next to `near` (the widget): under it with their right edges
-/// aligned, or above it when there is more room there; always inside `area`.
+/// The widget and the open chat as the last move left them, in physical pixels: the chat
+/// follows the widget from there.
+#[derive(Default)]
+struct Dock {
+    widget: Option<Rect>,
+    chat: Option<Rect>,
+    /// Size given to the chat, in logical pixels: another one means the user resized it.
+    size: (f64, f64),
+    /// The user moved the chat away from the widget: it keeps that distance.
+    apart: bool,
+}
+
+/// Where a window of `size` goes next to `near` (the widget's card): under it with their right edges
+/// aligned, or above it when there is more room there; at one side when it fits in neither
+/// (the widget with its projects unfolded). Always inside `area`.
 fn beside(near: Rect, size: (f64, f64), area: Rect) -> Rect {
-    const GAP: f64 = 4.0;
+    const GAP: f64 = 8.0;
     let (nx, ny, nw, nh) = near;
     let (ax, ay, aw, ah) = area;
-    let (below, above) = (ay + ah - (ny + nh + GAP), ny - GAP - ay);
-    let under = below >= size.1 || below >= above;
     let w = size.0.min(aw);
+    let (below, above) = (ay + ah - (ny + nh + GAP), ny - GAP - ay);
+    let (left, right) = (nx - GAP - ax, ax + aw - (nx + nw + GAP));
+    if below.max(above) < CHAT_MIN.1 && left.max(right) >= w {
+        let h = size.1.min(ah);
+        let x = if left >= w { nx - GAP - w } else { nx + nw + GAP };
+        return (x, ny.clamp(ay, ay + ah - h), w, h);
+    }
+    let under = below >= size.1 || below >= above;
     let h = size.1.min(below.max(above)).max(CHAT_MIN.1.min(ah));
     let y = if under { ny + nh + GAP } else { ny - GAP - h };
     ((nx + nw - w).clamp(ax, ax + aw - w), y.clamp(ay, ay + ah - h), w, h)
+}
+
+/// Resizing a window leaves at least one corner where it was; moving it leaves none.
+fn moved(was: Rect, now: Rect) -> bool {
+    let same = |a: f64, b: f64| (a - b).abs() <= 2.0;
+    let x = same(was.0, now.0) || same(was.0 + was.2, now.0 + now.2);
+    let y = same(was.1, now.1) || same(was.1 + was.3, now.1 + now.3);
+    !(x && y)
+}
+
+/// `r` moved as little as possible to be inside `area` (its top left corner if it is bigger).
+fn inside(r: Rect, area: Rect) -> Rect {
+    let fit = |v: f64, len: f64, from: f64, room: f64| v.min(from + room - len).max(from);
+    (fit(r.0, r.2, area.0, area.2), fit(r.1, r.3, area.1, area.3), r.2, r.3)
+}
+
+/// A window's place on the screen, in physical pixels.
+fn place(w: &WebviewWindow) -> Option<Rect> {
+    let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);
+    Some((p.x.into(), p.y.into(), s.width.into(), s.height.into()))
+}
+
+fn work_area(m: &Monitor) -> Rect {
+    let a = m.work_area();
+    (a.position.x.into(), a.position.y.into(), a.size.width.into(), a.size.height.into())
+}
+
+/// Place for the chat beside the widget, in logical pixels of the widget's monitor, and that
+/// monitor's scale.
+fn chat_place(app: &AppHandle) -> Option<(Rect, f64)> {
+    let w = app.get_webview_window(WIDGET)?;
+    let m = w.current_monitor().ok().flatten()?;
+    let sf = m.scale_factor();
+    let logical = |r: Rect| (r.0 / sf, r.1 / sf, r.2 / sf, r.3 / sf);
+    let (x, y, w, h) = logical(place(&w)?);
+    let card = (x + WIDGET_EDGE, y + WIDGET_EDGE, w - 2.0 * WIDGET_EDGE, h - 2.0 * WIDGET_EDGE);
+    let size = lock(&app.state::<WidgetState>().cfg).chat.unwrap_or(CHAT_SIZE);
+    Some((beside(card, size, logical(work_area(&m))), sf))
+}
+
+/// Puts the chat beside the widget. `false` when there is no widget to put it beside.
+fn dock_chat(app: &AppHandle, chat: &WebviewWindow) -> bool {
+    let Some(((x, y, w, h), sf)) = chat_place(app) else { return false };
+    // Windows adds an invisible border to the window: what must line up is what is seen.
+    let border = match (chat.inner_position(), chat.outer_position()) {
+        (Ok(i), Ok(o)) => (i.x - o.x, i.y - o.y),
+        _ => (0, 0),
+    };
+    // First the place: on another monitor the size depends on its scale.
+    let _ = chat.set_position(PhysicalPosition::new((x * sf).round() as i32 - border.0, (y * sf).round() as i32 - border.1));
+    let ws = app.state::<WidgetState>();
+    let size = lock(&ws.dock).size;
+    if size != (w, h) {
+        let _ = chat.set_size(LogicalSize::new(w, h));
+        lock(&ws.dock).size = (w, h);
+    }
+    true
 }
 
 /// The chat window: on demand, always on top like the widget it opens from. It stays open
@@ -184,14 +263,7 @@ pub fn open_chat(app: &AppHandle, toggle: bool) {
         }
         return;
     }
-    let size = lock(&app.state::<WidgetState>().cfg).chat.unwrap_or(CHAT_SIZE);
-    let near = app.get_webview_window(WIDGET).and_then(|w| {
-        let m = w.current_monitor().ok().flatten()?;
-        let sf = m.scale_factor();
-        let (p, s) = (w.outer_position().ok()?.to_logical::<f64>(sf), w.outer_size().ok()?.to_logical::<f64>(sf));
-        let (ap, asz) = (m.work_area().position.to_logical::<f64>(sf), m.work_area().size.to_logical::<f64>(sf));
-        Some(beside((p.x, p.y, s.width, s.height), size, (ap.x, ap.y, asz.width, asz.height)))
-    });
+    let near = chat_place(app);
     let mut b = WebviewWindowBuilder::new(app, CHAT, WebviewUrl::App("chat.html".into()))
         .title("Vértice — chat")
         .additional_browser_args(BROWSER_ARGS)
@@ -202,12 +274,23 @@ pub fn open_chat(app: &AppHandle, toggle: bool) {
         .always_on_top(true)
         .min_inner_size(CHAT_MIN.0, CHAT_MIN.1)
         .focused(true);
+    let size = near.map_or_else(|| lock(&app.state::<WidgetState>().cfg).chat.unwrap_or(CHAT_SIZE), |((_, _, w, h), _)| (w, h));
+    b = b.inner_size(size.0, size.1);
     b = match near {
-        Some((x, y, w, h)) => b.inner_size(w, h).position(x, y),
-        None => b.inner_size(size.0, size.1).center(),
+        Some(((x, y, _, _), _)) => b.position(x, y),
+        None => b.center(),
     };
     match b.build() {
         Ok(w) => {
+            let widget = app.get_webview_window(WIDGET).and_then(|w| place(&w));
+            let ws = app.state::<WidgetState>();
+            *lock(&ws.dock) = Dock { widget, chat: None, size, apart: false };
+            let apart = !dock_chat(app, &w);
+            let chat = place(&w);
+            {
+                let mut d = lock(&ws.dock);
+                (d.chat, d.apart) = (chat, apart);
+            }
             let app2 = app.clone();
             w.on_window_event(move |e| {
                 if let WindowEvent::CloseRequested { .. } = e {
@@ -220,13 +303,52 @@ pub fn open_chat(app: &AppHandle, toggle: bool) {
     }
 }
 
+/// Keeps the size the user gave the chat; not the one it got for lack of room.
 fn remember_chat_size(app: &AppHandle) {
     let Some(w) = app.get_webview_window(CHAT) else { return };
     let (Ok(s), Ok(sf)) = (w.inner_size(), w.scale_factor()) else { return };
     let s = s.to_logical::<f64>(sf);
     let ws = app.state::<WidgetState>();
+    {
+        let mut d = lock(&ws.dock);
+        // A few pixels are rounding, from going through monitors with another scale.
+        if (s.width - d.size.0).abs() <= 4.0 && (s.height - d.size.1).abs() <= 4.0 {
+            return;
+        }
+        d.size = (s.width, s.height);
+    }
     lock(&ws.cfg).chat = Some((s.width.max(CHAT_MIN.0).round(), s.height.max(CHAT_MIN.1).round()));
     ws.save();
+}
+
+/// The widget moved or changed size: the open chat goes with it.
+fn chat_follows(app: &AppHandle) {
+    let Some(now) = app.get_webview_window(WIDGET).and_then(|w| place(&w)) else { return };
+    let ws = app.state::<WidgetState>();
+    let was = lock(&ws.dock).widget.replace(now);
+    let Some(chat) = app.get_webview_window(CHAT) else { return };
+    let (Some(was), Some(cur)) = (was, place(&chat)) else { return };
+    if was == now {
+        return;
+    }
+    remember_chat_size(app);
+    let apart = {
+        let mut d = lock(&ws.dock);
+        d.apart = d.apart || d.chat.is_none_or(|c| moved(c, cur));
+        d.apart
+    };
+    if apart {
+        let to = (cur.0 + now.0 - was.0, cur.1 + now.1 - was.1, cur.2, cur.3);
+        // The monitor it gets to; past the edge of the last one, the one it is on.
+        let m = chat.monitor_from_point(to.0 + to.2 / 2.0, to.1 + to.3 / 2.0).ok().flatten();
+        let Some(m) = m.or_else(|| chat.current_monitor().ok().flatten()) else { return };
+        let to = inside(to, work_area(&m));
+        let _ = chat.set_position(PhysicalPosition::new(to.0.round() as i32, to.1.round() as i32));
+    } else {
+        dock_chat(app, &chat);
+    }
+    let left = place(&chat);
+    lock(&ws.dock).chat = left;
 }
 
 /// Closes the window; an answer on its way goes on and is there the next time.
@@ -291,6 +413,9 @@ fn create_widget(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .build()?;
     let app2 = app.clone();
     w.on_window_event(move |e| {
+        if let WindowEvent::Moved(_) | WindowEvent::Resized(_) = e {
+            chat_follows(&app2);
+        }
         if let WindowEvent::Moved(pos) = e {
             if let Some(win) = app2.get_webview_window(WIDGET) {
                 let sf = win.scale_factor().unwrap_or(1.0);
@@ -339,23 +464,28 @@ pub fn set_widget_accounts(app: &AppHandle, accounts: std::collections::BTreeMap
     crate::engine::push_state(app);
 }
 
-/// Called by the widget page with its content size (it depends on what the user chose to show):
-/// fit the window to it, inside the screen.
-pub fn fit_widget(app: &AppHandle, width: f64, h: f64) {
+/// Place of a window that takes another `size`, inside `area`. It keeps its top left corner, or
+/// its right edge with `from_right`.
+fn resized(now: Rect, size: (f64, f64), area: Rect, from_right: bool) -> Rect {
+    let x = if from_right { now.0 + now.2 - size.0 } else { now.0 };
+    inside((x, now.1, size.0, size.1), area)
+}
+
+/// Called by the widget page with its size (it depends on what the user chose to show and on the
+/// width they gave it): fit the window to it, inside the screen. `from_right`: it is being
+/// dragged by its left edge, so the right one stays where it is.
+pub fn fit_widget(app: &AppHandle, width: f64, height: f64, from_right: bool) {
     let Some(w) = app.get_webview_window(WIDGET) else { return };
-    let width = width.clamp(160.0, 1400.0).round();
-    let height = h.clamp(40.0, 700.0).round();
     let sf = w.scale_factor().unwrap_or(1.0);
-    let _ = w.set_size(LogicalSize::new(width, height));
-    if let (Ok(pos), Ok(Some(m))) = (w.outer_position(), w.current_monitor()) {
-        let p = pos.to_logical::<f64>(sf);
-        let area = m.work_area();
-        let mp = area.position.to_logical::<f64>(sf);
-        let ms = area.size.to_logical::<f64>(sf);
-        let x = p.x.clamp(mp.x, (mp.x + ms.width - width).max(mp.x));
-        let y = p.y.clamp(mp.y, (mp.y + ms.height - height).max(mp.y));
-        if (x, y) != (p.x, p.y) {
-            let _ = w.set_position(LogicalPosition::new(x, y));
+    let size = ((width.clamp(160.0, 1400.0) * sf).ceil(), (height.clamp(40.0, 700.0) * sf).ceil());
+    if let (Some(now), Ok(Some(m))) = (place(&w), w.current_monitor()) {
+        let to = resized(now, size, work_area(&m), from_right);
+        if to != now {
+            // In one go: moving it and then resizing it would make the edge that stays tremble.
+            #[cfg(windows)]
+            if let Ok(h) = w.hwnd() {
+                crate::win::place_window(h.0, to.0 as i32, to.1 as i32, to.2 as i32, to.3 as i32);
+            }
         }
     }
     if !w.is_visible().unwrap_or(true) {
@@ -402,9 +532,9 @@ mod tests {
     fn the_chat_opens_beside_the_widget_and_inside_the_screen() {
         let area = (0.0, 0.0, 1920.0, 1040.0);
         // Under it, right edges aligned.
-        assert_eq!(beside((1400.0, 12.0, 500.0, 90.0), (420.0, 560.0), area), (1480.0, 106.0, 420.0, 560.0));
+        assert_eq!(beside((1400.0, 12.0, 500.0, 90.0), (420.0, 560.0), area), (1480.0, 110.0, 420.0, 560.0));
         // The widget at the bottom: above it.
-        assert_eq!(beside((1400.0, 940.0, 500.0, 90.0), (420.0, 560.0), area), (1480.0, 376.0, 420.0, 560.0));
+        assert_eq!(beside((1400.0, 940.0, 500.0, 90.0), (420.0, 560.0), area), (1480.0, 372.0, 420.0, 560.0));
         // The widget at the left edge, narrower than the chat.
         assert_eq!(beside((0.0, 12.0, 200.0, 90.0), (420.0, 560.0), area).0, 0.0);
         // A short screen: as tall as the room there is, never outside.
@@ -413,5 +543,36 @@ mod tests {
         // Another monitor, left of the main one.
         let (x, _, w, _) = beside((-300.0, 12.0, 290.0, 90.0), (420.0, 560.0), (-1920.0, 0.0, 1920.0, 1040.0));
         assert!(x >= -1920.0 && x + w <= 0.0);
+        // The widget with its projects unfolded, as tall as the screen: at its left, or at its right.
+        assert_eq!(beside((900.0, 12.0, 500.0, 700.0), (420.0, 560.0), (0.0, 0.0, 1536.0, 816.0)), (472.0, 12.0, 420.0, 560.0));
+        assert_eq!(beside((100.0, 300.0, 500.0, 500.0), (420.0, 560.0), (0.0, 0.0, 1536.0, 816.0)), (608.0, 256.0, 420.0, 560.0));
+    }
+
+    #[test]
+    fn the_widget_grows_from_the_edge_that_is_dragged_and_stays_on_the_screen() {
+        let area = (0.0, 0.0, 1920.0, 1040.0);
+        let now = (1000.0, 12.0, 500.0, 90.0);
+        assert_eq!(resized(now, (600.0, 80.0), area, false), (1000.0, 12.0, 600.0, 80.0), "by the right edge");
+        assert_eq!(resized(now, (600.0, 80.0), area, true), (900.0, 12.0, 600.0, 80.0), "by the left edge");
+        assert_eq!(resized(now, (300.0, 160.0), area, true), (1200.0, 12.0, 300.0, 160.0), "narrower");
+        assert_eq!(resized((1400.0, 1000.0, 500.0, 40.0), (600.0, 90.0), area, false), (1320.0, 950.0, 600.0, 90.0), "at the corner");
+    }
+
+    #[test]
+    fn a_resized_chat_is_not_a_moved_one() {
+        let was = (100.0, 100.0, 400.0, 500.0);
+        assert!(!moved(was, was));
+        assert!(!moved(was, (100.0, 100.0, 450.0, 600.0)), "by the bottom right corner");
+        assert!(!moved(was, (50.0, 100.0, 450.0, 500.0)), "by the left edge");
+        assert!(moved(was, (130.0, 100.0, 400.0, 500.0)), "sideways");
+        assert!(moved(was, (100.0, 90.0, 400.0, 500.0)), "up");
+    }
+
+    #[test]
+    fn a_chat_apart_stays_on_the_screen() {
+        let area = (0.0, 0.0, 1920.0, 1040.0);
+        assert_eq!(inside((300.0, 200.0, 420.0, 560.0), area), (300.0, 200.0, 420.0, 560.0));
+        assert_eq!(inside((1700.0, -50.0, 420.0, 560.0), area), (1500.0, 0.0, 420.0, 560.0));
+        assert_eq!(inside((-10.0, 200.0, 2000.0, 1200.0), area), (0.0, 0.0, 2000.0, 1200.0));
     }
 }

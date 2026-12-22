@@ -17,6 +17,17 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+// ---------------- windows ----------------
+
+/// Moves and resizes a window of the app at the same time, in physical pixels.
+pub fn place_window(window: *mut core::ffi::c_void, x: i32, y: i32, w: i32, h: i32) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER};
+    // SAFETY: only takes plain values; with a window that is gone it does nothing.
+    unsafe {
+        SetWindowPos(window, null_mut(), x, y, w, h, SWP_NOACTIVATE | SWP_NOZORDER | SWP_ASYNCWINDOWPOS);
+    }
+}
+
 // ---------------- processes ----------------
 
 pub fn process_alive(pid: u32) -> bool {
@@ -132,4 +143,49 @@ pub fn reg_delete_value(key: &str, name: &str) {
             RegCloseKey(h);
         }
     }
+}
+
+// ---------------- what this computer has ----------------
+
+/// Installed memory, in GB.
+pub fn memory_gb() -> u32 {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    // SAFETY: the structure carries its own size, as the call asks.
+    unsafe {
+        let mut m: MEMORYSTATUSEX = std::mem::zeroed();
+        m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        if GlobalMemoryStatusEx(&mut m) == 0 {
+            return 0;
+        }
+        (m.ullTotalPhys as f64 / 1_073_741_824.0).round() as u32
+    }
+}
+
+/// Free space in the disk of `dir`, in GB.
+pub fn free_gb(dir: &std::path::Path) -> u32 {
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let d = wide(&dir.to_string_lossy());
+    let mut free = 0u64;
+    // SAFETY: the path ends in 0 and the only output is `free`.
+    let ok = unsafe { GetDiskFreeSpaceExW(d.as_ptr(), &mut free, null_mut(), null_mut()) };
+    if ok == 0 {
+        0
+    } else {
+        (free / 1_073_741_824) as u32
+    }
+}
+
+/// Name of the processor, "" if Windows does not say.
+pub fn cpu_name() -> String {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+    let (k, n) = (wide(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"), wide("ProcessorNameString"));
+    let mut buf = vec![0u16; 256];
+    let mut size = (buf.len() * 2) as u32;
+    // SAFETY: `size` is the size of the buffer in bytes.
+    let r = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, k.as_ptr(), n.as_ptr(), RRF_RT_REG_SZ, null_mut(), buf.as_mut_ptr() as _, &mut size) };
+    if r != ERROR_SUCCESS {
+        return String::new();
+    }
+    buf.truncate(size as usize / 2);
+    String::from_utf16_lossy(&buf).trim_end_matches('\0').split_whitespace().collect::<Vec<_>>().join(" ")
 }

@@ -64,21 +64,22 @@ vertice-myaa/
 │     │  ├─ pricing.ts     costo estimado
 │     │  ├─ picker.ts      selectores propios (también dentro de diálogos)
 │     │  ├─ agents.ts      datos y grafo de la vista Agentes
-│     │  ├─ chatPrefs.ts   proyecto, agente y modelo elegidos en el chat
+│     │  ├─ chatPrefs.ts   agente, cuenta y modelo que responden en el chat
 │     │  ├─ markdown.ts    Markdown de las respuestas a HTML seguro
 │     │  └─ fuzzy.ts       búsqueda del lanzador
 │     ├─ panel/
 │     │  ├─ main.ts        navegación, eventos, diálogos y conexión con el backend
 │     │  ├─ state.ts       estado de la página y utilidades de HTML compartidas
 │     │  ├─ charts.ts      gráficos SVG y mapa de calor
-│     │  └─ views/         summary, usage, agents, accounts, folders, alerts, settings
+│     │  └─ views/         summary, usage, agents, accounts, folders, alerts, settings, chat (Ajustes › Chat)
 │     ├─ widget/main.ts    widget flotante
 │     ├─ launcher/main.ts  lanzador de proyectos
-│     ├─ chat/main.ts      ventana de chat
+│     ├─ chat/             ventana de chat (main.ts) y su conversación (conversation.ts)
 │     └─ **/*.test.ts      pruebas de Vitest
 ├─ src-tauri/
 │  ├─ open.ps1             abre VS Code con una cuenta (va dentro del .exe)
 │  ├─ prices.json          tabla de precios (va dentro del .exe)
+│  ├─ speech.py            transcribe una grabación con faster-whisper (va dentro del .exe)
 │  ├─ tauri.conf.json      configuración de Tauri (servidor de desarrollo, dist/, CSP)
 │  └─ src/
 │     ├─ main.rs, lib.rs   arranque: plugins, bandeja, atajos, argumentos, sondeo; builder de tauri-specta
@@ -89,7 +90,12 @@ vertice-myaa/
 │     ├─ providers/        tipos de límite y cuota de Gemini (servidor local de Antigravity)
 │     ├─ usage.rs          lectores incrementales de los tres historiales (+ protobuf/SQLite)
 │     ├─ agents.rs         vista Agentes: lee las conversaciones en vivo, solo mientras está abierta
-│     ├─ chat.rs           chat: ejecuta Claude Code, Codex o Antigravity en solo lectura y sigue su respuesta; el evento "chat"
+│     ├─ chat.rs           la conversación del chat: cola, qué se le envía al agente, dudas y deshacer; los eventos "chat" y "chat-live"
+│     ├─ cli.rs            ejecuta Claude Code, Codex o Antigravity en solo lectura y sigue su respuesta
+│     ├─ context.rs        lo que el chat le adelanta al agente: mapa del proyecto que nombras y agentes en marcha
+│     ├─ filing.rs         hacer, anotar y deshacer los cambios en las notas que pide el agente
+│     ├─ notebook.rs       la carpeta de las notas: leerla, elegir qué enviar y cambiar un archivo
+│     ├─ speech.rs         grabaciones a texto: qué le conviene al equipo, instalarlo y usarlo
 │     ├─ folders.rs        cuentas, proyectos → cuenta, estado de git
 │     ├─ shell.rs          menú del Explorador y accesos del menú Inicio (--open)
 │     ├─ ui.rs, tray.rs    ventanas (panel, lanzador y chat bajo demanda, widget), bandeja e icono; el evento "goto"
