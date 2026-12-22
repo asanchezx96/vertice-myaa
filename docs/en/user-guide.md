@@ -97,6 +97,7 @@ The side menu remembers the last section. The panel is meant for non-technical u
 |---|---|
 | Home | Each account's limits and the usage of today and the week. |
 | Activity | Usage by period, model, hour and project. |
+| Agents | What Claude Code, Codex and Antigravity are asking and answering each other, live. |
 | Accounts | Accounts, sign-ins, plan and times the limit was hit. |
 | Projects | Projects and the account each one opens with. |
 | Alerts | High usage, long conversations, and sign-in warnings. |
@@ -116,6 +117,17 @@ Filters: period (**today / 7 / 30 / 90 days**) and **All / No cache**.
 - **Hours**: day-of-week × hour grid with the period's tokens and the peak slot.
 - **By project**: folder where each conversation ran, that folder's account, tokens, Cache %, change (periods up to 30 days) and cost.
 - **Conversations**: title (your first request), project, tool, last activity, main model, tokens and total cost.
+
+### Agents
+
+When a Claude Code conversation puts Codex or Antigravity to work, this shows **who asked whom for what, and what came back**, as it happens.
+
+- **Each circle is a conversation** (orange Claude Code, blue Codex, green Antigravity; the white one is you) and **the dots around it** are what it said and did: messages, commands, images, errors in red. A filled, glowing circle is working now; a hollow one is idle or finished.
+- **Lines are tasks.** Solid: the command Claude Code launched the other tool with was seen. Dashed: deduced from the folder and the time ("probable"). Antigravity's thin lines are its own sub-agents.
+- **Click a circle, a dot or a line** to open, on the right, what it was told, what it answered and every step, newest first. Generated images show right there; click to enlarge.
+- **Project** filters by the folder the Claude Code conversation was opened in and **Conversation** leaves a single one with everything it launched (also from the detail panel, "Show only this conversation"); **1 h / 4 h / 12 h / 24 h** sets how far back to look. Drag to move, scroll to zoom, drag a circle to place it; **Fit** shows everything again.
+
+It only reads while the section is open, and nothing is stored or leaves the computer (see [Data and privacy](data-and-privacy.md)). Internal reasoning the tools do not write to their history does not appear.
 
 ### Accounts
 
@@ -154,7 +166,7 @@ For Claude Code and Codex conversations active in the last six hours, Alerts fla
 - Limit alerts and weekly summary.
 - Explorer menu, Start-menu shortcuts, keyboard shortcuts.
 - Cloud backup.
-- **System check** ("Check now"): VS Code, Claude Code and Codex installed, PowerShell, data folder, histories, Antigravity, each account's sign-in, start with Windows, Explorer menu, shortcuts and age of the price table, with how to fix what fails.
+- **System check** ("Check now"): VS Code, Claude Code and Codex installed, PowerShell, Vértice's installation and its VS Code extension (with an **Install** / **Update** button), data folder, histories, Antigravity, each account's sign-in, start with Windows, Explorer menu, shortcuts and age of the price table, with how to fix what fails.
 - **Show technical details**, log and data folder.
 
 ## Manage accounts
@@ -190,7 +202,7 @@ Every folder or workspace you add opens in VS Code with the account you choose.
 ### Add and manage
 
 - **+ Add folder** / **+ Workspace**: choose the account, then the folder or the `.code-workspace` (you can pick several).
-- In each row: change the account, **Open**, or remove it with **✕** (nothing is deleted from disk).
+- In each row: change the account from its drop-down list (it applies as soon as you pick it), **Open**, or remove it with **✕** (nothing is deleted from disk).
 - The list is a **tree**: common parent folders are grouped (e.g. `C:\proyectos` › `cicsa` › sam) and each group folds with a click.
 
 ### How it opens
@@ -224,7 +236,7 @@ Both run `vertice.exe --open <path>`. A subfolder uses the account of the added 
 
 **Problem:** a window opened **from inside VS Code** (File › Open Recent, dragging a folder…) inherits the environment of the window it was opened from, so Claude Code and Codex would use the wrong account.
 
-**Solution:** `install.ps1` installs a small extension (`vscode/`), in the default profile and in each of yours, that fixes it by itself, with no clicks:
+**Solution:** when Vértice is installed it installs a small extension (`vscode/`, embedded in the `.exe`), in the default profile and in each of yours, that fixes it by itself, with no clicks:
 
 - It starts before Claude Code and Codex and, if the project belongs to another account, sets that account's `CLAUDE_CONFIG_DIR` / `CODEX_HOME` in the window's extension host and its new terminals.
 - If Claude Code or Codex were already running (a restored panel), Vértice reopens the window with its account without asking (`vertice.exe --reopen <path>` → `open.ps1 -Force`).
@@ -232,7 +244,9 @@ Both run `vertice.exe --open <path>`. A subfolder uses the account of the added 
 - Command: **Vértice: reopen this project with its account**.
 - Follows Vértice's language (or VS Code's when Vértice has none saved).
 
-It only reads Vértice's `folders.json` and `settings.json`. To reinstall it alone:
+It only reads Vértice's `folders.json` and `settings.json`.
+
+If it is missing from a profile or is another version (e.g. VS Code was installed after Vértice), **Settings › System check** says so and offers **Install** or **Update**, with the copy the `.exe` carries. From the project folder it also works with:
 
 ```powershell
 .\vscode\install-extension.ps1

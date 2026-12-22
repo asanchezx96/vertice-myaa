@@ -38,6 +38,7 @@ import {
   type ViewName,
 } from './state';
 import * as accounts from './views/accounts';
+import * as agents from './views/agents';
 import * as alerts from './views/alerts';
 import * as folders from './views/folders';
 import * as settings from './views/settings';
@@ -75,12 +76,16 @@ function showView(v: string | undefined, goSubtab?: string): void {
   if (ui.view !== 'settings') void reloadFolders();
   if (ui.view === 'folders') void loadFolderExtras();
   if (ui.view === 'settings') void settings.loadBackup();
+  // The conversations are read and drawn only while their view is open.
+  if (ui.view === 'agents') agents.start();
+  else agents.stop();
   render();
 }
 
 const VIEW_RENDER: Record<ViewName, () => void> = {
   summary: summary.render,
   usage: usage.render,
+  agents: agents.render,
   accounts: accounts.render,
   folders: folders.render,
   alerts: alerts.render,
@@ -144,23 +149,56 @@ const closeOnly = () => buttons(`<button class="btn primary" value="cancel">${t.
 
 const DIAG_ICON: Record<DiagItem['level'], string> = { ok: '✓', info: 'ℹ', warn: '⚠', error: '✕' };
 
+/** Label of the button a row of the check offers (`DiagItem.action`), if any. */
+function diagActionLabel(action: string): string | undefined {
+  if (action === 'extension-install') return t.dialogs.install;
+  if (action === 'extension-update') return t.dialogs.update;
+  return undefined;
+}
+
 async function runDiagnostics(b: HTMLButtonElement): Promise<void> {
   const d = t.dialogs;
   b.disabled = true;
   b.textContent = d.checking;
-  const list: DiagItem[] = await commands
-    .diagnose()
-    .catch((err: unknown) => [{ level: 'error' as const, name: d.diagnostics, detail: errorText(err), fix: '' }]);
+  await showDiagnostics();
   b.disabled = false;
   b.textContent = d.checkNow;
+}
+
+/** Runs the check and shows it in the dialog (again, if it is already open). */
+async function showDiagnostics(): Promise<void> {
+  const d = t.dialogs;
+  const list: DiagItem[] = await commands
+    .diagnose()
+    .catch((err: unknown) => [{ level: 'error' as const, name: d.diagnostics, detail: errorText(err), fix: '', action: '' }]);
   const bad = list.filter((x) => x.level === 'warn' || x.level === 'error').length;
   const rows = list
-    .map(
-      (x) =>
-        `<div class="drow ${x.level}"><span class="dico">${DIAG_ICON[x.level]}</span><span><b>${esc(x.name)}</b> <span class="muted">${esc(x.detail)}</span>${x.fix && x.level !== 'ok' ? `<span class="dfix">${esc(x.fix)}</span>` : ''}</span></div>`,
-    )
+    .map((x) => {
+      const label = x.level === 'ok' ? undefined : diagActionLabel(x.action);
+      const fix = x.fix && x.level !== 'ok' ? `<span class="dfix">${esc(x.fix)}</span>` : '';
+      const act = label ? `<button type="button" class="btn small dact" data-diag-action="${esc(x.action)}">${label}</button>` : '';
+      return `<div class="drow ${x.level}"><span class="dico">${DIAG_ICON[x.level]}</span><span><b>${esc(x.name)}</b> <span class="muted">${esc(x.detail)}</span>${fix}${act}</span></div>`;
+    })
     .join('');
+  const dlg = $<HTMLDialogElement>('#dlg');
+  if (dlg.open) dlg.close();
   dialog(`<h3>${d.systemCheck}</h3><p>${bad ? d.attention(bad) : d.allGood}</p><div class="diag">${rows}</div>${closeOnly()}`);
+  for (const btn of $$<HTMLButtonElement>('#dlgForm [data-diag-action]')) btn.addEventListener('click', () => void diagAction(btn));
+}
+
+/** A row's button: installs (or updates) the Vértice extension in VS Code, then checks again. */
+async function diagAction(btn: HTMLButtonElement): Promise<void> {
+  const d = t.dialogs;
+  for (const x of $$<HTMLButtonElement>('#dlgForm [data-diag-action]')) x.disabled = true;
+  btn.textContent = d.installing;
+  try {
+    await commands.extensionInstall();
+    toast(d.extensionInstalled);
+  } catch (err) {
+    toast(t.common.error(errorText(err)));
+  }
+  // Closed meanwhile: the toast is enough.
+  if ($<HTMLDialogElement>('#dlg').open) await showDiagnostics();
 }
 
 function planDialog(key: string): void {
@@ -239,6 +277,7 @@ async function onClick(e: MouseEvent): Promise<void> {
       ui.projGroup = ds.v === 'category' ? 'category' : 'project';
       localStorage.setItem('projGroup', ui.projGroup);
     }
+    if (seg.id === 'agHours') agents.setHours(Number(ds.v));
     if (seg.id === 'themeSeg') applyTheme(ds.v);
     if (seg.id === 'langSeg') return setLanguage(ds.v);
     return render();
@@ -407,20 +446,6 @@ async function onClick(e: MouseEvent): Promise<void> {
     return void commands.foldersTerminal(ds.fTerm).catch((err: unknown) => toast(t.common.error(errorText(err))));
   }
   if (ds.fFold !== undefined) return folders.toggleFold(ds.fFold);
-  if (ds.fChange) {
-    const entry = data.F?.entries.find((x) => x.path === ds.fChange);
-    if (!entry) return;
-    return dialog(
-      `<h3>${esc(d.changeTitle(entry.name))}</h3>
-        <p>${d.changeText}</p>
-        <div class="dlg-picks">${folders.accountPicker(entry.profile, { name: 'profile' })}</div>
-        ${buttons(cancelBtn(), okBtn(d.saveChange))}`,
-      (fd) => {
-        const v = field(fd, 'profile');
-        if (v !== entry.profile) void folderDo(folderCall(commands.foldersSet(entry.path, v)), d.changed);
-      },
-    );
-  }
   if (ds.fDel) return void folderDo(folderCall(commands.foldersRemove(ds.fDel)), d.projectRemoved);
   if (ds.fAdd) {
     const picked = await commands.foldersPickDir().catch(() => null);
@@ -520,6 +545,17 @@ document.addEventListener('input', (e) => {
     ui.folderQuery = el.value;
     folders.render();
   }
+});
+
+// Picker changes: a project's account, from its row in Projects
+document.addEventListener('pick', (e) => {
+  const path = (e.target as HTMLElement).dataset.fAcct;
+  if (path === undefined) return;
+  const entry = data.F?.entries.find((x) => x.path === path);
+  const v = (e as PickEvent).detail.value;
+  if (!entry || v === entry.profile) return;
+  const name = data.F?.profiles.find((x) => x.id === v)?.name ?? '';
+  void folderDo(folderCall(commands.foldersSet(entry.path, v)), t.dialogs.switched(entry.name, name));
 });
 
 // Picker changes: an account's sign-in place for a tool

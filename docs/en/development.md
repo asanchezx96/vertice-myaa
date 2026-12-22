@@ -38,7 +38,8 @@ npm run bindings     # = cargo test export_bindings: rewrites ui/src/bindings.ts
 
 ```
 vertice-myaa/
-├─ install.ps1             builds, installs, creates shortcuts, installs the extension
+├─ install.ps1             builds and runs setup.ps1
+├─ setup.ps1               installs a built vertice.exe: copy, shortcuts, Installed apps, extension (embedded in the .exe)
 ├─ uninstall.ps1           removes everything (with -DeleteData, also the settings)
 ├─ package.json            Node tooling: Vite, TypeScript, ESLint, Prettier, Vitest, Tauri CLI
 ├─ vite.config.ts          one entry per window; build → dist/ (embedded in the .exe)
@@ -61,12 +62,13 @@ vertice-myaa/
 │     │  ├─ usage.ts       token sums of the history
 │     │  ├─ pricing.ts     estimated cost
 │     │  ├─ picker.ts      custom pickers (also inside dialogs)
+│     │  ├─ agents.ts      data and graph of the Agents view
 │     │  └─ fuzzy.ts       launcher search
 │     ├─ panel/
 │     │  ├─ main.ts        navigation, events, dialogs, backend wiring
 │     │  ├─ state.ts       page state and shared HTML helpers
 │     │  ├─ charts.ts      SVG charts and heatmap
-│     │  └─ views/         summary, usage, accounts, folders, settings
+│     │  └─ views/         summary, usage, agents, accounts, folders, alerts, settings
 │     ├─ widget/main.ts    floating widget
 │     ├─ launcher/main.ts  project launcher
 │     └─ **/*.test.ts      Vitest tests
@@ -82,6 +84,7 @@ vertice-myaa/
 │     ├─ accounts.rs       who is signed in and Claude/Codex limits
 │     ├─ providers/        limit types and Gemini quota (Antigravity's local server)
 │     ├─ usage.rs          incremental readers of the three histories (+ protobuf/SQLite)
+│     ├─ agents.rs         Agents view: reads the conversations live, only while it is open
 │     ├─ folders.rs        accounts, projects → account, git status
 │     ├─ shell.rs          Explorer menu and Start-menu shortcuts (--open)
 │     ├─ ui.rs, tray.rs    windows (on-demand panel, widget, launcher), tray and icon; the "goto" event
@@ -90,6 +93,7 @@ vertice-myaa/
 │     ├─ backup.rs         settings backup to a cloud folder
 │     ├─ limits.rs         history of limit hits and weekly peaks
 │     ├─ diag.rs           system check in Settings
+│     ├─ setup.rs          the .exe installs itself (setup.ps1); state and install of the VS Code extension
 │     ├─ win.rs            the only unsafe code: processes and Windows registry
 │     └─ autostart.rs, paths.rs, util.rs
 └─ vscode/                 VS Code extension (extension.js, package.nls*.json, install-extension.ps1)

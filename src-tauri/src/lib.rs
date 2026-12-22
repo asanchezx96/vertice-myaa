@@ -5,7 +5,9 @@
 //!
 //! Layout: `accounts` + `providers` (limits) and `usage` (history scanners), `folders`
 //! (accounts and folders) → `engine` (state + refresh) → `commands` / `tray` / `ui`.
+//! `agents` stands apart: the live view of the conversations, read only while it is open.
 mod accounts;
+mod agents;
 mod autostart;
 mod backup;
 mod commands;
@@ -18,6 +20,7 @@ mod notify;
 mod paths;
 mod pricing;
 mod providers;
+mod setup;
 mod shell;
 mod tray;
 mod ui;
@@ -59,6 +62,7 @@ fn poll(app: AppHandle) {
         }
         engine::push_if_changed(&app, &mut last);
         app.state::<backup::Backup>().tick();
+        app.state::<agents::Agents>().gc();
     }
 }
 
@@ -110,6 +114,10 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             profile_open,
             plan_set,
             diagnose,
+            extension_install,
+            agents_poll,
+            agents_image,
+            agents_stop,
         ])
         .events(tauri_specta::collect_events![engine::StateEvent, ui::GotoEvent])
         // Every integer sent is a count or a time in ms: far below 2^53.
@@ -120,6 +128,10 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
 
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
+    // A copy started from anywhere but its install folder installs itself and leaves.
+    if setup::self_install(&args) {
+        return;
+    }
     let hidden = args.iter().any(|a| a == "--hidden" || a == "--widget");
     let force_widget = args.iter().any(|a| a == "--widget");
     // --open <path>: from the Explorer menu or a Start-menu shortcut (see shell.rs).
@@ -186,6 +198,7 @@ pub fn run() {
             app.manage(notify::Notifier::load(&data_dir));
             app.manage(backup::Backup::load(&data_dir));
             app.manage(limits::Limits::load(&data_dir));
+            app.manage(agents::Agents::default());
             notify::on_click(app.handle());
             util::log(format!("Vértice {} started", env!("CARGO_PKG_VERSION")));
             autostart::migrate();

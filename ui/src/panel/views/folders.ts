@@ -140,13 +140,9 @@ export function accountPicker(selected: string, extra: Partial<PickerSpec> = {})
   return pickerHtml({ value: selected, tag: t.common.account, options: opts, ...extra });
 }
 
+/** The row's account: a picker whose choice applies at once (the panel's `pick` handler saves it). */
 function accountButton(e: EntryView): string {
-  const p = data.F?.profiles.find((x) => x.id === e.profile);
-  const name = p ? p.name : t.common.removedAccount;
-  const color = p ? (p.color ?? 'var(--axis)') : 'var(--critical)';
-  return `<button type="button" class="pick-btn facct" data-f-change="${esc(e.path)}" title="${esc(t.folders.accountTitle)}">
-      <span class="pick-tag">${t.common.account}</span><span class="dot" style="background:${color}"></span><span class="pick-cur">${esc(name)}</span><span class="facct-lock">${t.folders.change}</span>
-    </button>`;
+  return accountPicker(e.profile, { attrs: `data-f-acct="${esc(e.path)}" title="${esc(t.folders.accountTitle)}"` });
 }
 
 /** Size of the context files loaded with every message, and what that costs in cache reads. */
@@ -339,6 +335,8 @@ function categoryBar(entries: EntryView[]): string {
 export function render(): void {
   const F = data.F;
   if (!F) return;
+  // A repaint would close a row's account list while it is being chosen from: wait for the next one.
+  if (document.querySelector('#fgroups .pick.open')) return;
   reloadCategories();
   const f = t.folders;
   const use = data.S ? folderUsage() : null;

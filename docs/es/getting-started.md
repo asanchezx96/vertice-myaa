@@ -16,6 +16,22 @@
 - **Build Tools de Visual Studio** (compilador de C++ para Windows).
 - **Node.js** 20 o posterior (las páginas son TypeScript compilado con Vite; `install.ps1` ejecuta `npm ci` la primera vez).
 
+## Instalar con solo el `.exe`
+
+Si te pasaron `vertice.exe` (o lo descargaste), **ábrelo**: se instala solo para tu usuario, sin pedir permisos de administrador ni hacer preguntas:
+
+1. Se copia a `%LOCALAPPDATA%\Programs\Vertice\vertice.exe` y aparece en *Configuración › Aplicaciones instaladas* (desde ahí se desinstala).
+2. Crea los accesos **Vértice** y **Vértice widget** en el escritorio y el menú Inicio.
+3. Abre la copia instalada. El archivo que abriste ya no hace falta: puedes borrarlo.
+4. Instala la [extensión de VS Code](user-guide.md#extensión-de-vs-code) en cada perfil. Tarda unos segundos más, con la app ya abierta.
+
+Si ya había una versión instalada, la cierra y la reemplaza. Si la instalada es esa misma o una más nueva, solo la abre.
+
+- Como el `.exe` no está firmado, Windows puede avisar «Windows protegió tu PC»: **Más información › Ejecutar de todas formas**. La copia instalada ya no vuelve a avisar.
+- Si algo falla, un mensaje lo dice y la app se abre igualmente sin instalar. El detalle queda en `%TEMP%\vertice-setup.log`.
+- `vertice.exe --no-install` la abre donde está, sin instalarla. La extensión de VS Code no la encontrará ahí.
+- Después, **Ajustes › Comprobación del sistema** dice qué falta (VS Code, Claude Code, la extensión…).
+
 ## Compilar e instalar
 
 Todos los comandos se ejecutan en PowerShell desde la carpeta del proyecto. No hace falta ser administrador.
@@ -29,12 +45,13 @@ Todos los comandos se ejecutan en PowerShell desde la carpeta del proyecto. No h
 Este script:
 
 1. Instala los paquetes de Node si faltan (`npm ci`) y compila en modo release con la CLI de Tauri (`npx tauri build --no-bundle`): primero las páginas (`npm run build` → `dist/`) y luego la app en Rust con ellas incluidas.
-2. Cierra la app si está abierta.
-3. La copia a `%LOCALAPPDATA%\Programs\Vertice\vertice.exe`.
-4. Crea los accesos directos **Vértice** y **Vértice widget** en el escritorio y el menú Inicio.
-5. Si «Iniciar con Windows» estaba activo, lo apunta a la copia instalada.
-6. Instala la [extensión de VS Code](user-guide.md#extensión-de-vs-code) en cada perfil.
-7. Quita los restos de la versión anterior («AI Tokens») y abre la app.
+2. Ejecuta `setup.ps1`, el mismo instalador que lleva dentro el `.exe`:
+   1. Cierra la app si está abierta.
+   2. La copia a `%LOCALAPPDATA%\Programs\Vertice\vertice.exe` y la registra en *Aplicaciones instaladas*.
+   3. Crea los accesos directos **Vértice** y **Vértice widget** en el escritorio y el menú Inicio.
+   4. Si «Iniciar con Windows» estaba activo, lo apunta a la copia instalada.
+   5. Quita los restos de la versión anterior («AI Tokens») y abre la app.
+   6. Instala la [extensión de VS Code](user-guide.md#extensión-de-vs-code) en cada perfil.
 
 ### Instalar sin volver a compilar
 
@@ -49,7 +66,7 @@ npm ci                         # una vez
 npx tauri build --no-bundle    # resultado: src-tauri\target\release\vertice.exe
 ```
 
-Las páginas (`dist/`), `src-tauri/open.ps1` (el script que abre VS Code con cada cuenta) y `src-tauri/prices.json` van **incluidos dentro del `.exe`** al compilar.
+Las páginas (`dist/`), `src-tauri/open.ps1` (el script que abre VS Code con cada cuenta), `src-tauri/prices.json` y el instalador (`setup.ps1`, `uninstall.ps1` y la extensión de `vscode/`) van **incluidos dentro del `.exe`** al compilar. Por eso el `.exe` compilado se puede pasar solo: [se instala al abrirlo](#instalar-con-solo-el-exe). Abrir directamente `src-tauri\target\release\vertice.exe` también lo instala; las compilaciones de depuración (`npm run tauri dev`) nunca se instalan.
 
 > Usa la CLI de Tauri, no un `cargo build --release` a secas: sin ella la app queda compilada para cargar las páginas del servidor de desarrollo (`http://localhost:1420`).
 

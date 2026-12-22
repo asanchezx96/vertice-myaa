@@ -97,6 +97,7 @@ El menú lateral recuerda la última sección abierta. El panel está pensado pa
 |---|---|
 | Inicio | Límites de cada cuenta y consumo de hoy y de la semana. |
 | Actividad | Consumo por periodo, modelo, hora y proyecto. |
+| Agentes | Lo que Claude Code, Codex y Antigravity se piden y se responden, en vivo. |
 | Cuentas | Cuentas, sesiones, plan y veces que se llegó al tope. |
 | Proyectos | Proyectos y la cuenta con la que se abre cada uno. |
 | Alertas | Uso elevado, conversaciones largas y avisos de sesión. |
@@ -116,6 +117,17 @@ Filtros: periodo (**hoy / 7 / 30 / 90 días**) y **Todos / Sin caché**.
 - **Horarios**: cuadrícula día de la semana × hora con los tokens del periodo y la franja más activa.
 - **Por proyecto**: carpeta donde corrió cada conversación, la cuenta de esa carpeta, tokens, Caché %, cambio (periodos de hasta 30 días) y costo.
 - **Conversaciones**: título (lo primero que pediste), proyecto, herramienta, última actividad, modelo principal, tokens y costo total.
+
+### Agentes
+
+Cuando una conversación de Claude Code pone a trabajar a Codex o a Antigravity, aquí se ve **quién le pidió qué a quién y qué respondió**, mientras ocurre.
+
+- **Cada círculo es una conversación** (naranja Claude Code, azul Codex, verde Antigravity; el blanco eres tú) y **los puntos a su alrededor** son lo que dijo e hizo: mensajes, comandos, imágenes, errores en rojo. Un círculo relleno y con brillo está trabajando ahora; uno hueco está en pausa o terminó.
+- **Las líneas son encargos.** Continua: se vio el comando con el que Claude Code lanzó a la otra herramienta. Punteada: se dedujo por la carpeta y la hora («probable»). Las líneas finas de Antigravity son sus propios subagentes.
+- **Clic en un círculo, un punto o una línea** abre a la derecha lo que le dijeron, lo que respondió y el paso a paso, lo más reciente arriba. Las imágenes generadas se ven ahí mismo; clic para ampliarlas.
+- **Proyecto** filtra por la carpeta donde se abrió la conversación de Claude Code y **Conversación** deja una sola con todo lo que lanzó (también desde el panel de detalle, «Ver solo esta conversación»); **1 h / 4 h / 12 h / 24 h** dice cuánto atrás mirar. Se puede arrastrar, hacer zoom con la rueda y mover los círculos; **Ajustar** vuelve a mostrar todo.
+
+Solo lee mientras la sección está abierta, y nada se guarda ni sale del equipo (ver [Datos y privacidad](data-and-privacy.md)). El razonamiento interno que las herramientas no escriben en su historial no aparece.
 
 ### Cuentas
 
@@ -154,7 +166,7 @@ Entre las conversaciones de Claude Code y Codex activas en las últimas seis hor
 - Alertas de límite y resumen semanal.
 - Menú del Explorador, accesos del menú Inicio, atajos de teclado.
 - Copia en la nube.
-- **Comprobación del sistema** («Comprobar ahora»): VS Code, Claude Code y Codex instalados, PowerShell, carpeta de datos, historiales, Antigravity, sesión de cada cuenta, inicio con Windows, menú del Explorador, atajos y antigüedad de la tabla de precios, con cómo arreglar lo que falle.
+- **Comprobación del sistema** («Comprobar ahora»): VS Code, Claude Code y Codex instalados, PowerShell, la instalación de Vértice y su extensión de VS Code (con botón **Instalar** / **Actualizar**), carpeta de datos, historiales, Antigravity, sesión de cada cuenta, inicio con Windows, menú del Explorador, atajos y antigüedad de la tabla de precios, con cómo arreglar lo que falle.
 - **Mostrar detalles técnicos**, registro y carpeta de datos.
 
 ## Gestionar cuentas
@@ -190,7 +202,7 @@ Cada carpeta o workspace que agregues se abre en VS Code con la cuenta que elija
 ### Agregar y gestionar
 
 - **+ Agregar carpeta** / **+ Workspace**: eliges la cuenta y luego la carpeta o el `.code-workspace` (puedes marcar varios).
-- En cada fila: cambiar la cuenta, **Abrir**, o quitarla con **✕** (no borra nada del disco).
+- En cada fila: cambiar la cuenta desde su lista desplegable (se aplica al elegirla), **Abrir**, o quitarla con **✕** (no borra nada del disco).
 - La lista es un **árbol**: las carpetas padre comunes se agrupan (p. ej. `C:\proyectos` › `cicsa` › sam) y cada grupo se pliega con un clic.
 
 ### Cómo se abre
@@ -224,7 +236,7 @@ Ambos ejecutan `vertice.exe --open <ruta>`. Una subcarpeta usa la cuenta de la c
 
 **Problema:** una ventana abierta **desde dentro de VS Code** (Archivo › Abrir reciente, arrastrar una carpeta…) hereda el entorno de la ventana desde la que se abrió, así que Claude Code y Codex usarían la cuenta equivocada.
 
-**Solución:** `install.ps1` instala una pequeña extensión (`vscode/`), en el perfil predeterminado y en cada perfil tuyo, que lo corrige sola, sin clics:
+**Solución:** Vértice instala al instalarse una pequeña extensión (`vscode/`, va dentro del `.exe`), en el perfil predeterminado y en cada perfil tuyo, que lo corrige sola, sin clics:
 
 - Arranca antes que Claude Code y Codex y, si el proyecto es de otra cuenta, pone `CLAUDE_CONFIG_DIR` / `CODEX_HOME` de la suya en el proceso de extensiones de esa ventana y en sus terminales nuevas.
 - Si Claude Code o Codex ya estaban en marcha (un panel restaurado), Vértice reabre la ventana con su cuenta sin preguntar (`vertice.exe --reopen <ruta>` → `open.ps1 -Force`).
@@ -232,7 +244,9 @@ Ambos ejecutan `vertice.exe --open <ruta>`. Una subcarpeta usa la cuenta de la c
 - Comando: **Vértice: reabrir este proyecto con su cuenta**.
 - Sigue el idioma de Vértice (o el de VS Code si Vértice no tiene uno guardado).
 
-Solo lee `folders.json` y `settings.json` de Vértice. Para reinstalarla sola:
+Solo lee `folders.json` y `settings.json` de Vértice.
+
+Si falta en algún perfil o es de otra versión (p. ej. instalaste VS Code después que Vértice), **Ajustes › Comprobación del sistema** lo dice y ofrece **Instalar** o **Actualizar**, con la copia que trae el `.exe`. Desde la carpeta del proyecto también se puede:
 
 ```powershell
 .\vscode\install-extension.ps1

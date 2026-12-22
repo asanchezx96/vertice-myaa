@@ -11,6 +11,7 @@
 - **No llama a ningún servidor** de Anthropic, OpenAI ni Google. La única petición HTTP es a Antigravity, en tu propio equipo.
 - Para saber si una cuenta de Claude tiene sesión, solo mira si existe `.credentials.json`; **nunca lo abre**.
 - La copia en la nube **no contiene sesiones**.
+- La sección **Agentes** muestra el **contenido de las conversaciones** (lo que se pidió, las respuestas, los comandos y sus salidas, las imágenes). Lo lee de los historiales del equipo **solo mientras esa sección está abierta**, lo tiene en memoria para dibujarlo y lo suelta al cerrarla: **no lo guarda, no lo envía a ningún sitio y no entra en la copia en la nube**. No abre credenciales ni se conecta a las herramientas: lee los mismos archivos de los que ya saca el consumo.
 
 **Por qué así:** las condiciones de Anthropic dicen que otras aplicaciones no pueden «recoger, guardar ni intermediar» credenciales o tokens de Claude.ai. Para Gemini, las condiciones de Google prohíben ir alternando cuentas para ampliar los límites, por eso solo se admite una.
 
@@ -36,6 +37,16 @@ Vértice detecta las carpetas que sincronizan **OneDrive**, **Google Drive para 
 | **Claude** | `~/.claude/projects/**/*.jsonl` (y los de cada `~/.claude-cuentas/*/claude`) | `cachedUsageUtilization` que Claude Code guarda en su `.claude.json` | `oauthAccount` en ese mismo `.claude.json` |
 | **Codex** | `~/.codex/sessions` y `archived_sessions` (también en `~/.claude-cuentas/*/codex`) | `rate_limits` que Codex anota en esas sesiones | correo y plan dentro de `auth.json` (se leen para mostrarlos; no se guardan) |
 | **Gemini** | Bases SQLite de conversaciones de Antigravity | Servidor local de Antigravity (`GetUserStatus`), solo con Antigravity abierto | lo mismo |
+
+La sección **Agentes** lee además, de esos mismos historiales, el texto de cada paso:
+
+| | Conversación |
+|---|---|
+| **Claude Code** | `~/.claude/projects/<proyecto>/<sesión>.jsonl` (y los de cada cuenta) |
+| **Codex** | `~/.codex/sessions/AAAA/MM/DD/rollout-*.jsonl` (y los de cada cuenta) |
+| **Antigravity** | `~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl` y lo mismo en `antigravity-cli` |
+
+Solo las conversaciones con actividad en el periodo elegido (hasta 24 h) y, de cada una, lo más reciente; el razonamiento que la herramienta guarda cifrado o no guarda no se muestra.
 
 A tener en cuenta:
 
