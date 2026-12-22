@@ -79,6 +79,8 @@ Use:
 The widget's **💬** button opens a small window with a single conversation, where you write whatever you need: a note, a question about a project, about your notes or about anything. There is no project or mode to choose: the agent works out what it is and what you mean. It also opens from the tray menu, and the **💬** of each project in the widget opens it with its name already written.
 
 - **Questions**: the agent reads and searches the files of your projects to answer. It also knows what your notes say ("what do I have for tomorrow?") and what your agents are doing at that moment.
+- **Which company it is about**: chosen at the top, next to "Chat". It lists the groups of your projects and the main folders of your notes. With one chosen, the agent only gets its projects, its notes and the ones loose in the main folder, and what is new is kept in its folder. It stays that way until you choose another; **Everything** removes the limit.
+- **Replying bit by bit**: click one or several lines of an answer to reply to them; another click takes one out, and **Remove** or **Esc**, all of them. An answer with a list stays **pinned to the top** as soon as you go on writing, with its own scroll, so there is no need to go back up. What you ask for changes the line right there (changed, done, dropped or seen to), without writing the list again. Replying by number also works ("the 4 is done"). Any long answer can be pinned with **Pin to the top**, and **Close** puts it back in its place in the conversation.
 - **Who answers**: chosen at the bottom, the agent together with its model. Each message can go to a different one, because the conversation is sent with it. Claude Code, Codex and Gemini (Antigravity) can be used if they are installed: Vértice uses each tool's command line or, if there is none, the one inside the Claude Code and Codex extensions for VS Code.
 - **Setup**: the rest is in the app, in **Settings › Chat**: the account that answers, the folder of the notes and the transcription of recordings.
 - **Names of projects**: just mention them. **@** looks for them by part of the name.
@@ -86,7 +88,8 @@ The widget's **💬** button opens a small window with a single conversation, wh
 - **Window**: it moves together with the widget. If you drag it somewhere else, it follows from there; closing and opening it brings it back next to the widget. If you close it during an answer, the answer goes on. **+** clears the conversation.
 - **Read-only**: the agent cannot change your projects. The only thing written is your notes, and Vértice does it. If you ask for a change in the code, it is noted as a task.
 - **Usage**: each message counts against the account's limits. With Claude Code and Codex no conversation is left in the tool, so it does not show up in Usage or Agents.
-- **Keys**: **Enter** sends, **Shift+Enter** adds a line and **Esc** closes.
+- **Format**: what you write and what the agent answers are shown with their Markdown format.
+- **Keys**: **Enter** sends, **Shift+Enter** adds a line and **Esc** closes (first, the open note or the lines chosen).
 
 The button can be removed in **Settings › Floating widget**.
 
@@ -95,6 +98,7 @@ The button can be removed in **Settings › Floating widget**.
 What is to be kept goes to its place in your notes, and the answer says which one.
 
 - **Where they are kept**: in the folder you choose in **Settings › Chat**. It can be an Obsidian vault (Vértice finds the ones on the computer), the folder of another app that uses text or Markdown files, or a new one in *Documents*.
+- **Reading and changing them here**: the sheet button, at the top, finds any note and opens it in the same window. So do the links in answers and in other notes. Its tasks can be ticked and, with **Edit**, its text changed (**Ctrl+S** saves). If the note changed somewhere else while you were editing it, it is not saved and you are told. The arrow on the right opens it in its own app.
 - **How they are filed**: following the order your notes already have. What you say wins: "this is urgent", "it goes in that project". If you state a rule for good ("from now on, invoices go in Finance"), it is kept in the note *Rules for my notes*, which you can edit.
 - **Dates**: everything is of today unless you say otherwise. If a task is for another day ("tomorrow", "on Friday", "January 5"), it gets that date and the place your notes have for it.
 - **What was already there**: if something is already noted or already done, it says so and does not repeat it. If the note is about one of your projects, **Is it in the code yet?** looks for it in its files.

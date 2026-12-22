@@ -1,6 +1,7 @@
-// Who answers in the chat: agent, account and model. Kept in localStorage, which every window
+// Who answers in the chat (agent, account and model) and about what. Kept in localStorage, which every window
 // shares: it can be changed in the chat and in Settings › Chat, and each one follows the other.
-import type { ChatAgent } from '../bindings';
+import type { ChatAgent, ChatArea, EntryView } from '../bindings';
+import { categoryIn } from './categories';
 
 export const AGENTS = ['claude', 'codex', 'gemini'] as const satisfies readonly ChatAgent[];
 export const AGENT_NAMES: Record<ChatAgent, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini' };
@@ -11,6 +12,8 @@ export interface ChatPrefs {
   agent: ChatAgent;
   /** Model per agent; '' = the tool's own default. */
   models: Record<ChatAgent, string>;
+  /** The company or group everything is about; '' = all of them. */
+  area: string;
 }
 
 export const CHAT_PREFS_KEY = 'vertice:chat';
@@ -21,6 +24,7 @@ export const DEFAULT_CHAT: ChatPrefs = {
   account: '',
   agent: 'claude',
   models: { claude: 'sonnet', codex: '', gemini: '' },
+  area: '',
 };
 
 export function loadChatPrefs(): ChatPrefs {
@@ -38,11 +42,27 @@ export function loadChatPrefs(): ChatPrefs {
     account: typeof v.account === 'string' ? v.account : d.account,
     agent: AGENTS.find((a) => a === v.agent) ?? d.agent,
     models: { claude: model('claude'), codex: model('codex'), gemini: model('gemini') },
+    area: typeof v.area === 'string' ? v.area : d.area,
   };
 }
 
 export function saveChatPrefs(p: ChatPrefs): void {
   localStorage.setItem(CHAT_PREFS_KEY, JSON.stringify(p));
+}
+
+const sameName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' }) === 0;
+
+/** What the chat can be limited to: the groups of the projects and the main folders of the notes. */
+export const areasOf = (groups: string[], folders: string[]): string[] => [
+  ...groups,
+  ...folders.filter((f) => !groups.some((g) => sameName(f, g))),
+];
+
+/** The area called `name` with its projects, or null if there is none. */
+export function areaNamed(name: string, areas: string[], projCats: Record<string, string>, entries: EntryView[]): ChatArea | null {
+  const area = areas.find((a) => sameName(a, name));
+  if (!name || !area) return null;
+  return { name: area, projects: entries.map((e) => e.path).filter((p) => sameName(categoryIn(areas, projCats, p), area)) };
 }
 
 /** The widget leaves here the project the chat is opened about, by its name. */

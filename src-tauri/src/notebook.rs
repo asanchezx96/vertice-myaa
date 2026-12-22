@@ -103,6 +103,14 @@ pub fn read(root: &Path) -> Vec<Note> {
     out
 }
 
+/// The main folders of the notes: often one for each company, client or side of life.
+pub fn main_folders(root: &Path) -> Vec<String> {
+    let dirs = std::fs::read_dir(root).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
+    let mut out: Vec<String> = dirs.map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.') && n != "node_modules").collect();
+    out.sort_by_key(|n| fold(n));
+    out
+}
+
 /// Lowercase and without accents, to compare what people write by hand.
 pub fn fold(s: &str) -> String {
     s.chars()
@@ -372,6 +380,61 @@ fn is_item(l: &str) -> bool {
     ["- ", "* ", "+ "].iter().any(|m| t.starts_with(m)) || t.split_once(". ").is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
 
+/// Names that tell one area of the notes from another: its folder, what its notes begin with
+/// ("Shop - Prices") and the ones with more than one word. A single word may be anywhere.
+pub fn own_names(notes: &[Note], area: &str) -> Vec<String> {
+    let mut out = vec![area.to_string()];
+    for n in notes.iter().filter(|n| n.path.split_once('/').is_some_and(|(top, _)| top == area)) {
+        out.extend(n.stem().split_once(" - ").map(|(first, _)| first.trim().to_string()));
+        out.extend(Some(n.stem().to_string()).filter(|s| plain(s).contains(' ')));
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// What an item says it is about: "- [ ] **Shop:** pay" or "- Shop: pay".
+fn label(item: &str) -> Option<&str> {
+    let t = item.trim_start();
+    let t = t.split_once(' ')?.1.trim_start();
+    let t = ["[ ] ", "[x] ", "[X] "].iter().find_map(|b| t.strip_prefix(b)).unwrap_or(t).trim_start();
+    match t.strip_prefix("**") {
+        Some(bold) => bold.split_once("**").map(|b| b.0),
+        None => t.split_once(':').map(|c| c.0).filter(|c| c.chars().count() <= 60),
+    }
+}
+
+/// `text` without the sections and the items that say they are about one of `others`. What
+/// names `own` too stays, and so does what says nothing.
+pub fn without(text: &str, others: &[String], own: &[String]) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let hs = heads(&lines);
+    let word = |s: &str| format!(" {} ", plain(s));
+    let list = |names: &[String]| -> Vec<String> { names.iter().map(|n| word(n)).filter(|n| !n.trim().is_empty()).collect() };
+    let (own, others) = (list(own), list(others));
+    let has = |label: &str, names: &[String]| names.iter().any(|n| label.contains(n.as_str()));
+    let theirs = |label: &str| has(&word(label), &others) && !has(&word(label), &own);
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let head = hs.iter().position(|h| h.line == i);
+        if let Some(k) = head.filter(|&k| theirs(&hs[k].name)) {
+            i = hs[k + 1..].iter().find(|h| h.level <= hs[k].level).map_or(lines.len(), |h| h.line);
+        } else if head.is_none() && is_item(lines[i]) && label(lines[i]).is_some_and(theirs) {
+            let at = indent(lines[i]);
+            i += 1;
+            while i < lines.len() && !lines[i].trim().is_empty() && indent(lines[i]) > at {
+                i += 1;
+            }
+        } else {
+            out.push(lines[i]);
+            i += 1;
+        }
+    }
+    out.join("\n")
+}
+
 /// `block` in the section `path`: at its end or, with `top`, before its first item.
 /// `None` when the note has no such section.
 pub fn insert(text: &str, path: &str, block: &str, top: bool) -> Option<String> {
@@ -462,6 +525,16 @@ mod tests {
         let t = insert(TASKS, "2. Done > Shop", "- [x] Login", false).unwrap();
         assert!(t.ends_with("- [x] Cart\n- [x] Login\n"), "{t}");
         assert!(insert(TASKS, "Nowhere", "x", false).is_none());
+    }
+
+    #[test]
+    fn leaves_out_what_is_of_another() {
+        let notes = [note("Shop/Shop - Prices.md", ""), note("Home/Garden - Pool.md", ""), note("Home/Ideas.md", ""), note("Home/In/New roof.md", ""), note("a.md", "")];
+        assert_eq!(own_names(&notes, "Home"), ["Garden", "Garden - Pool", "Home", "New roof"]);
+        let text = "# Tasks\n\n- [ ] **Garden:** water\n\t- at night\n- [ ] **Shop:** pay\n- [ ] Garden: seeds\n- [ ] see the garden\n\n## Ideas\n- a\n\n**Garden**\n- b\n\n**Shop: requests**\n- c\n\n## Home\n### More\n- d\n\n## Shop and Home\n- e";
+        let got = without(text, &own_names(&notes, "Home"), &own_names(&notes, "Shop"));
+        assert_eq!(got, "# Tasks\n\n- [ ] **Shop:** pay\n- [ ] see the garden\n\n## Ideas\n- a\n\n**Shop: requests**\n- c\n\n## Shop and Home\n- e");
+        assert_eq!(without(text, &[], &[]), text);
     }
 
     #[test]

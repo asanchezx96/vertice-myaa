@@ -728,8 +728,10 @@ impl Folders {
     }
 
     /// The added projects that are still there.
-    pub fn projects(&self) -> Vec<Project> {
-        let there = self.cfg.entries.iter().map(|e| &e.path).filter(|p| p.exists());
+    /// `only`: the paths of the ones to give, all of them if it is empty.
+    pub fn projects(&self, only: &[String]) -> Vec<Project> {
+        let wanted = |p: &Path| only.is_empty() || only.iter().any(|o| o.to_lowercase() == p.to_string_lossy().to_lowercase());
+        let there = self.cfg.entries.iter().map(|e| &e.path).filter(|p| wanted(p) && p.exists());
         there
             .map(|p| {
                 let dir = if p.is_file() { p.parent().unwrap_or(p) } else { p }.to_path_buf();

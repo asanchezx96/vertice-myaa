@@ -79,6 +79,8 @@ Uso:
 El botón **💬** del widget abre una ventana pequeña con una sola conversación, donde escribes lo que necesites: una nota, una pregunta sobre un proyecto, sobre tus notas o sobre cualquier tema. No hay que elegir proyecto ni modo: el agente deduce qué es y a qué te refieres. También se abre desde el menú de la bandeja, y el **💬** de cada proyecto del widget la abre con su nombre ya escrito.
 
 - **Preguntas**: el agente lee y busca en los archivos de tus proyectos para contestar. También sabe qué hay en tus notas («¿qué tengo para mañana?») y qué están haciendo tus agentes en ese momento.
+- **De qué empresa se habla**: se elige arriba, junto a «Chat». Aparecen los grupos de tus proyectos y las carpetas principales de tus notas. Con uno elegido, el agente solo recibe sus proyectos, sus notas y las que están sueltas en la carpeta principal, y lo nuevo se guarda en su carpeta. Se queda así hasta que elijas otro; **Todo** quita el límite.
+- **Responder por partes**: haz clic en una o varias líneas de una respuesta para contestar a esas líneas; otro clic las quita, y **Quitar** o **Esc**, todas. Una respuesta con una lista se queda **fijada arriba** en cuanto sigues escribiendo, con su propio desplazamiento, así que no hay que volver a subir. Lo que pidas cambia ahí mismo la línea (cambiada, hecha, ya no va o atendida) sin volver a escribir la lista. También vale contestar por número («la 4 ya quedó»). Cualquier respuesta larga se puede fijar con **Fijar arriba**, y **Cerrar** la devuelve a su lugar en la conversación.
 - **Quién responde**: se elige abajo, el agente junto con su modelo. Cada mensaje puede ir a uno distinto, porque la conversación se envía con él. Se pueden usar Claude Code, Codex y Gemini (Antigravity), si están instalados: Vértice usa la línea de comandos de cada uno o, si no la hay, la que traen las extensiones de Claude Code y Codex para VS Code.
 - **Configuración**: el resto está en la app, en **Ajustes › Chat**: la cuenta que responde, la carpeta de las notas y la transcripción de grabaciones.
 - **Nombres de proyectos**: basta con mencionarlos. **@** los busca por parte del nombre.
@@ -86,7 +88,8 @@ El botón **💬** del widget abre una ventana pequeña con una sola conversaci�
 - **Ventana**: se mueve junto con el widget. Si la arrastras a otro sitio, lo sigue desde ahí; al cerrarla y abrirla vuelve a su lado. Si la cierras durante una respuesta, la respuesta continúa. **+** vacía la conversación.
 - **Solo lectura**: el agente no puede cambiar tus proyectos. Lo único que se escribe son tus notas, y lo hace Vértice. Si le pides un cambio en el código, lo anota como tarea.
 - **Consumo**: cada mensaje gasta de los límites de la cuenta. Con Claude Code y Codex no queda una conversación en la herramienta, así que no aparece en Uso ni en Agentes.
-- **Teclas**: **Enter** envía, **Mayús+Enter** baja de línea y **Esc** cierra.
+- **Formato**: lo que escribes y lo que responde el agente se muestran con formato Markdown.
+- **Teclas**: **Enter** envía, **Mayús+Enter** baja de línea y **Esc** cierra (antes, la nota abierta o las líneas elegidas).
 
 El botón se puede quitar en **Ajustes › Widget flotante**.
 
@@ -95,6 +98,7 @@ El botón se puede quitar en **Ajustes › Widget flotante**.
 Lo que haya que guardar va a su lugar en tus notas, y la respuesta dice a cuál.
 
 - **Dónde se guardan**: en la carpeta que elijas en **Ajustes › Chat**. Puede ser una bóveda de Obsidian (Vértice encuentra las que haya en el equipo), la carpeta de otra aplicación que use archivos de texto o Markdown, o una nueva en *Documentos*.
+- **Leerlas y cambiarlas aquí**: el botón de la hoja, arriba, busca cualquier nota y la abre en la misma ventana. También la abren los enlaces de las respuestas y de otras notas. Se pueden marcar sus tareas y, con **Editar**, cambiar el texto (**Ctrl+S** guarda). Si la nota cambió en otro sitio mientras la editabas, no se guarda y te lo dice. La flecha de la derecha la abre en su aplicación.
 - **Cómo se acomodan**: siguiendo el orden que ya tienen tus notas. Lo que tú digas manda: «esto es urgente», «va en el proyecto tal». Si dices una regla para siempre («a partir de ahora, lo de facturas va en Finanzas»), se guarda en la nota *Reglas de mis notas*, que puedes editar.
 - **Fechas**: todo es de hoy si no dices otra cosa. Si una tarea es para otro día («mañana», «el viernes», «el 5 de enero»), queda con esa fecha y en el lugar que tus notas tengan para ella.
 - **Lo que ya estaba**: si algo ya está anotado o ya está hecho, lo dice y no lo repite. Si la nota es de uno de tus proyectos, **¿Ya está en el código?** lo busca en sus archivos.

@@ -64,7 +64,7 @@ vertice-myaa/
 │     │  ├─ pricing.ts     costo estimado
 │     │  ├─ picker.ts      selectores propios (también dentro de diálogos)
 │     │  ├─ agents.ts      datos y grafo de la vista Agentes
-│     │  ├─ chatPrefs.ts   agente, cuenta y modelo que responden en el chat
+│     │  ├─ chatPrefs.ts   agente, cuenta y modelo que responden en el chat, y de qué empresa o grupo
 │     │  ├─ markdown.ts    Markdown de las respuestas a HTML seguro
 │     │  └─ fuzzy.ts       búsqueda del lanzador
 │     ├─ panel/
@@ -74,7 +74,7 @@ vertice-myaa/
 │     │  └─ views/         summary, usage, agents, accounts, folders, alerts, settings, chat (Ajustes › Chat)
 │     ├─ widget/main.ts    widget flotante
 │     ├─ launcher/main.ts  lanzador de proyectos
-│     ├─ chat/             ventana de chat (main.ts) y su conversación (conversation.ts)
+│     ├─ chat/             ventana de chat (main.ts), su conversación (conversation.ts) y las notas en ella (notes.ts)
 │     └─ **/*.test.ts      pruebas de Vitest
 ├─ src-tauri/
 │  ├─ open.ps1             abre VS Code con una cuenta (va dentro del .exe)
@@ -93,6 +93,7 @@ vertice-myaa/
 │     ├─ chat.rs           la conversación del chat: cola, qué se le envía al agente, dudas y deshacer; los eventos "chat" y "chat-live"
 │     ├─ cli.rs            ejecuta Claude Code, Codex o Antigravity en solo lectura y sigue su respuesta
 │     ├─ context.rs        lo que el chat le adelanta al agente: mapa del proyecto que nombras y agentes en marcha
+│     ├─ pinned.rs         la respuesta fijada: sus líneas y lo que se dice de cada una
 │     ├─ filing.rs         hacer, anotar y deshacer los cambios en las notas que pide el agente
 │     ├─ notebook.rs       la carpeta de las notas: leerla, elegir qué enviar y cambiar un archivo
 │     ├─ speech.rs         grabaciones a texto: qué le conviene al equipo, instalarlo y usarlo

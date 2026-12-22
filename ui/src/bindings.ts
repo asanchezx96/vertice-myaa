@@ -91,8 +91,13 @@ export const commands = {
 	chatAgents: (options?: InvokeOptions) => __TAURI_INVOKE<ChatAgentInfo[]>("chat_agents", undefined, options),
 	chatModels: (agent: ChatAgent, options?: InvokeOptions) => __TAURI_INVOKE<ChatModel[]>("chat_models", { agent }, options),
 	chatGet: (options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_get", undefined, options),
-	/** Sends a message; how it goes arrives with the `chat` and `chat-live` events. */
-	chatSend: (by: ChatBy, text: string, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_send", { by, text }, options),
+	/**
+	 * Sends a message; how it goes arrives with the `chat` and `chat-live` events. `lines`: the
+	 * ones of an earlier answer it is about.
+	 */
+	chatSend: (by: ChatBy, text: string, lines: ChatLine[], options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_send", { by, text, lines }, options),
+	/** Keeps an answer in view while the conversation goes on; none with `null`. */
+	chatPin: (id: number | null, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_pin", { id }, options),
 	/** Turns recordings into text and files what they say. */
 	chatAudio: (by: ChatBy, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_audio", { by, paths }, options),
 	/** Lets the user choose the recordings. */
@@ -117,7 +122,16 @@ export const commands = {
 	notesPickPlace: (options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("notes_pick_place", undefined, options),
 	/** Makes a folder for the notes in the user's Documents. */
 	notesNewPlace: (options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("notes_new_place", undefined, options),
-	/** Opens a note, or the folder of the notes with "". */
+	/** The path of every note, the latest changed first. */
+	noteList: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("note_list", undefined, options),
+	/** A note by its path or its name, to read it in the chat window. */
+	noteRead: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<NoteText>("note_read", { name }, options),
+	/**
+	 * Writes a note changed there. `was`: its text when it was opened; if it is another one now,
+	 * nothing is written.
+	 */
+	noteSave: (path: string, text: string, was: string, options?: InvokeOptions) => __TAURI_INVOKE<NoteText>("note_save", { path, text, was }, options),
+	/** Opens a note in its own app, or the folder of the notes with "". */
 	noteOpen: (file: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("note_open", { file }, options),
 	/** Installs an option to turn recordings into text; how it goes arrives with the `chat` event. */
 	speechInstall: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("speech_install", { id }, options),
@@ -323,12 +337,24 @@ export type ChatAnswer = {
 	text: string,
 };
 
-/**  Who answers. */
+/**
+ *  What the user is working with: a company, their own things... as they group their projects in
+ *  the app or the main folders of their notes. Everything is about it until they choose another.
+ */
+export type ChatArea = {
+	name: string,
+	/**  The paths of its projects; none if there is no such group in the app. */
+	projects: string[],
+};
+
+/**  Who answers, and about what. */
 export type ChatBy = {
 	agent: ChatAgent,
 	account: string,
 	/**  "" = the tool's own. */
 	model: string,
+	/**  None: everything. */
+	area?: ChatArea | null,
 };
 
 /**  A question for the end. */
@@ -345,6 +371,12 @@ export type ChatDoubt = {
 
 /**  The `chat` event: something changed, and this is how everything is now. */
 export type ChatEvent = ChatView;
+
+/**  A line of an answer. */
+export type ChatLine = {
+	message: number,
+	line: number,
+};
 
 /**  The `chat-live` event: how the answer on its way is going. */
 export type ChatLive = {
@@ -370,11 +402,22 @@ export type ChatMessage = {
 	can_retry: boolean,
 	/**  It failed for something that is set up in Settings. */
 	settings: boolean,
+	/**  The lines of an earlier answer that the user replies to, one on each. */
+	quote?: string,
+	/**  What has become of its lines since; of each one, the last counts. */
+	marks?: LineMark[],
 };
 
 export type ChatModel = {
 	id: string,
 	name: string,
+};
+
+/**  The answer that stays in view. */
+export type ChatPin = {
+	id: number,
+	/**  The lines whose reply is waiting or being answered. */
+	waiting: number[],
 };
 
 export type ChatRole = "user" | "agent" | "error";
@@ -392,7 +435,10 @@ export type ChatView = {
 	place?: NotesPlace | null,
 	/**  Folders of notes found on this computer to choose from. */
 	found: NotesPlace[],
+	/**  The main folders of the notes, to work with one of them. */
+	areas: string[],
 	messages: ChatMessage[],
+	pin?: ChatPin | null,
 	doubts: ChatDoubt[],
 	/**  The user is finishing: it is time to ask what was left. */
 	ending: boolean,
@@ -499,6 +545,25 @@ export type LimitWindow = {
 	eta?: number | null,
 };
 
+/**  What became of a line of an answer. */
+export type LineMark = {
+	/**  Its place in the text of the message, from 0. */
+	line: number,
+	state: LineState,
+	/**  How it reads now; "" if it reads the same. */
+	text: string,
+	/**  The message that did it. */
+	by: number,
+};
+
+export type LineState = 
+/**  It says something else now. */
+"changed" | "done" | 
+/**  It no longer goes. */
+"dropped" | 
+/**  Seen to, and it stays as it was. */
+"answered";
+
 export type Machine = {
 	cpu: string,
 	threads: number,
@@ -530,6 +595,13 @@ export type NoteKnown = {
 	file: string,
 	text: string,
 	done: boolean,
+};
+
+/**  A note, to read it and change it in the chat window. */
+export type NoteText = {
+	/**  Path inside the folder of the notes. */
+	path: string,
+	text: string,
 };
 
 export type NotesPlace = {

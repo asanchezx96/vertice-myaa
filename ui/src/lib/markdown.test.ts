@@ -28,6 +28,39 @@ describe('markdown', () => {
     expect(markdown('```\nhalf')).toBe('<pre><code>half</code></pre>');
   });
 
+  it('names notes as links to them, and files as what they are', () => {
+    const d = dom('see [[Work/Garden plan|the plan]], [[Shop#Prices]] and ![[photo.png]] `[[no]]`');
+    expect([...d.querySelectorAll<HTMLElement>('.note')].map((b) => [b.dataset.note, b.textContent])).toEqual([
+      ['Work/Garden plan', 'the plan'],
+      ['Shop', 'Shop › Prices'],
+    ]);
+    expect([...d.querySelectorAll('code')].map((c) => c.textContent)).toEqual(['photo.png', '[[no]]']);
+    expect(dom('[["><img src=x>]]').querySelector('img')).toBeNull();
+  });
+
+  it('names the boxes of Obsidian by their title', () => {
+    expect(markdown('> [!info]- How it works\n> - a')).toBe('<blockquote><p><b>How it works</b></p><ul><li>a</li></ul></blockquote>');
+    expect(markdown('> [!note]\n> text')).toBe('<blockquote><p>text</p></blockquote>');
+  });
+
+  it('draws the box of a task', () => {
+    const boxes = [...dom('- [ ] pay\n- [x] ship\n- [link](https://a.b)').querySelectorAll('input')];
+    expect(boxes.map((b) => [b.checked, b.disabled])).toEqual([
+      [false, true],
+      [true, true],
+    ]);
+  });
+
+  it('says of each item its line in the text', () => {
+    const at: [number, string][] = [];
+    markdown('text\n- a\n  more\n\n  1. b\n```\n- no\n```\n- c', { item: (line, text) => (at.push([line, text]), '') });
+    expect(at.sort((a, b) => a[0] - b[0])).toEqual([
+      [1, 'a\nmore'],
+      [4, 'b'],
+      [8, 'c'],
+    ]);
+  });
+
   it('nests lists and numbers them', () => {
     const d = dom('1. one\n   - in\n   - in2\n2. two\n\nafter');
     expect(d.querySelectorAll('ol > li')).toHaveLength(2);

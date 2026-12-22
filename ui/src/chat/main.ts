@@ -1,6 +1,6 @@
 // Chat window: one box where the user writes anything, a note or a question about any project,
-// and the agent works out which it is. Here the box, who answers and the window; what is said,
-// in conversation.ts.
+// and the agent works out which it is. Here the box, who answers, about which company or group
+// and the window; what is said, in conversation.ts, and the notes, in notes.ts.
 import '../../styles/tokens.css';
 import '../../styles/components.css';
 import '../../chat.css';
@@ -16,10 +16,12 @@ import {
   type EntryView,
   type View,
 } from '../lib/api';
-import { isFav, loadFavs } from '../lib/categories';
+import { categoryIn, CATS_KEY, isFav, loadCats, loadFavs, loadProjCats, PROJ_CATS_KEY } from '../lib/categories';
 import {
   AGENT_NAMES,
   AGENTS,
+  areaNamed,
+  areasOf,
   CHAT_ABOUT_KEY,
   CHAT_PREFS_KEY,
   inProject,
@@ -34,6 +36,7 @@ import { match } from '../lib/fuzzy';
 import { apply as applyTexts, locale, setLang, t } from '../lib/i18n';
 import { initPickers, pickerHtml, type PickEvent, type PickOption } from '../lib/picker';
 import { initConversation } from './conversation';
+import { initNotes } from './notes';
 
 // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the caller names the element type
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -52,15 +55,33 @@ const q = $<HTMLTextAreaElement>('#q');
 /** The account chosen in Settings, or the normal one if `agent` is not used with it. */
 const accountId = (): string => (P.agent !== 'gemini' && F.profiles.find((p) => p.id === P.account)?.[P.agent] ? P.account : '');
 
+/** The main folders of the notes. */
+let folders: string[] = [];
+const areas = () => areasOf(loadCats(), folders);
+
+const notes = initNotes({ notice, closed: () => q.focus() });
 const chat = initConversation({
-  by: () => ({ agent: P.agent, account: accountId(), model: P.models[P.agent] }),
+  by: () => ({
+    agent: P.agent,
+    account: accountId(),
+    model: P.models[P.agent],
+    area: areaNamed(P.area, areas(), loadProjCats(), F.entries),
+  }),
+  note: (name) => void notes.open(name),
+  areas: (list) => {
+    folders = list;
+    renderArea();
+  },
   notice,
   shorten: (path) =>
     inProject(
       path,
       F.entries.map((e) => e.path),
     ),
-  changed: renderSend,
+  changed: () => {
+    renderSend();
+    void notes.refresh();
+  },
 });
 
 function notice(text: string): void {
@@ -92,6 +113,20 @@ function renderWho(): void {
   $('#who').innerHTML = html;
 }
 
+let paintedArea = '';
+
+/** What it is about: only shown when there is something to choose from. */
+function renderArea(): void {
+  const all = areas();
+  const cur = areaNamed(P.area, all, {}, [])?.name ?? '';
+  const options: PickOption[] = [{ v: '', label: t.chat.all, hint: t.chat.allHint }, ...all.map((a) => ({ v: a, label: a }))];
+  const html = all.length ? pickerHtml({ value: cur, options, attrs: `data-pick="area" title="${esc(t.chat.areaHelp)}"` }) : '';
+  if (html === paintedArea) return;
+  paintedArea = html;
+  $('#area').innerHTML = html;
+  $('#area').classList.toggle('some', !!cur);
+}
+
 async function loadModels(): Promise<void> {
   await Promise.all(
     installed.map(async (agent) => {
@@ -106,8 +141,9 @@ async function loadModels(): Promise<void> {
 function choose(change: Partial<ChatPrefs>): void {
   P = { ...P, ...change };
   saveChatPrefs(P);
-  painted = ''; // the picker changed by hand
+  painted = paintedArea = ''; // the picker changed by hand
   renderWho();
+  renderArea();
 }
 
 function setAgents(list: ChatAgentInfo[]): void {
@@ -161,6 +197,10 @@ let about = '';
 function readAbout(): void {
   const name = takeAbout();
   if (!name) return;
+  // It is of another company than the one chosen.
+  const path = F.entries.find((e) => e.name === name)?.path;
+  const group = path ? categoryIn(loadCats(), loadProjCats(), path) : '';
+  if (P.area && path && group !== P.area) choose({ area: group });
   if (!q.value.trim() || q.value === about) {
     about = `${name}: `;
     write(about);
@@ -252,10 +292,16 @@ $('#new').addEventListener('click', () => {
   q.focus();
 });
 $('#close').addEventListener('click', () => void commands.chatClose());
-$('#bar').addEventListener('mousedown', (e) => {
-  if (e.button === 0 && !(e.target as Element).closest('button')) void startDrag();
-});
+$('#notes').addEventListener('click', () => void notes.find());
+for (const bar of ['#bar', '#note header'])
+  $(bar).addEventListener('mousedown', (e) => {
+    if (e.button === 0 && !(e.target as Element).closest('button')) void startDrag();
+  });
 document.addEventListener('pick', (ev) => {
+  if ((ev.target as HTMLElement).dataset.pick === 'area') {
+    choose({ area: (ev as PickEvent).detail.value });
+    return q.focus();
+  }
   const [agent, model = ''] = (ev as PickEvent).detail.value.split(' ');
   const a = AGENTS.find((x) => x === agent);
   if (a) choose({ agent: a, models: { ...P.models, [a]: model } });
@@ -273,8 +319,9 @@ document.addEventListener('auxclick', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.defaultPrevented) return;
+  if (notes.back()) return;
   if (found.length) closeMention();
-  else void commands.chatClose();
+  else if (!chat.dropReply()) void commands.chatClose();
 });
 document.addEventListener('contextmenu', (e) => {
   if (!(e.target as Element).closest('textarea, input') && !getSelection()?.toString()) e.preventDefault();
@@ -292,7 +339,8 @@ window.addEventListener('storage', (e) => {
   else if (e.key === CHAT_PREFS_KEY) {
     P = loadChatPrefs();
     renderWho();
-  }
+    renderArea();
+  } else if (e.key === CATS_KEY || e.key === PROJ_CATS_KEY) renderArea();
 });
 
 const loadFolders = async (): Promise<void> => void (F = await commands.foldersGet().catch(() => F));
@@ -301,9 +349,9 @@ initPickers();
 applyTheme();
 applyTexts();
 renderWho();
+renderArea();
 renderSend();
 q.focus();
-readAbout();
 void onFiles(
   (on) => document.body.classList.toggle('over', on),
   (paths) => void chat.listen(paths),
@@ -312,8 +360,9 @@ void commands
   .stateGet()
   .then((s) => {
     if (!setLang(s.lang)) return;
-    painted = '';
+    painted = paintedArea = '';
     renderWho();
+    renderArea();
     renderSend();
     chat.render();
   })
@@ -322,6 +371,10 @@ void commands
   .chatAgents()
   .then(setAgents)
   .catch(() => undefined);
-void loadFolders();
-// Projects may have changed in the panel meanwhile.
-window.addEventListener('focus', () => void loadFolders());
+// To know which company the project it was opened about is of.
+void loadFolders().then(readAbout);
+// Projects may have changed in the panel meanwhile, and the note being read in its own app.
+window.addEventListener('focus', () => {
+  void loadFolders();
+  void notes.refresh();
+});

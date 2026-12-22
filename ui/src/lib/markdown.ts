@@ -2,7 +2,10 @@
 // written here come out: an answer can carry whatever the files it read say.
 import { esc } from './format';
 
-/** Text of one line: `code`, **bold**, *italics*, ~~struck~~, [links](…) and bare addresses. */
+/** What a note can link to that is not another note. */
+const FILE = /\.(png|jpe?g|gif|svg|webp|bmp|pdf|mp3|m4a|wav|ogg|mp4|mov|webm|canvas|base|docx?|xlsx?|pptx?)$/i;
+
+/** Text of one line: `code`, **bold**, *italics*, ~~struck~~, [links](…), [[notes]] and bare addresses. */
 function inline(raw: string): string {
   // What must not be formatted again is put aside and comes back at the end.
   const kept: string[] = [];
@@ -11,6 +14,16 @@ function inline(raw: string): string {
   const text = raw
     .replaceAll('\uE000', '')
     .replace(/(`+)(.+?)\1(?!`)/g, (_, __, code: string) => keep(`<code>${esc(code.trim())}</code>`))
+    .replace(
+      /!?\[\[([^[\]|#]*)(#[^[\]|]*)?(?:\|([^[\]]*))?\]\]/g,
+      (_, name: string, part: string | undefined, alias: string | undefined) => {
+        const label = esc(alias || name + (part ?? '').replace('#', name ? ' › ' : ''));
+        const to = name.trim();
+        return keep(
+          !to || FILE.test(to) ? `<code>${label}</code>` : `<button type="button" class="note" data-note="${esc(to)}">${label}</button>`,
+        );
+      },
+    )
     .replace(/!?\[([^\]]+)\]\(<?([^\s<>()]+(?:\([^\s()]*\)[^\s<>()]*)*)>?(?:\s+"[^"]*")?\)/g, (_, label: string, url: string) =>
       // A file of the project (Codex and Antigravity link them): its name, with the path on hover.
       /^https?:\/\//i.test(url) ? web(url, esc(label)) : keep(`<code title="${esc(url)}">${esc(label.replaceAll('`', ''))}</code>`),
@@ -38,8 +51,30 @@ const cells = (line: string): string[] =>
     .split(/(?<!\\)\|/)
     .map((c) => c.trim().replaceAll('\\|', '|'));
 
+/** What goes in an item of a list, from its line in the text and what it says. */
+export type Item = (line: number, text: string) => string;
+
+/** What an item says, with its box if it is a task. */
+export function itemText(raw: string, box = 'disabled'): string {
+  const task = /^\[([ xX])\]\s+/.exec(raw);
+  const text = raw
+    .slice(task?.[0].length ?? 0)
+    .split('\n')
+    .map(inline)
+    .join('<br>');
+  return task ? `<input type="checkbox" ${box}${task[1] === ' ' ? '' : ' checked'} /> ${text}` : text;
+}
+
+interface Entry {
+  line: number;
+  indent: number;
+  ordered: boolean;
+  start: number;
+  text: string;
+}
+
 /** Nested lists from the items' indentation. */
-function list(items: { indent: number; ordered: boolean; start: number; text: string }[]): string {
+function list(items: Entry[], item: Item): string {
   const first = items[0];
   if (!first) return '';
   const tag = first.ordered ? 'ol' : 'ul';
@@ -49,13 +84,17 @@ function list(items: { indent: number; ordered: boolean; start: number; text: st
     if (!it) break;
     let j = i + 1;
     while ((items[j]?.indent ?? -1) > first.indent) j++;
-    html += `<li>${it.text.split('\n').map(inline).join('<br>')}${list(items.slice(i + 1, j))}</li>`;
+    html += `<li>${item(it.line, it.text)}${list(items.slice(i + 1, j), item)}</li>`;
     i = j;
   }
   return `<${tag}${first.ordered && first.start !== 1 ? ` start="${first.start}"` : ''}>${html}</${tag}>`;
 }
 
-export function markdown(src: string): string {
+/** `levels`: each heading says its own, for a text as long as a note. */
+export function markdown(
+  src: string,
+  { item = (_, text) => itemText(text), levels = false }: { item?: Item; levels?: boolean } = {},
+): string {
   const lines = src.replace(/\r\n?/g, '\n').split('\n');
   const at = (i: number) => lines[i] ?? '';
   const out: string[] = [];
@@ -83,7 +122,7 @@ export function markdown(src: string): string {
     const head = HEAD.exec(line);
     if (head) {
       flush();
-      out.push(`<h4>${inline(head[2] ?? '')}</h4>`);
+      out.push(`<h4${levels ? ` class="h${head[1]?.length ?? 1}"` : ''}>${inline(head[2] ?? '')}</h4>`);
       continue;
     }
     if (RULE.test(line)) {
@@ -109,24 +148,26 @@ export function markdown(src: string): string {
       const quote: string[] = [];
       for (; i < lines.length && /^\s*>/.test(at(i)); i++) quote.push(at(i).replace(/^\s*>\s?/, ''));
       i--;
+      // The boxes of Obsidian: "[!info] Title".
+      quote[0] = (quote[0] ?? '').replace(/^\[!\w+\][+-]?\s*(.*)$/, (_, title: string) => (title ? `**${title}**` : ''));
       out.push(`<blockquote>${markdown(quote.join('\n'))}</blockquote>`);
       continue;
     }
     if (ITEM.test(line)) {
       flush();
-      const items: Parameters<typeof list>[0] = [];
+      const items: Entry[] = [];
       for (; i < lines.length; i++) {
         const m = ITEM.exec(at(i));
         const prev = items[items.length - 1];
         if (m) {
           const mark = m[2] ?? '-';
-          items.push({ indent: (m[1] ?? '').length, ordered: /\d/.test(mark), start: parseInt(mark, 10) || 1, text: m[3] ?? '' });
+          items.push({ line: i, indent: (m[1] ?? '').length, ordered: /\d/.test(mark), start: parseInt(mark, 10) || 1, text: m[3] ?? '' });
         } else if (prev && at(i).trim() && /^\s/.test(at(i)) && !FENCE.test(at(i))) prev.text += `\n${at(i).trim()}`;
         else if (!at(i).trim() && ITEM.test(at(i + 1))) continue;
         else break;
       }
       i--;
-      out.push(list(items));
+      out.push(list(items, item));
       continue;
     }
     para.push(line);

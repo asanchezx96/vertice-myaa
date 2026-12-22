@@ -25,7 +25,7 @@ vi.mock('../lib/api', () => ({
   ),
 }));
 
-import { initConversation, messageHtml, questionsHtml, setupHtml } from './conversation';
+import { answerHtml, initConversation, messageHtml, questionsHtml, setupHtml } from './conversation';
 import page from '../../chat.html?raw';
 
 Element.prototype.scrollIntoView = () => undefined; // jsdom does not have it
@@ -43,7 +43,9 @@ const view = (v: Partial<ChatView> = {}): ChatView => ({
   n: ++n,
   place: { path: 'C:\\notes', name: 'notes', obsidian: false },
   found: [],
+  areas: [],
   messages: [],
+  pin: null,
   doubts: [],
   busy: false,
   ending: false,
@@ -74,6 +76,8 @@ const message = (m: Partial<ChatMessage>): ChatMessage => ({
   stopped: false,
   can_retry: false,
   settings: false,
+  quote: '',
+  marks: [],
   ...m,
 });
 const doubt = (id: number, options: string[] = []): ChatDoubt => ({
@@ -107,6 +111,22 @@ describe('what is shown', () => {
     expect(document.querySelector('[data-undo="1"]')).not.toBeNull();
   });
 
+  it('what the user writes has its format, with the line it replies to', () => {
+    document.body.innerHTML = messageHtml(message({ role: 'user', quote: '**Shop:** pay', text: '- **a**\n- <img src=x>' }));
+    expect(document.querySelector('blockquote b')?.textContent).toBe('Shop:');
+    expect(document.querySelectorAll('.user li')).toHaveLength(2);
+    expect(document.querySelector('.user li b')?.textContent).toBe('a');
+    expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('of a line, the last thing said counts, with the last text it had', () => {
+    const mark = (state: 'changed' | 'done' | 'answered', text = '') => ({ line: 0, state, text, by: 1 });
+    document.body.innerHTML = answerHtml(message({ text: '- pay', marks: [mark('changed', 'pay <b>now'), mark('done')] }));
+    expect(document.querySelector('.line.done > span')?.textContent).toBe('pay <b>now');
+    document.body.innerHTML = answerHtml(message({ text: '- pay', marks: [mark('done'), mark('answered')] }));
+    expect(document.querySelector('.line.done')).toBeNull();
+  });
+
   it('a chosen option is in its button and a written answer in the box', () => {
     document.body.innerHTML = questionsHtml(
       [doubt(1, ['A', 'B']), doubt(2, ['C'])],
@@ -137,10 +157,18 @@ describe('what is shown', () => {
 describe('the conversation', () => {
   const by = { agent: 'codex' as const, account: '', model: '' };
   const said: string[] = [];
+  const opened: string[] = [];
   async function start(v: ChatView) {
     document.body.innerHTML = /<body>([\s\S]*)<script/.exec(page)?.[1] ?? '';
     back.view = v;
-    const chat = initConversation({ by: () => by, notice: (x) => said.push(x), shorten: (x) => x, changed: () => undefined });
+    const chat = initConversation({
+      by: () => by,
+      notice: (x) => said.push(x),
+      shorten: (x) => x,
+      changed: () => undefined,
+      note: (x) => opened.push(x),
+      areas: () => undefined,
+    });
     await flush();
     back.calls = [];
     return chat;
@@ -148,7 +176,7 @@ describe('the conversation', () => {
   const end = () => document.querySelector<HTMLButtonElement>('#end');
   beforeEach(() => {
     back.calls = [];
-    said.length = 0;
+    said.length = opened.length = 0;
   });
 
   it('says at the start what can be written, and where to choose the folder of the notes', async () => {
@@ -239,6 +267,103 @@ describe('the conversation', () => {
     click('[data-check]');
     expect(back.calls[0]?.slice(0, 2)).toEqual(['chatSend', by]);
     expect(back.calls[0]?.[2]).toMatch(/Shop[\s\S]*Gift cards/);
+  });
+
+  const LIST = 'To do:\n1. **Shop:** pay\n2. see [[Garden plan]]\n3. ship';
+  const lines = (box: string) => [...document.querySelectorAll<HTMLElement>(`${box} .line`)];
+
+  it('a click on some lines replies to them, and only the next message', async () => {
+    const chat = await start(view({ messages: [message({ id: 5, text: LIST })] }));
+    lines('#log')[0]?.click();
+    expect(document.querySelector<HTMLElement>('#re')?.hidden).toBe(false);
+    expect(document.querySelector('#re span')?.textContent).toBe('Replying to: Shop: pay');
+    expect(lines('#log')[0]?.classList.contains('on')).toBe(true);
+    // Several can be chosen, in any order, and another click takes one out.
+    lines('#log')[2]?.click();
+    lines('#log')[1]?.click();
+    expect(document.querySelector('#re b')?.textContent).toBe('Replying to 3 points:');
+    lines('#log')[1]?.click();
+    expect(lines('#log').map((l) => l.classList.contains('on'))).toEqual([true, false, true]);
+    // They are still chosen when something else arrives.
+    back.emit(view({ busy: true, messages: [message({ id: 5, text: LIST })] }));
+    expect(lines('#log')[0]?.classList.contains('on')).toBe(true);
+    back.view = view({ messages: [message({ id: 5, text: LIST })] });
+    await chat.send('on Friday');
+    await chat.send('and hello');
+    expect(back.calls).toEqual([
+      [
+        'chatSend',
+        by,
+        'on Friday',
+        [
+          { message: 5, line: 1 },
+          { message: 5, line: 3 },
+        ],
+      ],
+      ['chatSend', by, 'and hello', []],
+    ]);
+    expect(document.querySelector<HTMLElement>('#re')?.hidden).toBe(true);
+    lines('#log')[2]?.click();
+    lines('#log')[2]?.click();
+    expect(document.querySelector<HTMLElement>('#re')?.hidden).toBe(true);
+    lines('#log')[2]?.click();
+    expect([chat.dropReply(), chat.dropReply()]).toEqual([true, false]);
+  });
+
+  it('a link to a note opens it, without replying to its line', async () => {
+    await start(view({ messages: [message({ id: 5, text: LIST })] }));
+    click('.line [data-note]');
+    expect(opened).toEqual(['Garden plan']);
+    expect(document.querySelector<HTMLElement>('#re')?.hidden).toBe(true);
+  });
+
+  it('the answer in view stays above and its lines change there', async () => {
+    const m = message({ id: 5, text: LIST });
+    await start(view({ messages: [m], pin: { id: 5, waiting: [1] } }));
+    expect(document.querySelector('#log')?.textContent).toContain('pinned to the top');
+    expect(lines('#log')).toHaveLength(0);
+    expect(lines('#pin').map((l) => !!l.querySelector('.pulse'))).toEqual([true, false, false]);
+    const marks = [
+      { line: 1, state: 'changed' as const, text: '**Shop:** pay on Friday', by: 7 },
+      { line: 3, state: 'done' as const, text: '', by: 7 },
+    ];
+    back.emit(view({ messages: [{ ...m, marks }, message({ id: 7, text: 'Done.' })], pin: { id: 5, waiting: [] } }));
+    expect(lines('#pin').map((l) => l.textContent)).toEqual(['Shop: pay on Friday Changed', 'see Garden plan', 'ship Done']);
+    expect(document.querySelector('#pin header')?.textContent).toContain('2 seen to');
+    click('#pin [data-fold]');
+    expect(document.querySelector<HTMLElement>('#pin .md')?.hidden).toBe(true);
+    click('#pin [data-unpin]');
+    expect(back.calls).toEqual([['chatPin', null]]);
+    back.emit(view({ messages: [{ ...m, marks }] }));
+    expect(document.querySelector<HTMLElement>('#pin')?.hidden).toBe(true);
+    expect(lines('#log')).toHaveLength(3);
+  });
+
+  it('goes to the line that has just changed when it is out of sight', async () => {
+    // Ten lines of 20 px, of which 60 px are seen.
+    const text = Array.from({ length: 10 }, (_, i) => `- line ${i}`).join('\n');
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const box = this.closest('#pin .md');
+      const top = this.matches('.line') && box ? Number((this as HTMLElement).dataset.line) * 20 - box.scrollTop : 0;
+      return { top, bottom: top + (this.matches('.line') ? 20 : 60) } as DOMRect;
+    });
+    const at = () => document.querySelector('#pin .md')?.scrollTop;
+    const mark = (line: number, by: number) => ({ line, state: 'done' as const, text: '', by });
+    const show = (...marks: ReturnType<typeof mark>[]) =>
+      back.emit(view({ messages: [message({ id: 5, text, marks })], pin: { id: 5, waiting: [] } }));
+    await start(view({ messages: [message({ id: 5, text })], pin: { id: 5, waiting: [] } }));
+    show(mark(1, 7));
+    expect(at()).toBe(0);
+    show(mark(1, 7), mark(6, 8));
+    expect(at()).toBe(6 * 20 - 8);
+    rect.mockRestore();
+  });
+
+  it('a long answer can be put above by hand', async () => {
+    await start(view({ messages: [message({ id: 5, text: 'x'.repeat(300) }), message({ id: 6, text: 'short' })] }));
+    expect(document.querySelectorAll('[data-pin]')).toHaveLength(1);
+    click('[data-pin="5"]');
+    expect(back.calls).toEqual([['chatPin', 5]]);
   });
 
   it('a recording with nothing to transcribe it says what to install and where', async () => {

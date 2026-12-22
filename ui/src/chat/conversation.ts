@@ -3,6 +3,9 @@
 // (src-tauri/src/chat.rs). What is not clear is asked when the user finishes. Here only the
 // answers being written live; the rest is the backend's. Where the notes are kept and what
 // transcribes the recordings is set in the panel, not here.
+//
+// The answer being gone through stays above, with its own scroll: a click on its lines chooses the
+// ones the next message replies to, and they change there.
 import {
   commands,
   errorText,
@@ -10,6 +13,7 @@ import {
   type ChatAnswer,
   type ChatBy,
   type ChatDoubt,
+  type ChatLine,
   type ChatMessage,
   type ChatStep,
   type ChatView,
@@ -17,7 +21,7 @@ import {
 } from '../lib/api';
 import { esc } from '../lib/format';
 import { t } from '../lib/i18n';
-import { markdown } from '../lib/markdown';
+import { itemText, markdown } from '../lib/markdown';
 import { optionCost, optionName } from '../lib/speech';
 
 export interface ChatHost {
@@ -28,7 +32,17 @@ export interface ChatHost {
   shorten: (path: string) => string;
   /** Something the box or its buttons depend on changed. */
   changed: () => void;
+  /** Opens a note in this window. */
+  note: (name: string) => void;
+  /** The main folders of the notes. */
+  areas: (folders: string[]) => void;
 }
+
+const REPLY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v4"/></svg>';
+const FOLD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+const CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+/** An answer shorter than this is not worth keeping in view. */
+const SHORT = 200;
 
 // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the caller names the element type
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -52,9 +66,40 @@ function changeHtml(c: NoteChange): string {
   return `<li class="${c.kind}"><div class="md">${text}</div><small>${esc(done ? n.markedDone : n.change[c.kind])} ${noteBtn(c.file)}${check}</small></li>`;
 }
 
-export function messageHtml(m: ChatMessage): string {
+/** How a line of an answer reads now, and what became of it. */
+function lineNow(m: ChatMessage, line: number, was: string) {
+  const marks = (m.marks ?? []).filter((k) => k.line === line);
+  return { state: marks.at(-1)?.state, text: marks.filter((k) => k.text).at(-1)?.text ?? was };
+}
+
+/** An answer as it is now. Its lines can be replied to; the ones in `waiting` have a reply on its way. */
+export function answerHtml(m: ChatMessage, waiting: readonly number[] = []): string {
   const n = t.chat;
-  if (m.role === 'user') return `<div class="msg user">${esc(m.text)}</div>`;
+  return markdown(m.text, {
+    item: (line, was) => {
+      if (!was.trim()) return '';
+      const { state, text } = lineNow(m, line, was);
+      const tag = waiting.includes(line) ? ' <span class="pulse"></span>' : state ? ` <small>${esc(n.line[state])}</small>` : '';
+      return `<div class="line ${state ?? ''}" data-line="${line}"><span>${itemText(text)}</span>${tag}<button type="button" class="re" title="${esc(n.reply)}" aria-label="${esc(n.reply)}">${REPLY}</button></div>`;
+    },
+  });
+}
+
+/** The answer that stays above. */
+export function pinHtml(m: ChatMessage, waiting: readonly number[], folded: boolean): string {
+  const n = t.chat;
+  const seen = new Set(m.marks?.map((k) => k.line)).size;
+  return `<header><button type="button" class="ib" data-fold aria-expanded="${!folded}" title="${esc(n.fold)}" aria-label="${esc(n.fold)}">${FOLD}</button><b>${esc(n.pinned)}</b>${seen ? `<small>${esc(n.seen(seen))}</small>` : ''}<span class="grow"></span><button type="button" class="btn small ghost" data-unpin title="${esc(n.unpinHelp)}">${CLOSE}${esc(n.unpin)}</button></header>
+    <div class="md" data-id="${m.id}"${folded ? ' hidden' : ''}>${answerHtml(m, waiting)}</div>`;
+}
+
+/** `pinned`: the message that is above, not to show it twice. */
+export function messageHtml(m: ChatMessage, pinned = 0): string {
+  const n = t.chat;
+  if (m.role === 'user') {
+    const quote = m.quote ? `<blockquote>${itemText(m.quote)}</blockquote>` : ''; // one line for each
+    return `<div class="msg user md">${quote}${markdown(m.text)}</div>`;
+  }
   if (m.role === 'error') {
     const buttons = [
       m.settings ? `<button type="button" class="btn small" data-settings>${esc(n.settings)}</button>` : '',
@@ -69,13 +114,18 @@ export function messageHtml(m: ChatMessage): string {
         `<li class="known"><div class="md">${markdown(bare(k.text))}</div><small>${esc(k.done ? n.knownDone : n.known)} ${noteBtn(k.file)}</small></li>`,
     ),
   ].join('');
+  const above = m.id === pinned;
+  const said = above ? `<div class="above">${esc(n.pinnedAbove)}</div>` : `<div class="md" data-id="${m.id}">${answerHtml(m)}</div>`;
   const foot = [
     m.stopped ? `<span>${esc(n.stopped)}</span>` : '',
     m.doubts ? `<span>${esc(n.later(m.doubts))}</span>` : '',
     m.can_undo ? `<button type="button" class="linkbtn" data-undo="${m.id}">${esc(n.undo)}</button>` : '',
     m.undone ? `<span>${esc(n.undone)}</span>` : '',
+    !above && m.text.length > SHORT
+      ? `<button type="button" class="linkbtn" data-pin="${m.id}" title="${esc(n.pinHelp)}">${esc(n.pin)}</button>`
+      : '',
   ].join('');
-  return `<div class="msg agent${m.undone ? ' undone' : ''}">${m.text ? `<div class="md">${markdown(m.text)}</div>` : ''}${rows ? `<ul class="filed">${rows}</ul>` : ''}${foot ? `<div class="foot">${foot}</div>` : ''}</div>`;
+  return `<div class="msg agent${m.undone ? ' undone' : ''}">${m.text ? said : ''}${rows ? `<ul class="filed">${rows}</ul>` : ''}${foot ? `<div class="foot">${foot}</div>` : ''}</div>`;
 }
 
 export function questionsHtml(doubts: ChatDoubt[], drafts: ReadonlyMap<number, string>): string {
@@ -127,7 +177,16 @@ export function setupHtml(v: ChatView): string {
 
 export function initConversation(host: ChatHost) {
   const list = el('log');
+  const pin = el('pin');
   let V: ChatView | null = null;
+  /** The lines of an answer that the next message replies to. */
+  let replying: { message: number; lines: number[] } | null = null;
+  /** The answer above that is on the page, and as it is painted. */
+  let above = 0;
+  /** The last thing said of its lines that has been shown. */
+  let marked = 0;
+  let abovePainted = '';
+  let folded = false;
   /** Answers being written. */
   const drafts = new Map<number, string>();
   /** The user wants to file a recording and there is nothing to transcribe it with. */
@@ -151,6 +210,93 @@ export function initConversation(host: ChatHost) {
     if (end) list.scrollTop = list.scrollHeight;
   }
 
+  // ---------- the answer above ----------
+
+  const message = (id?: number) => V?.messages.find((m) => m.id === id);
+  const lineIn = (box: Element, line?: number) =>
+    line === undefined ? null : box.querySelector<HTMLElement>(`.line[data-line="${line}"]`);
+
+  /** Where to start reading an answer that goes above: where the user was with it. */
+  function whereIn(id: number): number | undefined {
+    if (replying?.message === id) return replying.lines[0];
+    const top = list.getBoundingClientRect().top;
+    const seen = [...list.querySelectorAll<HTMLElement>(`[data-id="${id}"] .line`)].find((l) => l.getBoundingClientRect().bottom > top);
+    if (seen) return Number(seen.dataset.line);
+    // The window has just been opened: what is left to see to.
+    const marks = message(id)?.marks ?? [];
+    if (!marks.length) return undefined;
+    const lines: number[] = [];
+    markdown(message(id)?.text ?? '', { item: (line) => (lines.push(line), '') });
+    return lines.sort((a, b) => a - b).find((l) => !marks.some((k) => k.line === l));
+  }
+
+  function renderAbove(): void {
+    const m = message(V?.pin?.id);
+    pin.hidden = !m;
+    if (!m) {
+      above = 0;
+      abovePainted = '';
+      pin.innerHTML = '';
+      return;
+    }
+    const fresh = above !== m.id;
+    if (fresh) folded = false;
+    const html = pinHtml(m, V?.pin?.waiting ?? [], folded);
+    if (html === abovePainted) return;
+    const at = fresh ? whereIn(m.id) : undefined;
+    const was = pin.querySelector('.md')?.scrollTop ?? 0;
+    above = m.id;
+    abovePainted = html;
+    pin.innerHTML = html;
+    const box = pin.querySelector('.md');
+    if (!box) return;
+    box.scrollTop = was;
+    const view = box.getBoundingClientRect();
+    const show = (line: Element | null) => (box.scrollTop += line ? line.getBoundingClientRect().top - view.top - 8 : 0);
+    if (fresh) {
+      box.scrollTop = 0;
+      show(lineIn(box, at));
+    }
+    // What has just changed is seen, to go on from there.
+    const last = Math.max(0, ...(m.marks ?? []).map((k) => k.by));
+    const lines = (m.marks ?? []).filter((k) => k.by === last && last > marked).map((k) => lineIn(box, k.line));
+    marked = last;
+    const seen = (l: Element | null) => !!l && l.getBoundingClientRect().bottom > view.top && l.getBoundingClientRect().top < view.bottom;
+    if (!fresh && lines.length && !lines.some(seen)) show(lines[0] ?? null);
+  }
+
+  /** Chooses the lines the next message replies to, or none. */
+  function reply(to: typeof replying): void {
+    replying = to;
+    const m = message(to?.message);
+    const texts: string[] = [];
+    if (m && to)
+      for (const n of to.lines) markdown(m.text, { item: (line, was) => (line === n && texts.push(lineNow(m, line, was).text), '') });
+    el('re').hidden = !texts.length;
+    const said = el('re').querySelector('span');
+    if (said) said.innerHTML = `<b>${esc(t.chat.replying(texts.length))}</b> ${texts.map((x) => itemText(x)).join(' · ')}`;
+    for (const l of document.querySelectorAll<HTMLElement>('.line')) {
+      const id = Number(l.closest<HTMLElement>('[data-id]')?.dataset.id);
+      const on = id === to?.message && to.lines.includes(Number(l.dataset.line));
+      l.classList.toggle('on', on);
+      l.querySelector('.re')?.setAttribute('aria-pressed', String(on));
+    }
+  }
+
+  /** A click on a line of an answer, wherever it is: it is chosen, or no longer. */
+  function onLine(e: MouseEvent): void {
+    const at = e.target as Element;
+    const el = at.closest<HTMLElement>('.line');
+    const id = Number(at.closest<HTMLElement>('[data-id]')?.dataset.id);
+    // Selecting text to copy it is not replying.
+    if (!el || !id || at.closest('a, button:not(.re)') || getSelection()?.toString()) return;
+    const line = Number(el.dataset.line);
+    const had = replying?.message === id ? replying.lines : [];
+    const lines = had.includes(line) ? had.filter((l) => l !== line) : [...had, line].sort((a, b) => a - b);
+    reply(lines.length ? { message: id, lines } : null);
+    document.getElementById('q')?.focus();
+  }
+
   function render(toEnd = false): void {
     if (!V) return;
     const v = V;
@@ -164,14 +310,16 @@ export function initConversation(host: ChatHost) {
     const need = !v.speech.using && (setup || v.waiting > 0) ? setupHtml(v) : '';
     const html =
       v.messages.length || ask.length || v.busy || need
-        ? `${v.messages.map(messageHtml).join('')}<div id="live"${v.busy ? '' : ' hidden'}></div>${need}${ask.length ? questionsHtml(ask, drafts) : ''}`
+        ? `${v.messages.map((m) => messageHtml(m, v.pin?.id)).join('')}<div id="live"${v.busy ? '' : ' hidden'}></div>${need}${ask.length ? questionsHtml(ask, drafts) : ''}`
         : blankHtml(v);
     keepEnd(() => {
+      renderAbove();
       if (painted !== html) {
         painted = html;
         list.innerHTML = html;
       }
       if (v.busy) renderLive();
+      if (replying) reply(message(replying.message) ? replying : null);
     }, toEnd);
     // The questions are read from the first one.
     if (toEnd && ask.length) list.querySelector('.questions')?.scrollIntoView({ block: 'start' });
@@ -183,9 +331,13 @@ export function initConversation(host: ChatHost) {
     const added = v.messages.at(-1)?.id !== V?.messages.at(-1)?.id;
     const asked = asking().length;
     V = v;
+    host.areas(v.areas);
     if (v.speech.using) setup = false;
     for (const id of drafts.keys()) if (!v.doubts.some((d) => d.id === id)) drafts.delete(id);
     render(toEnd || added || asking().length > asked);
+    // An answer that does not fit is read from its start, not from its end.
+    const last = list.querySelector('.msg.agent:nth-last-child(1 of .msg)');
+    if (added && last && !asking().length && last.clientHeight > list.clientHeight) last.scrollIntoView({ block: 'start' });
   }
 
   async function run(call: Promise<ChatView>, toEnd = false): Promise<boolean> {
@@ -203,18 +355,38 @@ export function initConversation(host: ChatHost) {
   const settings = () => void commands.chatSettings().catch(fail);
   /** With nothing to transcribe them, they wait while the user installs it. */
   const listen = (paths: string[]) => run(commands.chatAudio(host.by(), paths), true);
-  const send = (text: string) => run(commands.chatSend(host.by(), text), true);
+  const send = (text: string, lines: ChatLine[] = []) => run(commands.chatSend(host.by(), text, lines), true);
+
+  pin.addEventListener('click', (e) => {
+    const b = (e.target as Element).closest('button');
+    if (b?.dataset.note) host.note(b.dataset.note);
+    else if (b?.dataset.unpin !== undefined) void run(commands.chatPin(null));
+    else if (b?.dataset.fold !== undefined) {
+      folded = !folded;
+      const at = pin.querySelector('.md')?.scrollTop ?? 0;
+      render();
+      const box = pin.querySelector('.md');
+      if (box && !folded) box.scrollTop = at;
+    } else onLine(e);
+  });
+  el('re')
+    .querySelector('button')
+    ?.addEventListener('click', () => {
+      reply(null);
+      el('q').focus();
+    });
 
   list.addEventListener('click', (e) => {
     const b = (e.target as Element).closest('button');
-    if (!b) return;
+    if (!b || b.matches('.re')) return onLine(e);
     const ds = b.dataset;
     const doubt = Number(b.closest<HTMLElement>('[data-q]')?.dataset.q);
     if (ds.settings !== undefined) settings();
     else if (ds.forget !== undefined) {
       setup = false;
       void run(commands.chatDropWaiting());
-    } else if (ds.note) void commands.noteOpen(ds.note).catch(fail);
+    } else if (ds.note) host.note(ds.note);
+    else if (ds.pin) void run(commands.chatPin(Number(ds.pin)));
     else if (ds.undo) void run(commands.chatUndo(Number(ds.undo)));
     else if (ds.retry) void run(commands.chatRetry(host.by(), Number(ds.retry)));
     else if (ds.check) void send(t.chat.inCodeAsk(ds.check, ds.text ?? ''));
@@ -270,7 +442,7 @@ export function initConversation(host: ChatHost) {
   return {
     /** The language changed. */
     render(): void {
-      painted = '';
+      painted = abovePainted = '';
       render();
     },
     busy: (): boolean => V?.busy ?? false,
@@ -278,7 +450,21 @@ export function initConversation(host: ChatHost) {
     clear: () => run(commands.chatClear(), true),
     stop: () => void commands.chatStop().catch(fail),
     /** Sends what was written; `false` if it could not be sent. */
-    send,
+    async send(text: string): Promise<boolean> {
+      const to = replying;
+      const sent = await send(
+        text,
+        to?.lines.map((line) => ({ message: to.message, line })),
+      );
+      if (sent && replying === to) reply(null);
+      return sent;
+    },
+    /** Stops replying to what was chosen; `false` if there was nothing. */
+    dropReply(): boolean {
+      const had = !!replying;
+      reply(null);
+      return had;
+    },
     listen,
   };
 }

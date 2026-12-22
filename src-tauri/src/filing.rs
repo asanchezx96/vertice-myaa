@@ -67,6 +67,8 @@ pub struct Plan {
     pub date: String,
     /// Of a recording.
     pub summary: String,
+    /// What becomes of the lines of the answer in view (pinned.rs).
+    pub lines: Vec<serde_json::Value>,
 }
 
 #[derive(Deserialize, Default, Debug, Clone)]
@@ -112,7 +114,7 @@ pub fn read_answer(text: &str) -> (String, Option<Result<Plan>>) {
     }
     // The object alone, without its marks.
     let bare = text.trim().trim_start_matches("```json").trim_start_matches("```").trim_start();
-    if bare.starts_with('{') && ["\"changes\"", "\"known\"", "\"doubts\""].iter().any(|k| bare.contains(k)) {
+    if bare.starts_with('{') && ["\"changes\"", "\"known\"", "\"doubts\"", "\"lines\""].iter().any(|k| bare.contains(k)) {
         return (String::new(), Some(object(bare).ok_or_else(bad)));
     }
     (text.trim().to_string(), None)
@@ -423,13 +425,17 @@ pub fn day_of(audio: &Path) -> Option<NaiveDate> {
     mtime_ms(audio).and_then(chrono::DateTime::from_timestamp_millis).map(|t| t.with_timezone(&chrono::Local).date_naive())
 }
 
-/// The folder of the recordings: the one there is, or a new one.
-pub fn meetings_folder(notes: &[Note]) -> String {
-    let tops = notes.iter().filter_map(|n| n.path.split_once('/').map(|p| p.0));
-    tops.into_iter()
-        .find(|t| ["reuniones", "reunion", "meetings", "juntas", "audios", "recordings", "grabaciones"].contains(&notebook::fold(t).as_str()))
-        .unwrap_or(tr("Meetings", "Reuniones"))
-        .to_string()
+/// The folder has recordings, by its name.
+pub fn is_meetings(folder: &str) -> bool {
+    ["reuniones", "reunion", "meetings", "juntas", "audios", "recordings", "grabaciones"].contains(&notebook::fold(folder).as_str())
+}
+
+/// The folder of the recordings: the one there is, or a new one. `area`: the folder it is in, ""
+/// for none.
+pub fn meetings_folder(notes: &[Note], area: &str) -> String {
+    let inside = if area.is_empty() { String::new() } else { format!("{area}/") };
+    let there = notes.iter().filter_map(|n| n.path.strip_prefix(&inside)?.split_once('/').map(|p| p.0)).find(|t| is_meetings(t));
+    format!("{inside}{}", there.unwrap_or(tr("Meetings", "Reuniones")))
 }
 
 fn clock(s: f64) -> String {
@@ -664,6 +670,8 @@ mod tests {
         let t = Transcript { seconds: 4000.0, pieces: vec![piece(0.0, 20.0, "One"), piece(20.0, 38.0, "two."), piece(38.0, 60.0, "Three."), piece(3700.0, 3705.0, "Bye.")] };
         assert_eq!(paragraphs(&t), "**[00:00 - 00:38]** One two.\n\n**[00:38 - 01:00]** Three.\n\n**[1:01:40 - 1:01:45]** Bye.\n");
         assert_eq!(file_name(Path::new("a/Record (site.com) (1).mp3")), "Record site com 1");
-        assert_eq!(meetings_folder(&[Note { path: "Reuniones/x.md".into(), text: String::new(), at: 0 }]), "Reuniones");
+        let notes = ["Reuniones/x.md", "Shop/Juntas/y.md"].map(|p| Note { path: p.into(), text: String::new(), at: 0 });
+        assert_eq!((meetings_folder(&notes, "").as_str(), meetings_folder(&notes, "Shop").as_str()), ("Reuniones", "Shop/Juntas"));
+        assert!(meetings_folder(&notes, "Home").starts_with("Home/"));
     }
 }

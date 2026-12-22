@@ -11,12 +11,13 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::agents::AgentsDelta;
 use crate::backup::BackupView;
-use crate::chat::{Chat, ChatAnswer, ChatBy, ChatView};
+use crate::chat::{Chat, ChatAnswer, ChatBy, ChatView, NoteText};
 use crate::cli::{ChatAgent, ChatAgentInfo, ChatModel};
 use crate::diag::DiagItem;
 use crate::engine::{lock, push_state, refresh_all, AppState, Core};
 use crate::folders::{GitInfo, ProjectMemory, Suggestion, View};
 use crate::i18n::tr;
+use crate::pinned::ChatLine;
 use crate::speech::Speech;
 use crate::util::{AppError, Result};
 
@@ -486,10 +487,17 @@ pub async fn chat_get(app: AppHandle) -> Result<ChatView> {
     blocking(move || Ok(app.state::<Chat>().view(&app))).await
 }
 
-/// Sends a message; how it goes arrives with the `chat` and `chat-live` events.
+/// Sends a message; how it goes arrives with the `chat` and `chat-live` events. `lines`: the
+/// ones of an earlier answer it is about.
 #[tauri::command]
-pub async fn chat_send(app: AppHandle, by: ChatBy, text: String) -> Result<ChatView> {
-    with_chat(app, move |app, c| c.send(app, by, &text)).await
+pub async fn chat_send(app: AppHandle, by: ChatBy, text: String, lines: Vec<ChatLine>) -> Result<ChatView> {
+    with_chat(app, move |app, c| c.send(app, by, &text, lines)).await
+}
+
+/// Keeps an answer in view while the conversation goes on; none with `null`.
+#[tauri::command]
+pub async fn chat_pin(app: AppHandle, id: Option<i64>) -> Result<ChatView> {
+    with_chat(app, move |_, c| c.pin(id)).await
 }
 
 /// Turns recordings into text and files what they say.
@@ -596,7 +604,26 @@ pub async fn notes_new_place(app: AppHandle) -> Result<ChatView> {
     with_chat(app, |app, c| c.new_place(&app.path().document_dir().map_err(|e| e.to_string())?)).await
 }
 
-/// Opens a note, or the folder of the notes with "".
+/// The path of every note, the latest changed first.
+#[tauri::command]
+pub async fn note_list(app: AppHandle) -> Result<Vec<String>> {
+    blocking(move || app.state::<Chat>().note_list()).await
+}
+
+/// A note by its path or its name, to read it in the chat window.
+#[tauri::command]
+pub async fn note_read(app: AppHandle, name: String) -> Result<NoteText> {
+    blocking(move || app.state::<Chat>().note_read(&name)).await
+}
+
+/// Writes a note changed there. `was`: its text when it was opened; if it is another one now,
+/// nothing is written.
+#[tauri::command]
+pub async fn note_save(app: AppHandle, path: String, text: String, was: String) -> Result<NoteText> {
+    blocking(move || app.state::<Chat>().note_save(&path, &text, &was)).await
+}
+
+/// Opens a note in its own app, or the folder of the notes with "".
 #[tauri::command]
 pub async fn note_open(app: AppHandle, file: String) -> Result<()> {
     blocking(move || app.state::<Chat>().open_note(&file)).await
