@@ -1,9 +1,11 @@
 // Floating widget: current limits and the 14-day trend of each tool, plus a projects button
-// that unfolds the categories (as the panel sets them) and opens a project with its account.
+// that unfolds the categories (as the panel sets them) and opens a project with its account, and
+// another one that opens the chat (ui/src/chat).
 import '../../widget.css';
 
 import { commands, foldersCheck, onState, startDrag, type AppState, type EntryView, type LimitWindow, type View } from '../lib/api';
 import { CATS_KEY, FAVS_KEY, PROJ_CATS_KEY, categoryIn, isFav, loadCats, loadFavs, loadProjCats } from '../lib/categories';
+import { loadChatPrefs, saveChatPrefs } from '../lib/chatPrefs';
 import { lastDays } from '../lib/format';
 import { apply as applyTexts, locale, setLang, t } from '../lib/i18n';
 import { dailyIo } from '../lib/usage';
@@ -49,6 +51,7 @@ function limit([label, w]: [string, LimitWindow], color: string, bars: boolean):
 
 const el = document.getElementById('w') as HTMLElement;
 const toolsEl = document.getElementById('tools') as HTMLElement;
+const chatBtn = document.getElementById('chat') as HTMLButtonElement;
 const projBtn = document.getElementById('ptoggle') as HTMLButtonElement;
 const projEl = document.getElementById('proj') as HTMLElement;
 
@@ -120,11 +123,14 @@ function render(S: AppState): void {
   const tools = P.order.filter((x) => !P.hidden.includes(x));
   toolsEl.innerHTML = tools.length
     ? tools.map((x) => toolHtml(S, x)).join('')
-    : P.projects
+    : P.projects || P.chat
       ? ''
       : `<div class="empty hint">${t.widget.emptyHint}</div>`;
   toolsEl.hidden = !toolsEl.innerHTML;
   projBtn.hidden = !P.projects;
+  chatBtn.hidden = !P.chat;
+  chatBtn.title = t.widget.chat;
+  chatBtn.setAttribute('aria-label', t.widget.chat);
   if (!P.projects) open = false;
   renderProjects();
 }
@@ -157,7 +163,7 @@ function item(e: EntryView): string {
   return `<div class="prow"><button type="button" class="it${busy === e.path ? ' busy' : ''}" data-open="${esc(e.path)}" title="${esc(e.path)}"${ok ? '' : ' disabled'}>
       <span class="dot" style="background:${color}"></span><span class="nm">${e.kind === 'workspace' ? '🗂 ' : ''}${esc(e.name)}</span>
       <span class="pth">${esc(e.path)}</span><span class="ac">${esc(p ? p.name : t.common.removedAccount)}</span>
-    </button><button type="button" class="term" data-term="${esc(e.path)}" title="${esc(t.common.terminalTitle)}" aria-label="${esc(t.common.terminal)}"${ok && p ? '' : ' disabled'}>&gt;_</button></div>${warn}`;
+    </button>${P.chat ? `<button type="button" class="term" data-chat="${esc(e.path)}" title="${esc(t.widget.chatProject)}" aria-label="${esc(t.widget.chatProject)}"${ok && p ? '' : ' disabled'}>💬</button>` : ''}<button type="button" class="term" data-term="${esc(e.path)}" title="${esc(t.common.terminalTitle)}" aria-label="${esc(t.common.terminal)}"${ok && p ? '' : ' disabled'}>&gt;_</button></div>${warn}`;
 }
 
 function renderProjects(): void {
@@ -234,6 +240,7 @@ async function openProject(path: string): Promise<void> {
   renderProjects();
 }
 
+chatBtn.addEventListener('click', () => void commands.chatOpen(true));
 projBtn.addEventListener('click', () => {
   open = !open;
   warned = null;
@@ -264,7 +271,11 @@ projEl.addEventListener('click', (ev) => {
     localStorage.setItem('vertice:wcats', JSON.stringify([...unfolded]));
     renderProjects();
   } else if (ds.open) void openProject(ds.open);
-  else if (ds.term) void commands.foldersTerminal(ds.term).catch(() => null);
+  else if (ds.chat) {
+    // The chat reads the project from there, also if it is already open.
+    saveChatPrefs({ ...loadChatPrefs(), project: ds.chat });
+    void commands.chatOpen(false);
+  } else if (ds.term) void commands.foldersTerminal(ds.term).catch(() => null);
 });
 // The panel changes the categories (or the list) in its own window: follow it while unfolded.
 // The panel changes the widget's options the same way.
@@ -315,7 +326,7 @@ el.addEventListener('mousemove', (e) => {
 });
 el.addEventListener('mouseup', () => (down = null));
 el.addEventListener('dblclick', (e) => {
-  if (!(e.target as Element).closest('#proj, #ptoggle, .acct-btn')) void commands.openPanel();
+  if (!(e.target as Element).closest('#proj, .side, .acct-btn')) void commands.openPanel();
 });
 el.addEventListener('contextmenu', (e) => {
   e.preventDefault();

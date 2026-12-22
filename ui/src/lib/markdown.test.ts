@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+
+import { markdown } from './markdown';
+
+const dom = (src: string) => {
+  const d = document.createElement('div');
+  d.innerHTML = markdown(src);
+  return d;
+};
+
+describe('markdown', () => {
+  it('formats text, code and headings', () => {
+    expect(markdown('Uses **Tauri** and *Vite*, see `ui/src/main.ts`.')).toBe(
+      '<p>Uses <b>Tauri</b> and <i>Vite</i>, see <code>ui/src/main.ts</code>.</p>',
+    );
+    expect(markdown('## Title\ntext\nmore\n\nother')).toBe('<h4>Title</h4><p>text<br>more</p><p>other</p>');
+    expect(markdown('**`a.ts`** and `**not bold**`')).toBe('<p><b><code>a.ts</code></b> and <code>**not bold**</code></p>');
+  });
+
+  it('leaves names with underscores and lone asterisks alone', () => {
+    expect(markdown('set CLAUDE_CONFIG_DIR and 2 * 3 * 4')).toBe('<p>set CLAUDE_CONFIG_DIR and 2 * 3 * 4</p>');
+  });
+
+  it('keeps code blocks as they are, also while they are being written', () => {
+    expect(markdown('```ts\nconst a = "<b>**x**";\n\n- no\n```\nend')).toBe(
+      '<pre><code>const a = &quot;&lt;b&gt;**x**&quot;;\n\n- no</code></pre><p>end</p>',
+    );
+    expect(markdown('```\nhalf')).toBe('<pre><code>half</code></pre>');
+  });
+
+  it('nests lists and numbers them', () => {
+    const d = dom('1. one\n   - in\n   - in2\n2. two\n\nafter');
+    expect(d.querySelectorAll('ol > li')).toHaveLength(2);
+    expect(d.querySelectorAll('ol > li:first-child > ul > li')).toHaveLength(2);
+    expect(d.querySelector('p')?.textContent).toBe('after');
+    expect(dom('3. three').querySelector('ol')?.getAttribute('start')).toBe('3');
+  });
+
+  it('draws tables, with escaped bars', () => {
+    const d = dom('| A | B |\n|---|:-:|\n| `x` | a \\| b |\n| 1 | 2 |\n\nend');
+    expect([...d.querySelectorAll('th')].map((x) => x.textContent)).toEqual(['A', 'B']);
+    expect([...d.querySelectorAll('td')].map((x) => x.textContent)).toEqual(['x', 'a | b', '1', '2']);
+    expect(d.querySelector('p')?.textContent).toBe('end');
+  });
+
+  it('links the web and only names files', () => {
+    const d = dom('[docs](https://a.b/c_d_e) https://x.y/z. [main.ts](file:///C:/p/main.ts#L5) [m](C:/p/m.ts)');
+    expect([...d.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['https://a.b/c_d_e', 'https://x.y/z']);
+    expect([...d.querySelectorAll('code')].map((c) => [c.textContent, c.title])).toEqual([
+      ['main.ts', 'file:///C:/p/main.ts#L5'],
+      ['m', 'C:/p/m.ts'],
+    ]);
+  });
+
+  it('never lets HTML through', () => {
+    for (const src of [
+      '<img src=x onerror=alert(1)>',
+      '[x](javascript:alert(1))',
+      '[a](https://a.b/"onmouseover="alert(1))',
+      '`<script>alert(1)</script>`',
+      '| <b onclick=x>h</b> | b |\n|---|---|\n| <iframe> | c |',
+      '> <svg onload=alert(1)>',
+      '- <object data=x>',
+      'a \uE0000\uE000 `b`',
+      '# <style>*{}</style>',
+    ]) {
+      const d = dom(src);
+      expect(d.querySelector('img, script, iframe, svg, object, style'), src).toBeNull();
+      for (const e of d.querySelectorAll('*')) {
+        for (const a of e.attributes) {
+          expect(['href', 'title', 'class', 'start'], `${src}: ${a.name}`).toContain(a.name);
+          if (a.name === 'href') expect(a.value).toMatch(/^https?:\/\//);
+        }
+      }
+    }
+  });
+});

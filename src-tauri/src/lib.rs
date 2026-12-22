@@ -6,10 +6,12 @@
 //! Layout: `accounts` + `providers` (limits) and `usage` (history scanners), `folders`
 //! (accounts and folders) → `engine` (state + refresh) → `commands` / `tray` / `ui`.
 //! `agents` stands apart: the live view of the conversations, read only while it is open.
+//! So does `chat`: questions to the installed agents, from the widget's chat window.
 mod accounts;
 mod agents;
 mod autostart;
 mod backup;
+mod chat;
 mod commands;
 mod diag;
 mod engine;
@@ -118,8 +120,18 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             agents_poll,
             agents_image,
             agents_stop,
+            chat_open,
+            chat_close,
+            chat_agents,
+            chat_models,
+            chat_get,
+            chat_send,
+            chat_stop,
+            chat_clear,
+            chat_terminal,
+            link_open,
         ])
-        .events(tauri_specta::collect_events![engine::StateEvent, ui::GotoEvent])
+        .events(tauri_specta::collect_events![engine::StateEvent, ui::GotoEvent, chat::ChatEvent])
         // Every integer sent is a count or a time in ms: far below 2^53.
         .dangerously_cast_bigints_to_number()
         // Every type goes one way (Rust → page), so one shape per type is enough.
@@ -199,6 +211,7 @@ pub fn run() {
             app.manage(backup::Backup::load(&data_dir));
             app.manage(limits::Limits::load(&data_dir));
             app.manage(agents::Agents::default());
+            app.manage(chat::Chats::load(&data_dir));
             notify::on_click(app.handle());
             util::log(format!("Vértice {} started", env!("CARGO_PKG_VERSION")));
             autostart::migrate();

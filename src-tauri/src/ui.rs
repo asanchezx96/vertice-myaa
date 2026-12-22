@@ -1,5 +1,6 @@
-//! The two windows. To keep memory low the panel exists only while it is open: closing it
-//! destroys its webview, and the tray / hotkey create it again. The widget stays alive.
+//! The windows. To keep memory low the panel exists only while it is open: closing it
+//! destroys its webview, and the tray / hotkey create it again. The chat and the launcher work
+//! the same way. The widget stays alive.
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -16,6 +17,7 @@ pub const WIDGET: &str = "widget";
 /// Panel place of the widget's options: view|subtab group:tab (see the panel's goto handling).
 pub const WIDGET_SETTINGS: &str = "settings|settings:general";
 pub const LAUNCHER: &str = "launcher";
+pub const CHAT: &str = "chat";
 const WIDGET_W: f64 = 540.0;
 /// Same for every webview (they share one WebView2 browser process). Tauri's defaults plus
 /// software rendering: the GPU process was the biggest single memory user, and two small
@@ -30,10 +32,12 @@ pub struct WidgetCfg {
     pub y: Option<f64>,
     /// Account id pinned per tool ("claude" / "codex") for the widget and tray icon.
     pub accounts: std::collections::BTreeMap<String, String>,
+    /// Size the user gave the chat window.
+    pub chat: Option<(f64, f64)>,
 }
 impl Default for WidgetCfg {
     fn default() -> Self {
-        WidgetCfg { show: true, x: None, y: None, accounts: Default::default() }
+        WidgetCfg { show: true, x: None, y: None, accounts: Default::default(), chat: None }
     }
 }
 
@@ -142,6 +146,92 @@ pub fn toggle_launcher(app: &AppHandle) {
 
 pub fn close_launcher(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(LAUNCHER) {
+        let _ = w.close();
+    }
+}
+
+// ---------------- chat ----------------
+
+const CHAT_SIZE: (f64, f64) = (420.0, 560.0);
+const CHAT_MIN: (f64, f64) = (340.0, 320.0);
+
+/// A rectangle in logical pixels: x, y, width, height.
+type Rect = (f64, f64, f64, f64);
+
+/// Where a window of `size` goes next to `near` (the widget): under it with their right edges
+/// aligned, or above it when there is more room there; always inside `area`.
+fn beside(near: Rect, size: (f64, f64), area: Rect) -> Rect {
+    const GAP: f64 = 4.0;
+    let (nx, ny, nw, nh) = near;
+    let (ax, ay, aw, ah) = area;
+    let (below, above) = (ay + ah - (ny + nh + GAP), ny - GAP - ay);
+    let under = below >= size.1 || below >= above;
+    let w = size.0.min(aw);
+    let h = size.1.min(below.max(above)).max(CHAT_MIN.1.min(ah));
+    let y = if under { ny + nh + GAP } else { ny - GAP - h };
+    ((nx + nw - w).clamp(ax, ax + aw - w), y.clamp(ay, ay + ah - h), w, h)
+}
+
+/// The chat window: on demand, always on top like the widget it opens from. It stays open
+/// when it loses focus, so an answer can be read while working in another window.
+pub fn open_chat(app: &AppHandle, toggle: bool) {
+    if let Some(w) = app.get_webview_window(CHAT) {
+        if toggle {
+            close_chat(app);
+        } else {
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+        return;
+    }
+    let size = lock(&app.state::<WidgetState>().cfg).chat.unwrap_or(CHAT_SIZE);
+    let near = app.get_webview_window(WIDGET).and_then(|w| {
+        let m = w.current_monitor().ok().flatten()?;
+        let sf = m.scale_factor();
+        let (p, s) = (w.outer_position().ok()?.to_logical::<f64>(sf), w.outer_size().ok()?.to_logical::<f64>(sf));
+        let (ap, asz) = (m.work_area().position.to_logical::<f64>(sf), m.work_area().size.to_logical::<f64>(sf));
+        Some(beside((p.x, p.y, s.width, s.height), size, (ap.x, ap.y, asz.width, asz.height)))
+    });
+    let mut b = WebviewWindowBuilder::new(app, CHAT, WebviewUrl::App("chat.html".into()))
+        .title("Vértice — chat")
+        .additional_browser_args(BROWSER_ARGS)
+        .decorations(false)
+        .shadow(true)
+        .maximizable(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .min_inner_size(CHAT_MIN.0, CHAT_MIN.1)
+        .focused(true);
+    b = match near {
+        Some((x, y, w, h)) => b.inner_size(w, h).position(x, y),
+        None => b.inner_size(size.0, size.1).center(),
+    };
+    match b.build() {
+        Ok(w) => {
+            let app2 = app.clone();
+            w.on_window_event(move |e| {
+                if let WindowEvent::CloseRequested { .. } = e {
+                    remember_chat_size(&app2);
+                }
+            });
+            let _ = w.set_focus();
+        }
+        Err(e) => crate::util::log(format!("Could not open the chat: {e}")),
+    }
+}
+
+fn remember_chat_size(app: &AppHandle) {
+    let Some(w) = app.get_webview_window(CHAT) else { return };
+    let (Ok(s), Ok(sf)) = (w.inner_size(), w.scale_factor()) else { return };
+    let s = s.to_logical::<f64>(sf);
+    let ws = app.state::<WidgetState>();
+    lock(&ws.cfg).chat = Some((s.width.max(CHAT_MIN.0).round(), s.height.max(CHAT_MIN.1).round()));
+    ws.save();
+}
+
+/// Closes the window; an answer on its way goes on and is there the next time.
+pub fn close_chat(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(CHAT) {
         let _ = w.close();
     }
 }
@@ -279,6 +369,7 @@ pub fn widget_menu(app: &AppHandle) -> tauri::Result<()> {
         app,
         &[
             &MenuItem::with_id(app, "open", tr("Open panel", "Abrir panel"), true, None::<&str>)?,
+            &MenuItem::with_id(app, "chat", "Chat", true, None::<&str>)?,
             &MenuItem::with_id(app, "refresh", tr("Refresh", "Refrescar"), true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "widget-customize", tr("Customize widget…", "Personalizar widget…"), true, None::<&str>)?,
@@ -300,5 +391,27 @@ pub fn start(app: &AppHandle, show_panel: bool, force_widget: bool) {
     }
     if show_panel {
         open_panel(app);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_chat_opens_beside_the_widget_and_inside_the_screen() {
+        let area = (0.0, 0.0, 1920.0, 1040.0);
+        // Under it, right edges aligned.
+        assert_eq!(beside((1400.0, 12.0, 500.0, 90.0), (420.0, 560.0), area), (1480.0, 106.0, 420.0, 560.0));
+        // The widget at the bottom: above it.
+        assert_eq!(beside((1400.0, 940.0, 500.0, 90.0), (420.0, 560.0), area), (1480.0, 376.0, 420.0, 560.0));
+        // The widget at the left edge, narrower than the chat.
+        assert_eq!(beside((0.0, 12.0, 200.0, 90.0), (420.0, 560.0), area).0, 0.0);
+        // A short screen: as tall as the room there is, never outside.
+        let (x, y, w, h) = beside((800.0, 300.0, 400.0, 90.0), (420.0, 560.0), (0.0, 0.0, 1280.0, 680.0));
+        assert!(x >= 0.0 && x + w <= 1280.0 && y >= 0.0 && y + h <= 680.0 && h >= CHAT_MIN.1);
+        // Another monitor, left of the main one.
+        let (x, _, w, _) = beside((-300.0, 12.0, 290.0, 90.0), (420.0, 560.0), (-1920.0, 0.0, 1920.0, 1040.0));
+        assert!(x >= -1920.0 && x + w <= 0.0);
     }
 }

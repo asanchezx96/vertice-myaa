@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { lookup, setLang, t } from './i18n';
 import { en } from './i18n/en';
 import { es } from './i18n/es';
+import chat from '../../chat.html?raw';
 import index from '../../index.html?raw';
 import launcher from '../../launcher.html?raw';
 import widget from '../../widget.html?raw';
@@ -13,7 +14,7 @@ function shape(v: unknown, path = ''): string[] {
   return [`${path}:${typeof v}${typeof v === 'function' ? (v as () => unknown).length : ''}`];
 }
 
-const PAGES = { 'index.html': index, 'widget.html': widget, 'launcher.html': launcher };
+const PAGES = { 'index.html': index, 'widget.html': widget, 'launcher.html': launcher, 'chat.html': chat };
 const keysIn = (html: string) => [...html.matchAll(/data-i18n(?:-[a-z-]+)?="([^"]+)"/g)].map((m) => m[1] ?? '');
 
 describe('catalogs', () => {

@@ -9,6 +9,8 @@
 - Cada cuenta inicia sesión **dentro de Claude Code o Codex**, con su flujo oficial, y la sesión la guarda la propia herramienta.
 - Vértice solo **lee** lo que esas herramientas escriben para mostrarse: quién está conectado, los límites y el historial de consumo.
 - **No llama a ningún servidor** de Anthropic, OpenAI ni Google. La única petición HTTP es a Antigravity, en tu propio equipo.
+- El **chat** ejecuta Claude Code, Codex o Antigravity tal como están instalados, con la sesión que ya tienen: es la herramienta la que envía a su proveedor tu pregunta y lo que lea del proyecto, igual que si la usaras en una terminal. Solo se ejecuta cuando envías una pregunta. Las conversaciones se guardan en `chats.json`, en la carpeta de datos, y **no entran en la copia en la nube**; la herramienta guarda además su propio historial.
+- En el chat **ningún agente puede escribir archivos**, y no depende de que el modelo obedezca: Claude Code se ejecuta con `--restricted` y solo con herramientas de lectura y búsqueda; Codex, con su sandbox de solo lectura; Antigravity, con reglas que deniegan escribir y ejecutar comandos.
 - Para saber si una cuenta de Claude tiene sesión, solo mira si existe `.credentials.json`; **nunca lo abre**.
 - La copia en la nube **no contiene sesiones**.
 - La sección **Agentes** muestra el **contenido de las conversaciones** (lo que se pidió, las respuestas, los comandos y sus salidas, las imágenes). Lo lee de los historiales del equipo **solo mientras esa sección está abierta**, lo tiene en memoria para dibujarlo y lo suelta al cerrarla: **no lo guarda, no lo envía a ningún sitio y no entra en la copia en la nube**. No abre credenciales ni se conecta a las herramientas: lee los mismos archivos de los que ya saca el consumo.

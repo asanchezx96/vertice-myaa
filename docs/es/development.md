@@ -46,10 +46,11 @@ vertice-myaa/
 ├─ tsconfig.json           TypeScript estricto para ui/src
 ├─ eslint.config.js        reglas de ESLint con tipos
 ├─ .github/workflows/      CI: comprobaciones de páginas y app
-├─ ui/                     las tres ventanas
+├─ ui/                     las cuatro ventanas
 │  ├─ index.html           panel        ┐ los textos fijos son claves data-i18n
 │  ├─ widget.html          widget       │ que se llenan desde los catálogos
-│  ├─ launcher.html        lanzador     ┘ (Ctrl+Alt+P)
+│  ├─ launcher.html        lanzador     │ (Ctrl+Alt+P)
+│  ├─ chat.html            chat         ┘ (botón 💬 del widget)
 │  ├─ styles/, *.css       tokens, layout, componentes y vistas
 │  └─ src/
 │     ├─ bindings.ts       GENERADO: comandos, eventos y tipos del backend, con tipos
@@ -63,6 +64,8 @@ vertice-myaa/
 │     │  ├─ pricing.ts     costo estimado
 │     │  ├─ picker.ts      selectores propios (también dentro de diálogos)
 │     │  ├─ agents.ts      datos y grafo de la vista Agentes
+│     │  ├─ chatPrefs.ts   proyecto, agente y modelo elegidos en el chat
+│     │  ├─ markdown.ts    Markdown de las respuestas a HTML seguro
 │     │  └─ fuzzy.ts       búsqueda del lanzador
 │     ├─ panel/
 │     │  ├─ main.ts        navegación, eventos, diálogos y conexión con el backend
@@ -71,6 +74,7 @@ vertice-myaa/
 │     │  └─ views/         summary, usage, agents, accounts, folders, alerts, settings
 │     ├─ widget/main.ts    widget flotante
 │     ├─ launcher/main.ts  lanzador de proyectos
+│     ├─ chat/main.ts      ventana de chat
 │     └─ **/*.test.ts      pruebas de Vitest
 ├─ src-tauri/
 │  ├─ open.ps1             abre VS Code con una cuenta (va dentro del .exe)
@@ -85,9 +89,10 @@ vertice-myaa/
 │     ├─ providers/        tipos de límite y cuota de Gemini (servidor local de Antigravity)
 │     ├─ usage.rs          lectores incrementales de los tres historiales (+ protobuf/SQLite)
 │     ├─ agents.rs         vista Agentes: lee las conversaciones en vivo, solo mientras está abierta
+│     ├─ chat.rs           chat: ejecuta Claude Code, Codex o Antigravity en solo lectura y sigue su respuesta; el evento "chat"
 │     ├─ folders.rs        cuentas, proyectos → cuenta, estado de git
 │     ├─ shell.rs          menú del Explorador y accesos del menú Inicio (--open)
-│     ├─ ui.rs, tray.rs    ventanas (panel bajo demanda, widget, lanzador), bandeja e icono; el evento "goto"
+│     ├─ ui.rs, tray.rs    ventanas (panel, lanzador y chat bajo demanda, widget), bandeja e icono; el evento "goto"
 │     ├─ notify.rs         avisos de límite, «úsalo o piérdelo» y resumen semanal
 │     ├─ pricing.rs        costo estimado (lee prices.json)
 │     ├─ backup.rs         copia de la configuración a una carpeta en la nube

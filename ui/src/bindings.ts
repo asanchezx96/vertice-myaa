@@ -82,10 +82,27 @@ export const commands = {
 	agentsImage: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("agents_image", { id }, options),
 	/** The Agents view was closed: forget what was read. */
 	agentsStop: (options?: InvokeOptions) => __TAURI_INVOKE<null>("agents_stop", undefined, options),
+	/** Opens the chat next to the widget; with `toggle`, closes it if it is already open. */
+	chatOpen: (toggle: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_open", { toggle }, options),
+	chatClose: (options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_close", undefined, options),
+	/** The agents the chat can use and whether each one is installed. */
+	chatAgents: (options?: InvokeOptions) => __TAURI_INVOKE<ChatAgentInfo[]>("chat_agents", undefined, options),
+	chatModels: (agent: ChatAgent, options?: InvokeOptions) => __TAURI_INVOKE<ChatModel[]>("chat_models", { agent }, options),
+	chatGet: (target: ChatTarget, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_get", { target }, options),
+	/** Asks the agent; the answer arrives with the `chat` event. `model` "" = the tool's own. */
+	chatSend: (target: ChatTarget, model: string, text: string, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_send", { target, model, text }, options),
+	chatStop: (target: ChatTarget, options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_stop", { target }, options),
+	/** The next question starts a new conversation. */
+	chatClear: (target: ChatTarget, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_clear", { target }, options),
+	/** The same conversation in a terminal, with the tool's usual permissions. */
+	chatTerminal: (target: ChatTarget, options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_terminal", { target }, options),
+	/** Opens a web address in the browser. */
+	linkOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("link_open", { url }, options),
 };
 
 /** Events */
 export const events = {
+	chat: makeEvent<ChatEvent, ChatEvent>("chat"),
 	goto: makeEvent<GotoEvent, GotoEvent>("goto"),
 	state: makeEvent<StateEvent, StateEvent>("state"),
 };
@@ -262,6 +279,64 @@ export type BackupView = {
 	places: Place[],
 	/**  Copies in the chosen folder (from any computer). */
 	saved: Saved[],
+};
+
+export type ChatAgent = "claude" | "codex" | "gemini";
+
+export type ChatAgentInfo = {
+	id: ChatAgent,
+	name: string,
+	installed: boolean,
+};
+
+/**
+ *  The `chat` event: how the answer of a conversation is going. With `busy` false it ended and
+ *  the page reads the conversation again.
+ */
+export type ChatEvent = {
+	key: string,
+	busy: boolean,
+	partial: string,
+	step?: ChatStep | null,
+};
+
+export type ChatMessage = {
+	role: ChatRole,
+	text: string,
+	at: number,
+	/**  The user stopped this answer. */
+	stopped?: boolean,
+};
+
+export type ChatModel = {
+	id: string,
+	name: string,
+};
+
+export type ChatRole = "user" | "agent" | "error";
+
+/**  What the agent is doing right now. */
+export type ChatStep = {
+	kind: StepKind,
+	detail: string,
+};
+
+/**  Which conversation: the page always sends all of it. */
+export type ChatTarget = {
+	agent: ChatAgent,
+	/**  Path of an added project; "" = no project. */
+	project: string,
+	/**  Account id, only looked at without a project (a project has its own account). */
+	account: string,
+};
+
+export type ChatView = {
+	key: string,
+	messages: ChatMessage[],
+	busy: boolean,
+	/**  The answer so far, while busy. */
+	partial: string,
+	step?: ChatStep | null,
 };
 
 export type Counts = {
@@ -466,6 +541,8 @@ export type SessionView = {
 
 /**  The `state` event: the new state, pushed to every window. */
 export type StateEvent = AppState;
+
+export type StepKind = "read" | "search" | "run" | "web" | "note" | "other";
 
 export type Suggestion = {
 	path: string,

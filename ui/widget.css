@@ -283,8 +283,8 @@ body {
   padding: 2px 0;
 }
 
-/* ---------- projects: slim button at the right + category tree below ---------- */
-#ptoggle {
+/* ---------- chat and projects: slim buttons at the right; the category tree goes below ---------- */
+.side {
   flex: none;
   display: flex;
   flex-direction: column;
@@ -300,9 +300,14 @@ body {
   color: #9aa3b2;
   font: inherit;
   cursor: pointer;
+}
+.side:last-of-type {
   border-radius: 0 7px 7px 0;
 }
-#ptoggle .ico {
+#chat:not([hidden]) + #ptoggle {
+  margin-left: -4px;
+}
+.side .ico {
   font-size: 13px;
   line-height: 1;
 }
@@ -310,6 +315,7 @@ body {
   font-size: 9.5px;
   color: #8c96a8;
 }
+#chat:hover,
 #ptoggle:hover,
 #w.open #ptoggle {
   background: rgba(255, 255, 255, 0.07);

@@ -11,6 +11,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::agents::AgentsDelta;
 use crate::backup::BackupView;
+use crate::chat::{ChatAgent, ChatAgentInfo, ChatModel, ChatTarget, ChatView, Chats};
 use crate::diag::DiagItem;
 use crate::engine::{lock, push_state, refresh_all, AppState, Core};
 use crate::folders::{GitInfo, ProjectMemory, Suggestion, View};
@@ -430,6 +431,66 @@ pub async fn agents_image(app: AppHandle, id: String) -> Result<String> {
 pub async fn agents_stop(app: AppHandle) -> Result<()> {
     app.state::<crate::agents::Agents>().stop();
     Ok(())
+}
+
+// ---------------- chat (chat.rs) ----------------
+
+/// Opens the chat next to the widget; with `toggle`, closes it if it is already open.
+#[tauri::command]
+pub async fn chat_open(app: AppHandle, toggle: bool) -> Result<()> {
+    crate::ui::open_chat(&app, toggle);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn chat_close(app: AppHandle) -> Result<()> {
+    crate::ui::close_chat(&app);
+    Ok(())
+}
+
+/// The agents the chat can use and whether each one is installed.
+#[tauri::command]
+pub async fn chat_agents() -> Result<Vec<ChatAgentInfo>> {
+    blocking(|| Ok(crate::chat::agents())).await
+}
+
+#[tauri::command]
+pub async fn chat_models(agent: ChatAgent) -> Result<Vec<ChatModel>> {
+    blocking(move || Ok(crate::chat::models(agent))).await
+}
+
+#[tauri::command]
+pub async fn chat_get(app: AppHandle, target: ChatTarget) -> Result<ChatView> {
+    blocking(move || app.state::<Chats>().get(&app, &target)).await
+}
+
+/// Asks the agent; the answer arrives with the `chat` event. `model` "" = the tool's own.
+#[tauri::command]
+pub async fn chat_send(app: AppHandle, target: ChatTarget, model: String, text: String) -> Result<ChatView> {
+    blocking(move || app.state::<Chats>().send(&app, &target, &model, &text)).await
+}
+
+#[tauri::command]
+pub async fn chat_stop(app: AppHandle, target: ChatTarget) -> Result<()> {
+    blocking(move || app.state::<Chats>().stop(&app, &target)).await
+}
+
+/// The next question starts a new conversation.
+#[tauri::command]
+pub async fn chat_clear(app: AppHandle, target: ChatTarget) -> Result<ChatView> {
+    blocking(move || app.state::<Chats>().clear(&app, &target)).await
+}
+
+/// The same conversation in a terminal, with the tool's usual permissions.
+#[tauri::command]
+pub async fn chat_terminal(app: AppHandle, target: ChatTarget) -> Result<()> {
+    blocking(move || app.state::<Chats>().terminal(&app, &target)).await
+}
+
+/// Opens a web address in the browser.
+#[tauri::command]
+pub async fn link_open(url: String) -> Result<()> {
+    crate::chat::open_link(&url)
 }
 
 /// Checks that what Vértice depends on is in place.

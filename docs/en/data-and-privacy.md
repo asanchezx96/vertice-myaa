@@ -9,6 +9,8 @@
 - Each account signs in **inside Claude Code or Codex**, with their own flow, and the tool keeps the sign-in.
 - Vértice only **reads** what those tools write to show themselves: who is signed in, the limits and the usage history.
 - **It calls no server** of Anthropic, OpenAI or Google. The only HTTP request goes to Antigravity, on your own computer.
+- The **chat** runs Claude Code, Codex or Antigravity as they are installed, with the sign-in they already have: it is the tool that sends your question, and what it reads from the project, to its provider, just as when you use it in a terminal. It only runs when you send a question. Conversations are kept in `chats.json`, in the data folder, and **are not part of the cloud backup**; the tool also keeps its own history.
+- In the chat **no agent can write files**, and that does not depend on the model obeying: Claude Code runs with `--restricted` and only its reading and searching tools; Codex, in its read-only sandbox; Antigravity, with rules that deny writing and running commands.
 - To know whether a Claude account is signed in, it only checks that `.credentials.json` exists; **it never opens it**.
 - The cloud backup **contains no sign-ins**.
 - The **Agents** section shows the **content of the conversations** (what was asked, the answers, the commands and their output, the images). It reads it from the histories on the computer **only while that section is open**, keeps it in memory to draw it and drops it when closed: **it is not stored, not sent anywhere and not part of the cloud backup**. It opens no credentials and does not connect to the tools: it reads the same files the usage already comes from.

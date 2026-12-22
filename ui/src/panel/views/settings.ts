@@ -104,7 +104,7 @@ function renderWidgetPrefs(): void {
     `<div class="seg">${opts
       .map(([v, label]) => `<button type="button" data-wp-seg="${key}" data-v="${v}" class="${P[key] === v ? 'on' : ''}">${label}</button>`)
       .join('')}</div>`;
-  const sw = (key: 'week' | 'chart' | 'today' | 'reset' | 'projects', label: string, disabled = false) =>
+  const sw = (key: 'week' | 'chart' | 'today' | 'reset' | 'projects' | 'chat', label: string, disabled = false) =>
     `<label class="wp-sw"><span>${label}</span><input type="checkbox" class="sw" data-wp="${key}"${P[key] ? ' checked' : ''}${disabled ? ' disabled' : ''}></label>`;
   const tools = P.order
     .map(
@@ -155,6 +155,7 @@ function renderWidgetPrefs(): void {
       ${sw('today', w.optToday)}
       ${sw('reset', w.optReset)}
       ${sw('projects', w.optProjects)}
+      ${sw('chat', w.optChat)}
     </div>`;
 }
 
@@ -207,7 +208,7 @@ wpEl?.addEventListener('change', (e) => {
   e.stopPropagation();
   const P = loadWidgetPrefs();
   const key = inp.dataset.wp;
-  if (key === 'week' || key === 'chart' || key === 'today' || key === 'reset' || key === 'projects') {
+  if (key === 'week' || key === 'chart' || key === 'today' || key === 'reset' || key === 'projects' || key === 'chat') {
     setWidgetPrefs({ ...P, [key]: inp.checked });
   } else if (inp.dataset.wpTool) {
     const tool = inp.dataset.wpTool as Tool;

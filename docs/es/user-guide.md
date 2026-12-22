@@ -73,6 +73,19 @@ Uso:
 - **Clic derecho**: abrir panel, refrescar u ocultar.
 - Mostrar/ocultar: *Widget flotante* en el menú de la bandeja, o el acceso **Vértice widget**.
 
+### Chat
+
+El botón **💬** del widget abre una ventana pequeña para preguntar sobre un proyecto, o sobre cualquier tema, a un agente que ya tengas instalado. También se abre desde el menú de la bandeja, y con el **💬** de cada proyecto del widget se abre ya en ese proyecto.
+
+- **Proyecto**: se elige arriba, o escribiendo **@** y parte del nombre. El agente trabaja en la carpeta de ese proyecto y con su cuenta. En **General** no hay proyecto y puedes elegir la cuenta.
+- **Agente y modelo**: se eligen abajo. Se pueden usar Claude Code, Codex y Gemini (Antigravity); los que no estén instalados salen desactivados. Vértice usa la línea de comandos de cada uno o, si no la hay, la que traen las extensiones de Claude Code y Codex para VS Code.
+- **Conversaciones**: hay una por proyecto y agente, y siguen ahí al cerrar la ventana. **+** empieza otra. Si cierras la ventana durante una respuesta, la respuesta continúa.
+- **Solo lectura**: el agente lee y busca en el proyecto, pero no puede cambiar archivos. Para hacer cambios, **>_** sigue la misma conversación en una terminal, con los permisos normales del agente.
+- **Consumo**: cada pregunta gasta de los límites de esa cuenta, igual que en la propia herramienta, y aparece en Uso y en Agentes.
+- **Teclas**: **Enter** envía, **Mayús+Enter** baja de línea y **Esc** cierra.
+
+El botón se puede quitar en **Ajustes › Widget flotante**.
+
 ### Notificaciones
 
 Todas se activan o desactivan en **Ajustes**.

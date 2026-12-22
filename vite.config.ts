@@ -20,6 +20,7 @@ export default defineConfig({
         panel: resolve(ui, 'index.html'),
         widget: resolve(ui, 'widget.html'),
         launcher: resolve(ui, 'launcher.html'),
+        chat: resolve(ui, 'chat.html'),
       },
     },
   },

@@ -49,6 +49,7 @@ fn profiles(s: &Value, key: &str) -> Vec<Value> {
 fn build_menu(app: &AppHandle, s: &Value) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
     menu.append(&MenuItem::with_id(app, "open", tr("Open panel", "Abrir panel"), true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "chat", "Chat", true, None::<&str>)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     // The last projects opened: one click opens them in VS Code with their account.
     let recent = s["recent"].as_array().cloned().unwrap_or_default();
@@ -210,6 +211,7 @@ pub fn on_menu(app: &AppHandle, id: &str) {
     let app = app.clone();
     match id {
         "open" => ui::open_panel(&app),
+        "chat" => ui::open_chat(&app, false),
         "refresh" => {
             std::thread::spawn(move || {
                 refresh_all(&app);

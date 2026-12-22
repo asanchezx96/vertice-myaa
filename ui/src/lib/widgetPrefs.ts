@@ -22,6 +22,8 @@ export interface WidgetPrefs {
   reset: boolean;
   /** Projects button (opens a project with its account). */
   projects: boolean;
+  /** Chat button (questions to an agent about a project). */
+  chat: boolean;
   /** Account id pinned per tool (omitted = automatic, most recently used). */
   accounts: Partial<Record<'claude' | 'codex', string>>;
   /** Idle opacity when not hovered (0.25 to 1.0). */
@@ -40,6 +42,7 @@ export const DEFAULT_PREFS: WidgetPrefs = {
   today: true,
   reset: true,
   projects: true,
+  chat: true,
   accounts: {},
   opacity: 0.72,
 };
@@ -56,7 +59,7 @@ export function loadWidgetPrefs(): WidgetPrefs {
     /* defaults */
   }
   const d = DEFAULT_PREFS;
-  const bool = (k: 'week' | 'chart' | 'today' | 'reset' | 'projects') => (typeof v[k] === 'boolean' ? v[k] : d[k]);
+  const bool = (k: 'week' | 'chart' | 'today' | 'reset' | 'projects' | 'chat') => (typeof v[k] === 'boolean' ? v[k] : d[k]);
   // Every tool once, in the saved order, the ones it lacks at the end.
   const saved = Array.isArray(v.order) ? v.order.filter(isTool) : [];
   const order = [...new Set([...saved, ...TOOLS])];
@@ -78,6 +81,7 @@ export function loadWidgetPrefs(): WidgetPrefs {
     today: bool('today'),
     reset: bool('reset'),
     projects: bool('projects'),
+    chat: bool('chat'),
     accounts,
     opacity,
   };

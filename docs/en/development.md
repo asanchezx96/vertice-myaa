@@ -46,10 +46,11 @@ vertice-myaa/
 ├─ tsconfig.json           strict TypeScript for ui/src
 ├─ eslint.config.js        typed ESLint rules
 ├─ .github/workflows/      CI: pages and app checks
-├─ ui/                     the three windows
+├─ ui/                     the four windows
 │  ├─ index.html           panel        ┐ static texts are data-i18n keys
 │  ├─ widget.html          widget       │ filled from the catalogs
-│  ├─ launcher.html        launcher     ┘ (Ctrl+Alt+P)
+│  ├─ launcher.html        launcher     │ (Ctrl+Alt+P)
+│  ├─ chat.html            chat         ┘ (the widget's 💬 button)
 │  ├─ styles/, *.css       tokens, layout, components and views
 │  └─ src/
 │     ├─ bindings.ts       GENERATED: typed commands, events and types of the backend
@@ -63,6 +64,8 @@ vertice-myaa/
 │     │  ├─ pricing.ts     estimated cost
 │     │  ├─ picker.ts      custom pickers (also inside dialogs)
 │     │  ├─ agents.ts      data and graph of the Agents view
+│     │  ├─ chatPrefs.ts   project, agent and model chosen in the chat
+│     │  ├─ markdown.ts    the answers' Markdown to safe HTML
 │     │  └─ fuzzy.ts       launcher search
 │     ├─ panel/
 │     │  ├─ main.ts        navigation, events, dialogs, backend wiring
@@ -71,6 +74,7 @@ vertice-myaa/
 │     │  └─ views/         summary, usage, agents, accounts, folders, alerts, settings
 │     ├─ widget/main.ts    floating widget
 │     ├─ launcher/main.ts  project launcher
+│     ├─ chat/main.ts      chat window
 │     └─ **/*.test.ts      Vitest tests
 ├─ src-tauri/
 │  ├─ open.ps1             opens VS Code with an account (embedded in the .exe)
@@ -85,9 +89,10 @@ vertice-myaa/
 │     ├─ providers/        limit types and Gemini quota (Antigravity's local server)
 │     ├─ usage.rs          incremental readers of the three histories (+ protobuf/SQLite)
 │     ├─ agents.rs         Agents view: reads the conversations live, only while it is open
+│     ├─ chat.rs           chat: runs Claude Code, Codex or Antigravity read-only and follows the answer; the "chat" event
 │     ├─ folders.rs        accounts, projects → account, git status
 │     ├─ shell.rs          Explorer menu and Start-menu shortcuts (--open)
-│     ├─ ui.rs, tray.rs    windows (on-demand panel, widget, launcher), tray and icon; the "goto" event
+│     ├─ ui.rs, tray.rs    windows (panel, launcher and chat on demand, widget), tray and icon; the "goto" event
 │     ├─ notify.rs         limit alerts, "use it or lose it" and weekly summary
 │     ├─ pricing.rs        estimated cost (reads prices.json)
 │     ├─ backup.rs         settings backup to a cloud folder

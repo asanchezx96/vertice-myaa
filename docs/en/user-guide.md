@@ -73,6 +73,19 @@ Use:
 - **Right click**: open panel, refresh or hide.
 - Show/hide: *Floating widget* in the tray menu, or the **Vértice widget** shortcut.
 
+### Chat
+
+The widget's **💬** button opens a small window to ask an agent you already have installed about a project, or about anything. It also opens from the tray menu, and the **💬** of each project in the widget opens it on that project.
+
+- **Project**: choose it at the top, or type **@** and part of its name. The agent works in that project's folder with its account. **General** has no project, and there you can choose the account.
+- **Agent and model**: choose them at the bottom. Claude Code, Codex and Gemini (Antigravity) can be used; the ones that are not installed are disabled. Vértice uses each tool's command line or, if there is none, the one inside the Claude Code and Codex extensions for VS Code.
+- **Conversations**: there is one per project and agent, and they are still there after closing the window. **+** starts another. If you close the window during an answer, the answer goes on.
+- **Read-only**: the agent reads and searches the project but cannot change files. To make changes, **>_** continues the same conversation in a terminal, with the agent's usual permissions.
+- **Usage**: each question counts against that account's limits, as it does in the tool itself, and shows up in Usage and Agents.
+- **Keys**: **Enter** sends, **Shift+Enter** adds a line and **Esc** closes.
+
+The button can be removed in **Settings › Floating widget**.
+
 ### Notifications
 
 All can be turned on or off in **Settings**.
