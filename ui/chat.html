@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title data-i18n="chat.title">Vértice — chat</title>
+    <link rel="icon" type="image/png" href="vertice-logo-color.png" />
+  </head>
+  <body>
+    <header id="bar">
+      <b data-i18n="chat.name">Chat</b>
+      <span class="grow"></span>
+      <button type="button" class="btn small" id="end" data-i18n-title="chat.finishHelp" hidden></button>
+      <button type="button" class="ib" id="new" data-i18n-title="chat.fresh" data-i18n-aria-label="chat.fresh">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+      </button>
+      <button type="button" class="ib" id="close" data-i18n-title="chat.close" data-i18n-aria-label="chat.close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+      </button>
+    </header>
+    <main id="log" tabindex="-1" aria-live="polite"></main>
+    <div id="notice" role="alert" hidden></div>
+    <ul id="mention" role="listbox" hidden></ul>
+    <form id="ask">
+      <textarea
+        id="q"
+        rows="1"
+        maxlength="30000"
+        spellcheck="false"
+        data-i18n-placeholder="chat.ask"
+        data-i18n-aria-label="chat.ask"
+      ></textarea>
+      <div class="opts">
+        <div id="who"></div>
+        <span class="grow"></span>
+        <button type="button" class="ib" id="rec" data-i18n-title="chat.record" data-i18n-aria-label="chat.record">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="9" y="3" width="6" height="11" rx="3" />
+            <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+          </svg>
+        </button>
+        <button type="submit" id="send"></button>
+      </div>
+    </form>
+    <script type="module" src="/src/chat/main.ts"></script>
+  </body>
+</html>

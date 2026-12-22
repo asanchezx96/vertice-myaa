@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { DEFAULT_PREFS, loadWidgetPrefs, moveTool, saveWidgetPrefs, WIDGET_PREFS_KEY } from './widgetPrefs';
+import { DEFAULT_PREFS, loadWidgetPrefs, moveTool, saveWidgetPrefs, WIDGET_PREFS_KEY, withWidth } from './widgetPrefs';
 
 describe('widget preferences', () => {
   beforeEach(() => localStorage.clear());
@@ -22,6 +22,16 @@ describe('widget preferences', () => {
     expect(p.layout).toBe('rows');
     expect(p.chart).toBe(false);
     expect(p.week).toBe(true);
+  });
+
+  it('remembers a width for each layout', () => {
+    const p = withWidth(DEFAULT_PREFS, 420.4);
+    saveWidgetPrefs(withWidth({ ...p, layout: 'rows' }, 300));
+    expect(loadWidgetPrefs().widths).toEqual({ columns: 420, rows: 300 });
+    saveWidgetPrefs(withWidth(loadWidgetPrefs()));
+    expect(loadWidgetPrefs().widths).toEqual({ columns: 420 });
+    localStorage.setItem(WIDGET_PREFS_KEY, JSON.stringify({ widths: { columns: 'x', rows: -5, other: 9 } }));
+    expect(loadWidgetPrefs().widths).toEqual({});
   });
 
   it('moves a tool and round-trips', () => {

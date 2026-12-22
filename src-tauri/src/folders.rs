@@ -244,7 +244,7 @@ fn same(a: &Path, b: &Path) -> bool {
 }
 
 /// `p` is `base` or somewhere inside it.
-fn within(p: &Path, base: &Path) -> bool {
+pub fn within(p: &Path, base: &Path) -> bool {
     let (p, b) = (p.to_string_lossy().to_lowercase(), base.to_string_lossy().to_lowercase());
     let b = b.trim_end_matches('\\');
     p == b || p.strip_prefix(b).is_some_and(|rest| rest.starts_with('\\'))
@@ -261,6 +261,40 @@ fn display_name(p: &Path) -> String {
 
 fn profile_dir(id: &str) -> PathBuf {
     paths::get().accounts_base.join(id)
+}
+
+/// An added project that is still there.
+#[derive(Debug, Clone)]
+pub struct Project {
+    pub name: String,
+    /// Its folder (the one of a .code-workspace file) and those of the workspace outside it.
+    pub dirs: Vec<PathBuf>,
+    /// The repositories inside them, when it is made of several: people call them by their name.
+    pub parts: Vec<PathBuf>,
+}
+
+impl Project {
+    fn new(name: String, dirs: Vec<PathBuf>) -> Project {
+        let mut parts = Vec::new();
+        for d in &dirs {
+            if d.join(".git").exists() {
+                if dirs.len() > 1 {
+                    parts.push(d.clone());
+                }
+                continue;
+            }
+            let inside = fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path());
+            parts.extend(inside.filter(|p| p.join(".git").exists()));
+        }
+        parts.sort();
+        parts.truncate(20);
+        Project { name, dirs, parts }
+    }
+}
+
+/// The name of a folder.
+pub fn folder_name(p: &Path) -> String {
+    p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
 /// PowerShell text that gives the terminal its account: the shell sets the variables itself,
@@ -280,7 +314,7 @@ fn terminal_script(dir: &Path, title: &str, account: &str, vars: &[(&str, PathBu
 
 /// The first of these found in PATH. wt.exe is an app execution alias (a reparse point that
 /// `is_file` does not follow), so the link itself is enough.
-fn in_path(names: &[&str]) -> Option<PathBuf> {
+pub fn in_path(names: &[&str]) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     names.iter().find_map(|n| std::env::split_paths(&path).map(|d| d.join(n)).find(|p| fs::symlink_metadata(p).is_ok_and(|m| !m.is_dir())))
 }
@@ -610,6 +644,22 @@ impl Folders {
         self.launch(&target, &args)
     }
 
+    /// The name of an account and the variables that make the tools use it.
+    pub fn account_env(&self, id: &str) -> Result<(String, Vec<(&'static str, PathBuf)>)> {
+        self.check(id)?;
+        let Some(p) = self.profile(id) else { return Ok((self.normal_name().to_string(), Vec::new())) };
+        prepare_dirs(p)?;
+        let base = profile_dir(&p.id);
+        let mut vars = Vec::new();
+        if p.claude {
+            vars.push(("CLAUDE_CONFIG_DIR", base.join("claude")));
+        }
+        if p.codex {
+            vars.push(("CODEX_HOME", base.join("codex")));
+        }
+        Ok((p.name.clone(), vars))
+    }
+
     /// Opens a terminal in `path` (the folder of a .code-workspace file) with the account of
     /// its project, so `claude` and `codex` typed there use it. Windows Terminal if there is
     /// one, otherwise a PowerShell console.
@@ -623,21 +673,7 @@ impl Folders {
             crate::bail!("{}", tr("This folder's account no longer exists: choose another in Projects", "La cuenta de esta carpeta ya no existe: elige otra en Carpetas"));
         }
         let dir = if target.is_file() { target.parent().map(Path::to_path_buf).unwrap_or_else(|| target.clone()) } else { target.clone() };
-        let mut vars = Vec::new();
-        let account = match self.profile(&id) {
-            None => self.normal_name().to_string(),
-            Some(p) => {
-                prepare_dirs(p)?;
-                let base = profile_dir(&p.id);
-                if p.claude {
-                    vars.push(("CLAUDE_CONFIG_DIR", base.join("claude")));
-                }
-                if p.codex {
-                    vars.push(("CODEX_HOME", base.join("codex")));
-                }
-                p.name.clone()
-            }
-        };
+        let (account, vars) = self.account_env(&id)?;
         let script = terminal_script(&dir, &format!("{} · {account}", display_name(&target)), &account, &vars);
         spawn_terminal(&dir, &script).map_err(|e| format!("{}: {e}", tr("Could not open the terminal", "No se pudo abrir la terminal")).into())
     }
@@ -689,6 +725,18 @@ impl Folders {
         out.sort_by_key(|s| std::cmp::Reverse(s.tokens));
         out.truncate(max);
         out
+    }
+
+    /// The added projects that are still there.
+    pub fn projects(&self) -> Vec<Project> {
+        let there = self.cfg.entries.iter().map(|e| &e.path).filter(|p| p.exists());
+        there
+            .map(|p| {
+                let dir = if p.is_file() { p.parent().unwrap_or(p) } else { p }.to_path_buf();
+                let more: Vec<PathBuf> = if is_workspace(p) { workspace_folders(p).into_iter().filter(|f| !within(f, &dir) && f.is_dir()).collect() } else { Vec::new() };
+                Project::new(display_name(p), std::iter::once(dir).chain(more).collect())
+            })
+            .collect()
     }
 
     /// A copy with only the folder list (to run git without holding the real one).

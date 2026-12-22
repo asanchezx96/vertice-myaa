@@ -69,9 +69,52 @@ Tarjeta pequeña siempre encima, semitransparente (60 %) y del todo visible al p
 Uso:
 
 - **Arrastrar**: lo mueves donde quieras; recuerda la posición.
+- **Arrastrar el borde izquierdo o derecho**: cambia el ancho. Al angostarlo, las columnas pasan una debajo de otra; en el diseño de filas se omiten la gráfica, el consumo de hoy y el reinicio, en ese orden, cuando ya no caben. Cada diseño recuerda su ancho, y un doble clic en el borde (o **Automático**, en *Ajustes › Widget flotante*) vuelve al automático.
 - **Doble clic**: abre el panel.
 - **Clic derecho**: abrir panel, refrescar u ocultar.
 - Mostrar/ocultar: *Widget flotante* en el menú de la bandeja, o el acceso **Vértice widget**.
+
+### Chat
+
+El botón **💬** del widget abre una ventana pequeña con una sola conversación, donde escribes lo que necesites: una nota, una pregunta sobre un proyecto, sobre tus notas o sobre cualquier tema. No hay que elegir proyecto ni modo: el agente deduce qué es y a qué te refieres. También se abre desde el menú de la bandeja, y el **💬** de cada proyecto del widget la abre con su nombre ya escrito.
+
+- **Preguntas**: el agente lee y busca en los archivos de tus proyectos para contestar. También sabe qué hay en tus notas («¿qué tengo para mañana?») y qué están haciendo tus agentes en ese momento.
+- **Quién responde**: se elige abajo, el agente junto con su modelo. Cada mensaje puede ir a uno distinto, porque la conversación se envía con él. Se pueden usar Claude Code, Codex y Gemini (Antigravity), si están instalados: Vértice usa la línea de comandos de cada uno o, si no la hay, la que traen las extensiones de Claude Code y Codex para VS Code.
+- **Configuración**: el resto está en la app, en **Ajustes › Chat**: la cuenta que responde, la carpeta de las notas y la transcripción de grabaciones.
+- **Nombres de proyectos**: basta con mencionarlos. **@** los busca por parte del nombre.
+- **Sin esperar**: puedes seguir escribiendo mientras responde; lo nuevo espera su turno.
+- **Ventana**: se mueve junto con el widget. Si la arrastras a otro sitio, lo sigue desde ahí; al cerrarla y abrirla vuelve a su lado. Si la cierras durante una respuesta, la respuesta continúa. **+** vacía la conversación.
+- **Solo lectura**: el agente no puede cambiar tus proyectos. Lo único que se escribe son tus notas, y lo hace Vértice. Si le pides un cambio en el código, lo anota como tarea.
+- **Consumo**: cada mensaje gasta de los límites de la cuenta. Con Claude Code y Codex no queda una conversación en la herramienta, así que no aparece en Uso ni en Agentes.
+- **Teclas**: **Enter** envía, **Mayús+Enter** baja de línea y **Esc** cierra.
+
+El botón se puede quitar en **Ajustes › Widget flotante**.
+
+#### Notas
+
+Lo que haya que guardar va a su lugar en tus notas, y la respuesta dice a cuál.
+
+- **Dónde se guardan**: en la carpeta que elijas en **Ajustes › Chat**. Puede ser una bóveda de Obsidian (Vértice encuentra las que haya en el equipo), la carpeta de otra aplicación que use archivos de texto o Markdown, o una nueva en *Documentos*.
+- **Cómo se acomodan**: siguiendo el orden que ya tienen tus notas. Lo que tú digas manda: «esto es urgente», «va en el proyecto tal». Si dices una regla para siempre («a partir de ahora, lo de facturas va en Finanzas»), se guarda en la nota *Reglas de mis notas*, que puedes editar.
+- **Fechas**: todo es de hoy si no dices otra cosa. Si una tarea es para otro día («mañana», «el viernes», «el 5 de enero»), queda con esa fecha y en el lugar que tus notas tengan para ella.
+- **Lo que ya estaba**: si algo ya está anotado o ya está hecho, lo dice y no lo repite. Si la nota es de uno de tus proyectos, **¿Ya está en el código?** lo busca en sus archivos.
+- **Dudas**: lo que no se pueda acomodar con seguridad no se adivina ni te interrumpe. Se guarda y se pregunta al pulsar **Terminar**, o al decir que ya terminaste, con respuestas sugeridas. Lo que no contestes queda para la próxima vez.
+- **Deshacer**: cada respuesta se puede deshacer, salvo que lo que escribió haya cambiado después. Además, lo que escribiste queda palabra por palabra en *Sesiones de notas*, un archivo por día, con el lugar al que fue cada cosa.
+
+#### Grabaciones
+
+El botón del micrófono, o soltar archivos de audio o video en la ventana, pasa una grabación a texto y acomoda lo que dice. La transcripción y un resumen quedan en la carpeta *Reuniones*, con el día de la grabación (el de su nombre o su carpeta y, si no lo dice, el del archivo).
+
+Se transcribe en tu propio equipo. La primera vez hay que instalar con qué hacerlo, en **Ajustes › Chat**: Vértice mira el procesador, la memoria, la tarjeta gráfica y el espacio libre, y recomienda una opción. Las grabaciones que sueltes antes de instalarla esperan y se transcriben al terminar.
+
+| Opción | Cuándo conviene |
+|---|---|
+| **Con la tarjeta gráfica** | Con una tarjeta NVIDIA de 4 GB o más. La más exacta y la más rápida. |
+| **Con el procesador** | Sin esa tarjeta, con 8 hilos y 8 GB de memoria o más. Igual de exacta, más lenta. |
+| **Ligera** | Con menos memoria o un procesador más modesto. Se equivoca más, sobre todo en los nombres. |
+| **Mínima** | Para equipos con muy poca memoria. Hay que revisar el texto. |
+
+También se lo puedes preguntar al agente: «¿qué me conviene para transcribir?». Una transcripción automática no dice quién habla y puede tener palabras mal reconocidas.
 
 ### Notificaciones
 
@@ -164,6 +207,7 @@ Entre las conversaciones de Claude Code y Codex activas en las últimas seis hor
 
 - **Idioma** (English / Español), iniciar con Windows, widget, tema.
 - Alertas de límite y resumen semanal.
+- **Chat**: agente, modelo y cuenta que responden, carpeta de las notas y transcripción de grabaciones.
 - Menú del Explorador, accesos del menú Inicio, atajos de teclado.
 - Copia en la nube.
 - **Comprobación del sistema** («Comprobar ahora»): VS Code, Claude Code y Codex instalados, PowerShell, la instalación de Vértice y su extensión de VS Code (con botón **Instalar** / **Actualizar**), carpeta de datos, historiales, Antigravity, sesión de cada cuenta, inicio con Windows, menú del Explorador, atajos y antigüedad de la tabla de precios, con cómo arreglar lo que falle.

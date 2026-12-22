@@ -31,7 +31,7 @@ export const commands = {
 	backupNow: (options?: InvokeOptions) => __TAURI_INVOKE<BackupView>("backup_now", undefined, options),
 	/** Restores a saved copy (`file`, or one chosen in a dialog when None). */
 	backupRestore: (file: string | null, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("backup_restore", { file }, options),
-	widgetSize: (w: number | null, h: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_size", { w, h }, options),
+	widgetSize: (w: number | null, h: number | null, fromRight: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_size", { w, h, fromRight }, options),
 	widgetMenu: (options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_menu", undefined, options),
 	widgetAccountsSet: (accounts: { [key in string]: string }, options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_accounts_set", { accounts }, options),
 	openPanel: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_panel", undefined, options),
@@ -82,10 +82,54 @@ export const commands = {
 	agentsImage: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("agents_image", { id }, options),
 	/** The Agents view was closed: forget what was read. */
 	agentsStop: (options?: InvokeOptions) => __TAURI_INVOKE<null>("agents_stop", undefined, options),
+	/** Opens the chat next to the widget; with `toggle`, closes it if it is already open. */
+	chatOpen: (toggle: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_open", { toggle }, options),
+	chatClose: (options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_close", undefined, options),
+	/** Opens the panel where the chat is set up. */
+	chatSettings: (options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_settings", undefined, options),
+	/** The agents the chat can use and whether each one is installed. */
+	chatAgents: (options?: InvokeOptions) => __TAURI_INVOKE<ChatAgentInfo[]>("chat_agents", undefined, options),
+	chatModels: (agent: ChatAgent, options?: InvokeOptions) => __TAURI_INVOKE<ChatModel[]>("chat_models", { agent }, options),
+	chatGet: (options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_get", undefined, options),
+	/** Sends a message; how it goes arrives with the `chat` and `chat-live` events. */
+	chatSend: (by: ChatBy, text: string, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_send", { by, text }, options),
+	/** Turns recordings into text and files what they say. */
+	chatAudio: (by: ChatBy, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_audio", { by, paths }, options),
+	/** Lets the user choose the recordings. */
+	chatPickAudio: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("chat_pick_audio", undefined, options),
+	/** Forgets the recordings waiting for something to transcribe them with. */
+	chatDropWaiting: (options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_drop_waiting", undefined, options),
+	/** The user is done with their notes: asks what was left for the end. */
+	chatFinish: (options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_finish", undefined, options),
+	/** The answers to those questions. `leave`: the ones without an answer, for another time. */
+	chatAnswer: (by: ChatBy, answers: ChatAnswer[], leave: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_answer", { by, answers, leave }, options),
+	chatRetry: (by: ChatBy, id: number, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_retry", { by, id }, options),
+	chatStop: (options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_stop", undefined, options),
+	/** Leaves the notes as they were before the changes of a message. */
+	chatUndo: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_undo", { id }, options),
+	/** Empties the conversation; the notes stay. */
+	chatClear: (options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_clear", undefined, options),
+	/** Opens a web address in the browser. */
+	linkOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("link_open", { url }, options),
+	/** Keeps the notes in one of the folders found on this computer. */
+	notesPlace: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("notes_place", { path }, options),
+	/** Lets the user choose the folder of their notes. */
+	notesPickPlace: (options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("notes_pick_place", undefined, options),
+	/** Makes a folder for the notes in the user's Documents. */
+	notesNewPlace: (options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("notes_new_place", undefined, options),
+	/** Opens a note, or the folder of the notes with "". */
+	noteOpen: (file: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("note_open", { file }, options),
+	/** Installs an option to turn recordings into text; how it goes arrives with the `chat` event. */
+	speechInstall: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("speech_install", { id }, options),
+	speechCancel: (options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("speech_cancel", undefined, options),
+	/** Deletes what was installed to turn recordings into text. */
+	speechRemove: (options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("speech_remove", undefined, options),
 };
 
 /** Events */
 export const events = {
+	chat: makeEvent<ChatEvent, ChatEvent>("chat"),
+	chatLive: makeEvent<ChatLive, ChatLive>("chat-live"),
 	goto: makeEvent<GotoEvent, GotoEvent>("goto"),
 	state: makeEvent<StateEvent, StateEvent>("state"),
 };
@@ -264,6 +308,107 @@ export type BackupView = {
 	saved: Saved[],
 };
 
+export type ChangeKind = "added" | "edited" | "created" | "moved";
+
+export type ChatAgent = "claude" | "codex" | "gemini";
+
+export type ChatAgentInfo = {
+	id: ChatAgent,
+	name: string,
+	installed: boolean,
+};
+
+export type ChatAnswer = {
+	id: number,
+	text: string,
+};
+
+/**  Who answers. */
+export type ChatBy = {
+	agent: ChatAgent,
+	account: string,
+	/**  "" = the tool's own. */
+	model: string,
+};
+
+/**  A question for the end. */
+export type ChatDoubt = {
+	id: number,
+	note: string,
+	question: string,
+	options: string[],
+	/**  Day of the notes it comes from: its answer is filed with them. */
+	day: string,
+	/**  The user left it for another time. */
+	left: boolean,
+};
+
+/**  The `chat` event: something changed, and this is how everything is now. */
+export type ChatEvent = ChatView;
+
+/**  The `chat-live` event: how the answer on its way is going. */
+export type ChatLive = {
+	partial: string,
+	step?: ChatStep | null,
+};
+
+export type ChatMessage = {
+	id: number,
+	role: ChatRole,
+	text: string,
+	at: number,
+	changes: NoteChange[],
+	known: NoteKnown[],
+	/**  How many questions it left for the end. */
+	doubts: number,
+	/**  Its changes can be undone. */
+	can_undo: boolean,
+	undone: boolean,
+	/**  The user stopped this answer. */
+	stopped: boolean,
+	/**  What failed can be tried again. */
+	can_retry: boolean,
+	/**  It failed for something that is set up in Settings. */
+	settings: boolean,
+};
+
+export type ChatModel = {
+	id: string,
+	name: string,
+};
+
+export type ChatRole = "user" | "agent" | "error";
+
+/**  What the agent is doing right now. */
+export type ChatStep = {
+	kind: StepKind,
+	detail: string,
+};
+
+export type ChatView = {
+	/**  A later one has a higher number: they may arrive out of order. */
+	n: number,
+	/**  Where the notes are kept; none until the user chooses. */
+	place?: NotesPlace | null,
+	/**  Folders of notes found on this computer to choose from. */
+	found: NotesPlace[],
+	messages: ChatMessage[],
+	doubts: ChatDoubt[],
+	/**  The user is finishing: it is time to ask what was left. */
+	ending: boolean,
+	busy: boolean,
+	/**  The answer so far and what the agent is doing, while busy. */
+	partial: string,
+	step?: ChatStep | null,
+	/**  Waiting for their turn. */
+	queued: number,
+	/**  Recordings waiting for something to transcribe them with. */
+	waiting: number,
+	/**  Something was filed since the user last finished. */
+	open: boolean,
+	speech: SpeechView,
+};
+
 export type Counts = {
 	in: number,
 	out: number,
@@ -354,10 +499,43 @@ export type LimitWindow = {
 	eta?: number | null,
 };
 
+export type Machine = {
+	cpu: string,
+	threads: number,
+	ram_gb: number,
+	/**  NVIDIA graphics card, "" if there is none: the only kind this can use. */
+	gpu: string,
+	vram_gb: number,
+	driver: number,
+	free_gb: number,
+};
+
 /**  A file the tool puts in front of every message of a project, with its rough size. */
 export type MemoryFile = {
 	file: string,
 	tokens: number,
+};
+
+export type NoteChange = {
+	kind: ChangeKind,
+	/**  Path inside the folder of the notes. */
+	file: string,
+	text: string,
+	/**  Name of the added project it belongs to, "" for none. */
+	project: string,
+};
+
+/**  Something that was already in the notes. */
+export type NoteKnown = {
+	file: string,
+	text: string,
+	done: boolean,
+};
+
+export type NotesPlace = {
+	path: string,
+	name: string,
+	obsidian: boolean,
 };
 
 export type PickedDir = {
@@ -464,8 +642,37 @@ export type SessionView = {
 	turn?: [string, Counts] | null,
 };
 
+export type SpeechOption = {
+	id: string,
+	/**  The one that suits this computer best. */
+	best: boolean,
+	/**  Uses the graphics card. */
+	gpu: boolean,
+	/**  What is left to download, in MB. */
+	download_mb: number,
+	/**  Minutes to turn an hour of audio into text, more or less; measured once it has been used. */
+	minutes: number,
+	measured: boolean,
+};
+
+export type SpeechView = {
+	/**  Id of what is installed, "" for nothing. */
+	using: string,
+	/**  What the installation is doing, "" when there is none. */
+	installing: string,
+	error: string,
+	machine: Machine,
+	options: SpeechOption[],
+};
+
 /**  The `state` event: the new state, pushed to every window. */
 export type StateEvent = AppState;
+
+export type StepKind = "read" | "search" | "run" | "web" | "note" | 
+/**  Working out where the notes go. */
+"filing" | 
+/**  Turning a recording into text. */
+"hearing" | "other";
 
 export type Suggestion = {
 	path: string,

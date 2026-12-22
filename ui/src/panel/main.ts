@@ -40,6 +40,7 @@ import {
 import * as accounts from './views/accounts';
 import * as agents from './views/agents';
 import * as alerts from './views/alerts';
+import * as chatSettings from './views/chat';
 import * as folders from './views/folders';
 import * as settings from './views/settings';
 import * as summary from './views/summary';
@@ -73,9 +74,12 @@ function showView(v: string | undefined, goSubtab?: string): void {
     setSubtab(ui.view, ui.subtabs[ui.view]);
   }
 
-  if (ui.view !== 'settings') void reloadFolders();
+  void reloadFolders();
   if (ui.view === 'folders') void loadFolderExtras();
-  if (ui.view === 'settings') void settings.loadBackup();
+  if (ui.view === 'settings') {
+    void settings.loadBackup();
+    chatSettings.load();
+  }
   // The conversations are read and drawn only while their view is open.
   if (ui.view === 'agents') agents.start();
   else agents.stop();
@@ -120,6 +124,7 @@ async function reloadFolders(): Promise<void> {
   data.F = state;
   if (ui.view === 'folders') folders.render();
   else if (ui.view === 'summary' || ui.view === 'accounts') render();
+  else if (ui.view === 'settings') chatSettings.render(); // its list of accounts
 }
 
 /** Runs a folder change and repaints the projects; `okMsg` is shown when it worked. */
@@ -263,6 +268,7 @@ async function onClick(e: MouseEvent): Promise<void> {
     const group = b.closest<HTMLElement>('[data-tabgroup]')?.dataset.tabgroup;
     if (group) {
       setSubtab(group, ds.subtab);
+      if (group === 'settings') chatSettings.load();
       render();
     }
     return;

@@ -1,0 +1,327 @@
+// Chat window: one box where the user writes anything, a note or a question about any project,
+// and the agent works out which it is. Here the box, who answers and the window; what is said,
+// in conversation.ts.
+import '../../styles/tokens.css';
+import '../../styles/components.css';
+import '../../chat.css';
+
+import {
+  commands,
+  errorText,
+  onFiles,
+  startDrag,
+  type ChatAgent,
+  type ChatAgentInfo,
+  type ChatModel,
+  type EntryView,
+  type View,
+} from '../lib/api';
+import { isFav, loadFavs } from '../lib/categories';
+import {
+  AGENT_NAMES,
+  AGENTS,
+  CHAT_ABOUT_KEY,
+  CHAT_PREFS_KEY,
+  inProject,
+  loadChatPrefs,
+  mentionOf,
+  saveChatPrefs,
+  takeAbout,
+  type ChatPrefs,
+} from '../lib/chatPrefs';
+import { esc } from '../lib/format';
+import { match } from '../lib/fuzzy';
+import { apply as applyTexts, locale, setLang, t } from '../lib/i18n';
+import { initPickers, pickerHtml, type PickEvent, type PickOption } from '../lib/picker';
+import { initConversation } from './conversation';
+
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the caller names the element type
+const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
+
+const SEND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+const STOP = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>';
+
+let P: ChatPrefs = loadChatPrefs();
+let F: View = { profiles: [], entries: [], plans: {} };
+/** Before the backend answers, every agent is taken as installed. */
+let installed: readonly ChatAgent[] = AGENTS;
+const models: Partial<Record<ChatAgent, ChatModel[]>> = {};
+
+const q = $<HTMLTextAreaElement>('#q');
+
+/** The account chosen in Settings, or the normal one if `agent` is not used with it. */
+const accountId = (): string => (P.agent !== 'gemini' && F.profiles.find((p) => p.id === P.account)?.[P.agent] ? P.account : '');
+
+const chat = initConversation({
+  by: () => ({ agent: P.agent, account: accountId(), model: P.models[P.agent] }),
+  notice,
+  shorten: (path) =>
+    inProject(
+      path,
+      F.entries.map((e) => e.path),
+    ),
+  changed: renderSend,
+});
+
+function notice(text: string): void {
+  $('#notice').textContent = text;
+  $('#notice').hidden = !text;
+}
+
+// ---------------- who answers ----------------
+
+/** What is on the page, not to close an open list for nothing. */
+let painted = '';
+
+function renderWho(): void {
+  document.documentElement.style.setProperty('--who', `var(--${P.agent})`);
+  const options = installed.flatMap((agent): PickOption[] => {
+    const tool = AGENT_NAMES[agent];
+    const own = models[agent] ?? [];
+    const cur = P.models[agent];
+    const known = !cur || own.some((m) => m.id === cur) ? own : [{ id: cur, name: cur }, ...own];
+    const color = `var(--${agent})`;
+    return [
+      ...known.map((m) => ({ v: `${agent} ${m.id}`, label: m.name.startsWith(tool) ? m.name : `${tool} · ${m.name}`, color })),
+      { v: `${agent} `, label: tool, hint: t.chat.modelDefault, color },
+    ];
+  });
+  const html = pickerHtml({ value: `${P.agent} ${P.models[P.agent]}`, options, attrs: 'data-pick="who"' });
+  if (html === painted) return;
+  painted = html;
+  $('#who').innerHTML = html;
+}
+
+async function loadModels(): Promise<void> {
+  await Promise.all(
+    installed.map(async (agent) => {
+      if (models[agent]) return;
+      const list = await commands.chatModels(agent).catch(() => []);
+      if (list.length) models[agent] = list;
+    }),
+  );
+  renderWho();
+}
+
+function choose(change: Partial<ChatPrefs>): void {
+  P = { ...P, ...change };
+  saveChatPrefs(P);
+  painted = ''; // the picker changed by hand
+  renderWho();
+}
+
+function setAgents(list: ChatAgentInfo[]): void {
+  const there = list.filter((a) => a.installed).map((a) => a.id);
+  const first = there[0];
+  if (!first) return;
+  installed = there;
+  // The chosen agent is not there: the first one that is.
+  if (!there.includes(P.agent)) choose({ agent: first });
+  renderWho();
+  void loadModels();
+}
+
+// ---------------- the box ----------------
+
+function renderSend(): void {
+  const empty = !q.value.trim();
+  // A message can be sent while the one before is being answered.
+  const stop = chat.busy() && empty;
+  const b = $<HTMLButtonElement>('#send');
+  b.className = stop ? 'stop' : '';
+  b.innerHTML = stop ? STOP : SEND;
+  b.title = stop ? t.chat.stop : t.chat.send;
+  b.setAttribute('aria-label', b.title);
+  b.disabled = !stop && empty;
+  $<HTMLButtonElement>('#new').disabled = chat.empty();
+}
+
+/** The box is as tall as what is written, up to its maximum. */
+function grow(): void {
+  q.style.height = 'auto';
+  q.style.height = `${q.scrollHeight + 2}px`;
+}
+
+function write(text: string, caret = text.length): void {
+  q.value = text;
+  q.setSelectionRange(caret, caret);
+  grow();
+  renderSend();
+}
+
+async function send(): Promise<void> {
+  const text = q.value.trim();
+  if (!text) return;
+  write('');
+  if (!(await chat.send(text)) && !q.value) write(text); // it was not sent: nothing typed is lost
+}
+
+/** The widget opened the chat on a project: its name goes first. */
+let about = '';
+function readAbout(): void {
+  const name = takeAbout();
+  if (!name) return;
+  if (!q.value.trim() || q.value === about) {
+    about = `${name}: `;
+    write(about);
+  }
+  q.focus();
+}
+
+// ---------------- "@project" ----------------
+let found: EntryView[] = [];
+let sel = 0;
+
+function renderMention(): void {
+  const m = mentionOf(q.value, q.selectionStart);
+  const box = $('#mention');
+  const favs = loadFavs();
+  found = m
+    ? F.entries
+        .filter((e) => e.exists)
+        .flatMap((e) => {
+          const hit = m.word ? match(m.word, e.name) : { score: 0 };
+          return hit ? [{ e, score: hit.score, fav: Number(isFav(favs, e.path)) }] : [];
+        })
+        .sort((a, b) => b.score - a.score || b.fav - a.fav || a.e.name.localeCompare(b.e.name, locale(), { sensitivity: 'base' }))
+        .map((x) => x.e)
+    : [];
+  sel = Math.max(0, Math.min(sel, found.length - 1));
+  box.hidden = !found.length;
+  box.innerHTML = found
+    .map(
+      (e, i) =>
+        `<li role="option" data-i="${i}" class="${i === sel ? 'on' : ''}" aria-selected="${i === sel}"><b>${esc(e.name)}</b><small>${esc(e.path)}</small></li>`,
+    )
+    .join('');
+  box.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+}
+
+function closeMention(): void {
+  found = [];
+  $('#mention').hidden = true;
+}
+
+function pickMention(i: number): void {
+  const e = found[i];
+  const m = mentionOf(q.value, q.selectionStart);
+  if (!e || !m) return;
+  const before = `${q.value.slice(0, m.from)}${e.name} `;
+  write(before + q.value.slice(q.selectionStart).trimStart(), before.length);
+  closeMention();
+  q.focus();
+}
+
+// ---------------- events ----------------
+q.addEventListener('input', () => {
+  sel = 0;
+  grow();
+  renderMention();
+  renderSend();
+});
+q.addEventListener('keydown', (e) => {
+  if (e.isComposing) return;
+  if (found.length) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      sel = (sel + (e.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length;
+      return renderMention();
+    }
+    if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault();
+      return pickMention(sel);
+    }
+  }
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    void send();
+  }
+});
+$('#mention').addEventListener('mousedown', (e) => {
+  e.preventDefault(); // the box keeps the focus
+  const li = (e.target as Element).closest<HTMLElement>('li[data-i]');
+  if (li) pickMention(Number(li.dataset.i));
+});
+$('#ask').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (chat.busy() && !q.value.trim()) chat.stop();
+  else void send();
+});
+$('#new').addEventListener('click', () => {
+  void chat.clear();
+  q.focus();
+});
+$('#close').addEventListener('click', () => void commands.chatClose());
+$('#bar').addEventListener('mousedown', (e) => {
+  if (e.button === 0 && !(e.target as Element).closest('button')) void startDrag();
+});
+document.addEventListener('pick', (ev) => {
+  const [agent, model = ''] = (ev as PickEvent).detail.value.split(' ');
+  const a = AGENTS.find((x) => x === agent);
+  if (a) choose({ agent: a, models: { ...P.models, [a]: model } });
+  q.focus();
+});
+// A link of an answer opens in the browser, never in this window.
+document.addEventListener('click', (e) => {
+  const a = (e.target as Element).closest('a');
+  if (!a) return;
+  e.preventDefault();
+  void commands.linkOpen(a.href).catch((x: unknown) => notice(errorText(x)));
+});
+document.addEventListener('auxclick', (e) => {
+  if ((e.target as Element).closest('a')) e.preventDefault();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented) return;
+  if (found.length) closeMention();
+  else void commands.chatClose();
+});
+document.addEventListener('contextmenu', (e) => {
+  if (!(e.target as Element).closest('textarea, input') && !getSelection()?.toString()) e.preventDefault();
+});
+
+function applyTheme(): void {
+  const th = localStorage.getItem('theme') ?? 'auto';
+  if (th === 'dark' || th === 'light') document.documentElement.setAttribute('data-theme', th);
+  else document.documentElement.removeAttribute('data-theme');
+}
+window.addEventListener('storage', (e) => {
+  if (e.key === 'theme') applyTheme();
+  else if (e.key === CHAT_ABOUT_KEY) readAbout();
+  // Changed in Settings › Chat.
+  else if (e.key === CHAT_PREFS_KEY) {
+    P = loadChatPrefs();
+    renderWho();
+  }
+});
+
+const loadFolders = async (): Promise<void> => void (F = await commands.foldersGet().catch(() => F));
+
+initPickers();
+applyTheme();
+applyTexts();
+renderWho();
+renderSend();
+q.focus();
+readAbout();
+void onFiles(
+  (on) => document.body.classList.toggle('over', on),
+  (paths) => void chat.listen(paths),
+);
+void commands
+  .stateGet()
+  .then((s) => {
+    if (!setLang(s.lang)) return;
+    painted = '';
+    renderWho();
+    renderSend();
+    chat.render();
+  })
+  .catch(() => undefined);
+void commands
+  .chatAgents()
+  .then(setAgents)
+  .catch(() => undefined);
+void loadFolders();
+// Projects may have changed in the panel meanwhile.
+window.addEventListener('focus', () => void loadFolders());

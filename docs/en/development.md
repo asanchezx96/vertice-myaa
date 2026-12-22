@@ -46,10 +46,11 @@ vertice-myaa/
 ├─ tsconfig.json           strict TypeScript for ui/src
 ├─ eslint.config.js        typed ESLint rules
 ├─ .github/workflows/      CI: pages and app checks
-├─ ui/                     the three windows
+├─ ui/                     the four windows
 │  ├─ index.html           panel        ┐ static texts are data-i18n keys
 │  ├─ widget.html          widget       │ filled from the catalogs
-│  ├─ launcher.html        launcher     ┘ (Ctrl+Alt+P)
+│  ├─ launcher.html        launcher     │ (Ctrl+Alt+P)
+│  ├─ chat.html            chat         ┘ (the widget's 💬 button)
 │  ├─ styles/, *.css       tokens, layout, components and views
 │  └─ src/
 │     ├─ bindings.ts       GENERATED: typed commands, events and types of the backend
@@ -63,18 +64,22 @@ vertice-myaa/
 │     │  ├─ pricing.ts     estimated cost
 │     │  ├─ picker.ts      custom pickers (also inside dialogs)
 │     │  ├─ agents.ts      data and graph of the Agents view
+│     │  ├─ chatPrefs.ts   agent, account and model that answer in the chat
+│     │  ├─ markdown.ts    the answers' Markdown to safe HTML
 │     │  └─ fuzzy.ts       launcher search
 │     ├─ panel/
 │     │  ├─ main.ts        navigation, events, dialogs, backend wiring
 │     │  ├─ state.ts       page state and shared HTML helpers
 │     │  ├─ charts.ts      SVG charts and heatmap
-│     │  └─ views/         summary, usage, agents, accounts, folders, alerts, settings
+│     │  └─ views/         summary, usage, agents, accounts, folders, alerts, settings, chat (Settings › Chat)
 │     ├─ widget/main.ts    floating widget
 │     ├─ launcher/main.ts  project launcher
+│     ├─ chat/             chat window (main.ts) and its conversation (conversation.ts)
 │     └─ **/*.test.ts      Vitest tests
 ├─ src-tauri/
 │  ├─ open.ps1             opens VS Code with an account (embedded in the .exe)
 │  ├─ prices.json          price table (embedded in the .exe)
+│  ├─ speech.py            transcribes a recording with faster-whisper (embedded in the .exe)
 │  ├─ tauri.conf.json      Tauri configuration (dev server, dist/, CSP)
 │  └─ src/
 │     ├─ main.rs, lib.rs   startup: plugins, tray, shortcuts, arguments, poller; tauri-specta builder
@@ -85,9 +90,15 @@ vertice-myaa/
 │     ├─ providers/        limit types and Gemini quota (Antigravity's local server)
 │     ├─ usage.rs          incremental readers of the three histories (+ protobuf/SQLite)
 │     ├─ agents.rs         Agents view: reads the conversations live, only while it is open
+│     ├─ chat.rs           the conversation of the chat: queue, what is sent to the agent, doubts and undo; the "chat" and "chat-live" events
+│     ├─ cli.rs            runs Claude Code, Codex or Antigravity read-only and follows the answer
+│     ├─ context.rs        what the chat tells the agent beforehand: map of the project you name and running agents
+│     ├─ filing.rs         making, recording and undoing the changes to the notes that the agent asks for
+│     ├─ notebook.rs       the folder of the notes: reading it, choosing what to send and changing a file
+│     ├─ speech.rs         recordings to text: what suits the computer, installing it and using it
 │     ├─ folders.rs        accounts, projects → account, git status
 │     ├─ shell.rs          Explorer menu and Start-menu shortcuts (--open)
-│     ├─ ui.rs, tray.rs    windows (on-demand panel, widget, launcher), tray and icon; the "goto" event
+│     ├─ ui.rs, tray.rs    windows (panel, launcher and chat on demand, widget), tray and icon; the "goto" event
 │     ├─ notify.rs         limit alerts, "use it or lose it" and weekly summary
 │     ├─ pricing.rs        estimated cost (reads prices.json)
 │     ├─ backup.rs         settings backup to a cloud folder

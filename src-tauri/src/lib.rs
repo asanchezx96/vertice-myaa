@@ -6,22 +6,31 @@
 //! Layout: `accounts` + `providers` (limits) and `usage` (history scanners), `folders`
 //! (accounts and folders) → `engine` (state + refresh) → `commands` / `tray` / `ui`.
 //! `agents` stands apart: the live view of the conversations, read only while it is open.
+//! So does `chat`: the conversation of the widget's chat window with the installed agents (`cli`),
+//! about the projects (`context`) and the user's notes: `notebook` is their folder, `filing` what
+//! is written there and `speech` turns recordings into text.
 mod accounts;
 mod agents;
 mod autostart;
 mod backup;
+mod chat;
+mod cli;
 mod commands;
+mod context;
 mod diag;
 mod engine;
+mod filing;
 mod folders;
 mod i18n;
 mod limits;
+mod notebook;
 mod notify;
 mod paths;
 mod pricing;
 mod providers;
 mod setup;
 mod shell;
+mod speech;
 mod tray;
 mod ui;
 mod usage;
@@ -118,8 +127,32 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             agents_poll,
             agents_image,
             agents_stop,
+            chat_open,
+            chat_close,
+            chat_settings,
+            chat_agents,
+            chat_models,
+            chat_get,
+            chat_send,
+            chat_audio,
+            chat_pick_audio,
+            chat_drop_waiting,
+            chat_finish,
+            chat_answer,
+            chat_retry,
+            chat_stop,
+            chat_undo,
+            chat_clear,
+            link_open,
+            notes_place,
+            notes_pick_place,
+            notes_new_place,
+            note_open,
+            speech_install,
+            speech_cancel,
+            speech_remove,
         ])
-        .events(tauri_specta::collect_events![engine::StateEvent, ui::GotoEvent])
+        .events(tauri_specta::collect_events![engine::StateEvent, ui::GotoEvent, chat::ChatEvent, chat::ChatLive])
         // Every integer sent is a count or a time in ms: far below 2^53.
         .dangerously_cast_bigints_to_number()
         // Every type goes one way (Rust → page), so one shape per type is enough.
@@ -199,6 +232,8 @@ pub fn run() {
             app.manage(backup::Backup::load(&data_dir));
             app.manage(limits::Limits::load(&data_dir));
             app.manage(agents::Agents::default());
+            app.manage(chat::Chat::load(&data_dir));
+            app.manage(speech::Speech::new(&app.path().app_local_data_dir()?));
             notify::on_click(app.handle());
             util::log(format!("Vértice {} started", env!("CARGO_PKG_VERSION")));
             autostart::migrate();

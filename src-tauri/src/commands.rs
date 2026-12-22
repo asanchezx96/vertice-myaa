@@ -11,9 +11,13 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::agents::AgentsDelta;
 use crate::backup::BackupView;
+use crate::chat::{Chat, ChatAnswer, ChatBy, ChatView};
+use crate::cli::{ChatAgent, ChatAgentInfo, ChatModel};
 use crate::diag::DiagItem;
 use crate::engine::{lock, push_state, refresh_all, AppState, Core};
 use crate::folders::{GitInfo, ProjectMemory, Suggestion, View};
+use crate::i18n::tr;
+use crate::speech::Speech;
 use crate::util::{AppError, Result};
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
@@ -170,8 +174,8 @@ pub async fn backup_restore(app: AppHandle, file: Option<String>) -> Result<bool
 }
 
 #[tauri::command]
-pub async fn widget_size(app: AppHandle, w: f64, h: f64) -> Result<()> {
-    crate::ui::fit_widget(&app, w, h);
+pub async fn widget_size(app: AppHandle, w: f64, h: f64, from_right: bool) -> Result<()> {
+    crate::ui::fit_widget(&app, w, h, from_right);
     Ok(())
 }
 
@@ -430,6 +434,205 @@ pub async fn agents_image(app: AppHandle, id: String) -> Result<String> {
 pub async fn agents_stop(app: AppHandle) -> Result<()> {
     app.state::<crate::agents::Agents>().stop();
     Ok(())
+}
+
+// ---------------- chat (chat.rs) ----------------
+
+/// Opens the chat next to the widget; with `toggle`, closes it if it is already open.
+#[tauri::command]
+pub async fn chat_open(app: AppHandle, toggle: bool) -> Result<()> {
+    crate::ui::open_chat(&app, toggle);
+    Ok(())
+}
+
+/// Opens the panel where the chat is set up.
+#[tauri::command]
+pub async fn chat_settings(app: AppHandle) -> Result<()> {
+    crate::ui::open_panel_at(&app, Some("settings|settings:chat"));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn chat_close(app: AppHandle) -> Result<()> {
+    crate::ui::close_chat(&app);
+    Ok(())
+}
+
+/// The agents the chat can use and whether each one is installed.
+#[tauri::command]
+pub async fn chat_agents() -> Result<Vec<ChatAgentInfo>> {
+    blocking(|| Ok(crate::cli::agents())).await
+}
+
+#[tauri::command]
+pub async fn chat_models(agent: ChatAgent) -> Result<Vec<ChatModel>> {
+    blocking(move || Ok(crate::cli::models(agent))).await
+}
+
+/// Runs `f` and returns how the chat is after it. The other windows get it too: the chat
+/// follows what is chosen in Settings.
+async fn with_chat(app: AppHandle, f: impl FnOnce(&AppHandle, &Chat) -> Result<()> + Send + 'static) -> Result<ChatView> {
+    blocking(move || {
+        let chat = app.state::<Chat>();
+        f(&app, &chat)?;
+        chat.push(&app);
+        Ok(chat.view(&app))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn chat_get(app: AppHandle) -> Result<ChatView> {
+    blocking(move || Ok(app.state::<Chat>().view(&app))).await
+}
+
+/// Sends a message; how it goes arrives with the `chat` and `chat-live` events.
+#[tauri::command]
+pub async fn chat_send(app: AppHandle, by: ChatBy, text: String) -> Result<ChatView> {
+    with_chat(app, move |app, c| c.send(app, by, &text)).await
+}
+
+/// Turns recordings into text and files what they say.
+#[tauri::command]
+pub async fn chat_audio(app: AppHandle, by: ChatBy, paths: Vec<String>) -> Result<ChatView> {
+    with_chat(app, move |app, c| c.audio(app, by, paths.into_iter().map(PathBuf::from).collect())).await
+}
+
+/// Lets the user choose the recordings.
+#[tauri::command]
+pub async fn chat_pick_audio(app: AppHandle) -> Result<Vec<String>> {
+    blocking(move || {
+        let picked = app
+            .dialog()
+            .file()
+            .set_title(tr("Choose one or more recordings", "Elige una o varias grabaciones"))
+            .add_filter(tr("Recordings", "Grabaciones"), &crate::speech::AUDIO)
+            .blocking_pick_files();
+        Ok(picked.unwrap_or_default().into_iter().filter_map(|p| p.into_path().ok()).map(|p| p.display().to_string()).collect())
+    })
+    .await
+}
+
+/// Forgets the recordings waiting for something to transcribe them with.
+#[tauri::command]
+pub async fn chat_drop_waiting(app: AppHandle) -> Result<ChatView> {
+    with_chat(app, |_, c| c.drop_waiting()).await
+}
+
+/// The user is done with their notes: asks what was left for the end.
+#[tauri::command]
+pub async fn chat_finish(app: AppHandle) -> Result<ChatView> {
+    with_chat(app, |_, c| c.finish()).await
+}
+
+/// The answers to those questions. `leave`: the ones without an answer, for another time.
+#[tauri::command]
+pub async fn chat_answer(app: AppHandle, by: ChatBy, answers: Vec<ChatAnswer>, leave: bool) -> Result<ChatView> {
+    with_chat(app, move |app, c| c.answer(app, by, answers, leave)).await
+}
+
+#[tauri::command]
+pub async fn chat_retry(app: AppHandle, by: ChatBy, id: i64) -> Result<ChatView> {
+    with_chat(app, move |app, c| c.retry(app, by, id)).await
+}
+
+#[tauri::command]
+pub async fn chat_stop(app: AppHandle) -> Result<()> {
+    blocking(move || {
+        app.state::<Chat>().stop();
+        Ok(())
+    })
+    .await
+}
+
+/// Leaves the notes as they were before the changes of a message.
+#[tauri::command]
+pub async fn chat_undo(app: AppHandle, id: i64) -> Result<ChatView> {
+    with_chat(app, move |_, c| c.undo(id)).await
+}
+
+/// Empties the conversation; the notes stay.
+#[tauri::command]
+pub async fn chat_clear(app: AppHandle) -> Result<ChatView> {
+    with_chat(app, |_, c| c.clear()).await
+}
+
+/// Opens a web address in the browser.
+#[tauri::command]
+pub async fn link_open(url: String) -> Result<()> {
+    crate::chat::open_link(&url)
+}
+
+// ---------------- what the chat is set up with ----------------
+
+/// Keeps the notes in one of the folders found on this computer.
+#[tauri::command]
+pub async fn notes_place(app: AppHandle, path: String) -> Result<ChatView> {
+    with_chat(app, move |app, c| {
+        if !c.view(app).found.iter().any(|f| f.path == path) {
+            crate::bail!("{}", tr("Choose a folder", "Elige una carpeta"));
+        }
+        c.set_place(&PathBuf::from(path))
+    })
+    .await
+}
+
+/// Lets the user choose the folder of their notes.
+#[tauri::command]
+pub async fn notes_pick_place(app: AppHandle) -> Result<ChatView> {
+    with_chat(app, |app, c| {
+        let picked = app.dialog().file().set_title(tr("Folder where you keep your notes", "Carpeta donde guardas tus notas")).blocking_pick_folder();
+        match picked.and_then(|p| p.into_path().ok()) {
+            Some(p) => c.set_place(&p),
+            None => Ok(()),
+        }
+    })
+    .await
+}
+
+/// Makes a folder for the notes in the user's Documents.
+#[tauri::command]
+pub async fn notes_new_place(app: AppHandle) -> Result<ChatView> {
+    with_chat(app, |app, c| c.new_place(&app.path().document_dir().map_err(|e| e.to_string())?)).await
+}
+
+/// Opens a note, or the folder of the notes with "".
+#[tauri::command]
+pub async fn note_open(app: AppHandle, file: String) -> Result<()> {
+    blocking(move || app.state::<Chat>().open_note(&file)).await
+}
+
+/// Installs an option to turn recordings into text; how it goes arrives with the `chat` event.
+#[tauri::command]
+pub async fn speech_install(app: AppHandle, id: String) -> Result<ChatView> {
+    with_chat(app, move |app, _| {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let chat = app.state::<Chat>();
+            // What went wrong is in the view.
+            if app.state::<Speech>().install(&id, &|| chat.push(&app)).is_ok() {
+                let _ = chat.go_on(&app);
+                chat.push(&app);
+            }
+        });
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn speech_cancel(app: AppHandle) -> Result<ChatView> {
+    with_chat(app, |app, _| {
+        app.state::<Speech>().cancel();
+        Ok(())
+    })
+    .await
+}
+
+/// Deletes what was installed to turn recordings into text.
+#[tauri::command]
+pub async fn speech_remove(app: AppHandle) -> Result<ChatView> {
+    with_chat(app, |app, _| app.state::<Speech>().remove()).await
 }
 
 /// Checks that what Vértice depends on is in place.
