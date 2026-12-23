@@ -92,7 +92,10 @@ export function render(): void {
   check('#widget', S.widget);
   check('#notify', S.notify);
   check('#weekly', S.weekly);
+  check('#nagents', S.notifyAgents);
+  check('#nprojects', S.notifyProjects);
   check('#tech', ui.tech);
+  $('#qhotkey').textContent = S.quickHotkey.replace('Control', 'Ctrl');
   $('#lhotkey').textContent = S.launcherHotkey.replace('Control', 'Ctrl');
   $('#hotkey').textContent = S.hotkey.replace('Control', 'Ctrl');
   $$('#themeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.v === ui.theme));

@@ -88,6 +88,7 @@ The pages (`dist/`), `src-tauri/open.ps1` (the script that opens VS Code with ea
 | **Vértice widget** shortcut | The app with only the floating widget. |
 | **Start with Windows** (Settings) | The app in the tray when the computer starts; the widget shows unless you hid it. |
 | **Ctrl+Alt+U** | Shows or hides the panel. |
+| **Ctrl+Alt+J** | Opens a line to note something, ask for a reminder or ask a question. |
 
 ### Command line
 

@@ -697,6 +697,108 @@ svg {
   outline-offset: 1px;
 }
 
+/* ---------- the agenda (chat/agenda.ts) ---------- */
+#agenda {
+  flex: none;
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+#agenda ul {
+  max-height: 34vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+#agenda li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+#agenda li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#agenda li small:not(.chip) {
+  display: block;
+  color: var(--ink-3);
+}
+#plan[aria-expanded='true'] {
+  color: var(--accent);
+}
+.due {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+}
+.due header,
+.planned > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.due header {
+  color: var(--ink-3);
+}
+.due p {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.due svg,
+.planned svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.planned b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.planned.removed b {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+/* What came by itself, between the messages. */
+.msg.came {
+  align-self: center;
+  color: var(--ink-3);
+  font-size: 12px;
+  text-align: center;
+}
+#mic span:empty {
+  display: none;
+}
+#mic:is([data-state='listening'], [data-state='writing']) {
+  display: flex;
+  align-items: center;
+  width: auto;
+  gap: 5px;
+  padding: 0 8px;
+}
+#mic[data-state='listening'] {
+  background: var(--critical);
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+#mic[data-state='writing'] span {
+  animation: pulse 1.2s infinite;
+}
+
 /* ---------- what was filed and what is asked (chat/conversation.ts) ---------- */
 .filed {
   display: grid;

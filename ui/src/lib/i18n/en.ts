@@ -440,6 +440,7 @@ export const en = {
 
   widget: {
     chat: 'Chat with an agent',
+    chatDue: (n: number) => (n === 1 ? 'Open the chat: 1 reminder to be done' : `Open the chat: ${n} reminders to be done`),
     chatProject: 'Ask about this project',
     quota: 'Quota',
     week: 'Wk.',
@@ -605,10 +606,47 @@ export const en = {
     save: 'Save and finish',
     leave: 'Leave for later',
     record: 'File a recording',
+    voice: {
+      start: 'Dictate: say the message and it is written here',
+      stop: 'Stop and write what I said (Esc: discard)',
+      writing: 'Writing what you said…',
+      denied: 'There is no permission to use the microphone: turn it on in Windows Settings › Privacy › Microphone.',
+      none: 'No microphone was found.',
+    },
     needSpeech: 'To turn recordings into text, something has to be installed first.',
     suits: (option: string, cost: string) => `What suits this computer best: ${option} (${cost}).`,
   },
   // Notes mode of the chat (chat/notes.ts).
+  // What is planned (chat/agenda.ts).
+  agenda: {
+    title: 'In the agenda',
+    show: 'Reminders and planned tasks',
+    reminder: 'Reminder',
+    came: '⏰ Planned',
+    byItself: 'The agent does it',
+    kinds: { morning: 'Summary of the morning', report: 'What I did this week' },
+    added: { remind: 'I will remind you:', do: 'I will do it and tell you:', morning: 'You will get it:', report: 'You will get it:' },
+    changed: 'Now it will be:',
+    removed: 'Removed from the agenda',
+    remove: 'Remove from the agenda',
+    done: 'Done',
+    snooze: { 10: 'In 10 min', 60: 'In 1 hour', 0: 'Tomorrow' },
+    today: (hour: string) => `today at ${hour}`,
+    tomorrow: (day: string, hour: string) => `tomorrow, ${day}, at ${hour}`,
+    yesterday: (hour: string) => `yesterday at ${hour}`,
+    on: (day: string, hour: string) => `${day} at ${hour}`,
+    everyDay: 'every day',
+    workdays: 'Monday to Friday',
+    everyWeek: (days: string) => `every ${days}`,
+    everyMonth: (day: number) => `every month, on day ${day}`,
+  },
+  quick: {
+    title: 'Vértice — quick note',
+    ask: 'Note something down, ask for a reminder or ask a question…',
+    send: '<kbd>Enter</kbd> send to the chat',
+    line: '<kbd>Shift</kbd>+<kbd>Enter</kbd> new line',
+    close: '<kbd>Esc</kbd> close',
+  },
   // Settings › Chat (panel/views/chat.ts).
   chatSettings: {
     who: 'Who answers',
@@ -618,6 +656,16 @@ export const en = {
     account: 'Account',
     accountText: 'It can be any of them: it answers about every project.',
     oneAccount: 'Antigravity has one account per Windows user',
+    auto: {
+      title: 'By itself',
+      intro:
+        'They arrive in the chat, with a notice, at the time you choose. Each one counts against the limits of the account, like a message. Reminders and other tasks are asked for in the chat: "remind me tomorrow at 15:00…", "every Friday at 17:00 tell me…".',
+      time: 'Time',
+      text: {
+        morning: 'What there is for today in your notes, what is overdue, your reminders and the projects left halfway.',
+        report: 'By company and project, with your commits, what you asked the agents and the estimated time.',
+      },
+    },
     notes: 'Notes',
     whereText:
       'It can be an Obsidian vault or any folder with text files. Everything stays there, in files of yours. It starts with a note, "Rules for my notes", which the chat follows and you can change.',
@@ -740,6 +788,10 @@ export const en = {
     notify:
       '<b>Usage limit alerts</b><span class="muted">Get a notification when you reach 80% and 95% of your quota, and when it resets.</span>',
     weekly: '<b>Weekly summary</b><span class="muted">Every Monday morning you get a summary of your activity and top project.</span>',
+    notifyAgents:
+      '<b>Agents that finish or wait for you</b><span class="muted">When Claude Code or Codex end a job of more than a minute, ask you something or wait for your permission, if you do not have them in front.</span>',
+    notifyProjects:
+      '<b>Projects left halfway</b><span class="muted">Changes not committed or not pushed for days (once a week each) and GitHub checks that fail on what you have just pushed, if you have <code>gh</code>.</span>',
     windows: 'Windows integration',
     explorer: '<b>Folder context menu</b><span class="muted">Adds "Open in VS Code with its account" when you right-click a folder.</span>',
     startMenu:
@@ -748,6 +800,8 @@ export const en = {
     hotkey: '<b>Show or hide Vértice</b><span class="muted">Works from any application.</span>',
     launcherHotkey:
       '<b>Quick project search</b><span class="muted">Type part of the name and press Enter to open it with its account.</span>',
+    quickHotkey:
+      '<b>Quick note</b><span class="muted">Note something down, ask for a reminder or a question without leaving what you are doing. The result arrives with a notice.</span>',
     advanced: 'Diagnostics and advanced options',
     check: '<b>System check</b><span class="muted">Checks that VS Code, your accounts and the history are set up correctly.</span>',
     tech: '<b>Show technical details</b><span class="muted">Turns on advanced metrics such as the breakdown by model, cache, Git status and context files.</span>',

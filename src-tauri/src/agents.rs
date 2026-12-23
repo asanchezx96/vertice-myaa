@@ -171,7 +171,7 @@ fn cut(s: &str, max: usize) -> String {
     }
 }
 
-fn one_line(s: &str, max: usize) -> String {
+pub fn one_line(s: &str, max: usize) -> String {
     let t = s.split_whitespace().collect::<Vec<_>>().join(" ");
     match t.char_indices().nth(max) {
         None => t,
@@ -1215,11 +1215,11 @@ fn subdirs(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Conversation id, its transcript and, for a sub-agent, its owner and its .meta.json.
-type ClaudeFile = (String, PathBuf, Option<(String, PathBuf)>);
+pub type ClaudeFile = (String, PathBuf, Option<(String, PathBuf)>);
 
 /// Claude Code: <projects>/<project>/<session>.jsonl, in the normal place and in every account,
 /// and its sub-agents in <session>/subagents/agent-<id>.jsonl (with the owner and the .meta.json).
-fn claude_files() -> Vec<ClaudeFile> {
+pub fn claude_files() -> Vec<ClaudeFile> {
     let stem = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let mut out = Vec::new();
     for root in std::iter::once(paths::get().claude_projects.clone()).chain(paths::in_profiles("claude/projects")) {

@@ -29,6 +29,7 @@ import { esc } from '../lib/format';
 import { t } from '../lib/i18n';
 import { itemText, markdown } from '../lib/markdown';
 import { optionCost, optionName } from '../lib/speech';
+import { agendaHtml, dueHtml, plannedHtml } from './agenda';
 import { fillImages, imagesHtml } from './images';
 import { initSplit } from './split';
 
@@ -112,6 +113,8 @@ export function pinHtml(m: ChatMessage, waiting: readonly number[], folded: bool
 /** `pinned`: the message that is above, not to show it twice. */
 export function messageHtml(m: ChatMessage, pinned = 0): string {
   const n = t.chat;
+  // Nobody wrote it: its time came.
+  if (m.role === 'user' && m.planned) return `<div class="msg came">${esc(`${t.agenda.came} · ${m.text}`)}</div>`;
   if (m.role === 'user') {
     const quote = m.quote ? `<blockquote>${itemText(m.quote)}</blockquote>` : ''; // one line for each
     return `<div class="msg user md">${quote}${imagesHtml(m.images ?? [])}${markdown(m.text)}</div>`;
@@ -124,6 +127,7 @@ export function messageHtml(m: ChatMessage, pinned = 0): string {
     return `<div class="msg error">${esc(m.text)}${buttons ? `<div class="row">${buttons}</div>` : ''}</div>`;
   }
   const rows = [
+    ...(m.agenda ?? []).map(plannedHtml),
     ...m.changes.map(changeHtml),
     ...m.known.map(
       (k) =>
@@ -242,6 +246,10 @@ export function initConversation(host: ChatHost) {
   let setup = false;
   /** What is on the page: it is repainted only when it changes, not to lose what is being used. */
   let painted = '';
+  /** The list of what is planned is open. */
+  let planOpen = false;
+  /** The reminders that have been shown. */
+  let rang: readonly number[] = [];
   /** What is being asked for, since when it is seen and on which side. */
   let permit = { id: -1, at: 0, raw: false };
 
@@ -357,6 +365,18 @@ export function initConversation(host: ChatHost) {
     document.getElementById('q')?.focus();
   }
 
+  function renderAgenda(v: ChatView): void {
+    if (!v.agenda.length) planOpen = false;
+    el('plan').hidden = !v.agenda.length;
+    el('plan').setAttribute('aria-expanded', String(planOpen));
+    const box = el('agenda');
+    box.hidden = !planOpen;
+    const at = box.querySelector('ul')?.scrollTop ?? 0;
+    box.innerHTML = planOpen ? agendaHtml(v.agenda) : '';
+    const ul = box.querySelector('ul');
+    if (ul) ul.scrollTop = at;
+  }
+
   function render(toEnd = false): void {
     if (!V) return;
     const v = V;
@@ -369,9 +389,10 @@ export function initConversation(host: ChatHost) {
     const ask = asking();
     const need = !v.speech.using && (setup || v.waiting > 0) ? setupHtml(v) : '';
     const asks = v.permit ? permitHtml(v.permit, permit.raw, AGENT_NAMES[host.by().agent], host.shorten) : '';
+    renderAgenda(v);
     const html =
-      v.messages.length || ask.length || v.busy || need
-        ? `${v.messages.map((m) => messageHtml(m, v.pin?.id)).join('')}<div id="live"${v.busy ? '' : ' hidden'}></div>${asks}${need}${ask.length ? questionsHtml(ask, drafts) : ''}`
+      v.messages.length || ask.length || v.busy || need || v.due.length
+        ? `${v.messages.map((m) => messageHtml(m, v.pin?.id)).join('')}<div id="live"${v.busy ? '' : ' hidden'}></div>${dueHtml(v.due)}${asks}${need}${ask.length ? questionsHtml(ask, drafts) : ''}`
         : blankHtml(v);
     keepEnd(() => {
       renderAbove();
@@ -398,7 +419,9 @@ export function initConversation(host: ChatHost) {
     host.areas(v.areas);
     if (v.speech.using) setup = false;
     for (const id of drafts.keys()) if (!v.doubts.some((d) => d.id === id)) drafts.delete(id);
-    render(toEnd || added || !!wants || asking().length > asked);
+    const rings = v.due.some((d) => !rang.includes(d.id));
+    rang = v.due.map((d) => d.id);
+    render(toEnd || added || rings || !!wants || asking().length > asked);
     // An answer that does not fit is read from its start, not from its end.
     const last = list.querySelector('.msg.agent:nth-last-child(1 of .msg)');
     if (added && last && !asking().length && last.clientHeight > list.clientHeight) last.scrollIntoView({ block: 'start' });
@@ -454,6 +477,9 @@ export function initConversation(host: ChatHost) {
     } else if (ds.allow) {
       const id = Number(b.closest<HTMLElement>('[data-permit]')?.dataset.permit);
       if (Date.now() - permit.at >= TOO_SOON) void run(commands.chatPermit(id, ds.allow as PermitAnswer), true);
+    } else if (ds.seen !== undefined) {
+      const id = Number(b.closest<HTMLElement>('[data-due]')?.dataset.due);
+      void run(commands.agendaSeen(id, ds.seen ? Number(ds.seen) : null));
     } else if (ds.settings !== undefined) settings();
     else if (ds.zoom !== undefined) b.classList.toggle('big');
     else if (ds.forget !== undefined) {
@@ -504,6 +530,14 @@ export function initConversation(host: ChatHost) {
       .then((paths) => (paths.length ? listen(paths) : false))
       .catch(fail);
   });
+  el('plan').addEventListener('click', () => {
+    planOpen = !planOpen;
+    render();
+  });
+  el('agenda').addEventListener('click', (e) => {
+    const id = (e.target as Element).closest<HTMLElement>('[data-unplan]')?.dataset.unplan;
+    if (id) void run(commands.agendaRemove(Number(id)));
+  });
   el('end').addEventListener('click', () => void run(commands.chatFinish(), true));
   void events.chat.listen(({ payload }) => take(payload));
   void events.chatLive.listen(({ payload: { partial, step } }) => {
@@ -533,6 +567,20 @@ export function initConversation(host: ChatHost) {
       );
       if (sent && replying === to) reply(null);
       return sent;
+    },
+    /** Whether what is said can be turned into text; if not, it shows how to get it. */
+    hears(): boolean {
+      if (V?.speech.using) return true;
+      setup = true;
+      render(true);
+      return false;
+    },
+    /** Closes the list of what is planned; `false` if it was not open. */
+    closeAgenda(): boolean {
+      const had = planOpen;
+      planOpen = false;
+      if (had) render();
+      return had;
     },
     /** Stops replying to what was chosen; `false` if there was nothing. */
     dropReply(): boolean {

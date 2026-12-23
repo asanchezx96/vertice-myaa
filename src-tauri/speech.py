@@ -2,6 +2,7 @@
 # chooses the model and where it runs). Prints one JSON object per line.
 #   python -I speech.py fetch <model>
 #   python -I speech.py <audio> <model> <cuda|cpu> <language> <names the recording may mention>
+# With "-" as <audio>, its path comes in a line of stdin once the model is loaded.
 import glob
 import json
 import os
@@ -29,7 +30,7 @@ if sys.argv[1] == "fetch":
     sys.exit()
 
 path, name, device, lang, names = sys.argv[1:6]
-audio = decode_audio(path)
+audio = None if path == "-" else decode_audio(path)
 
 
 def again(model, s):
@@ -41,10 +42,16 @@ def again(model, s):
 
 
 def run(gpu):
+    global audio
     if gpu:
         model = WhisperModel(name, device="cuda", compute_type="int8_float16")
     else:
         model = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=max(4, (os.cpu_count() or 8) * 6 // 10))
+    if audio is None:
+        given = sys.stdin.buffer.readline().decode("utf-8").strip()
+        if not given:  # there was nothing to listen to, or the app was closed
+            sys.exit()
+        audio = decode_audio(given)
     say(ready=True)
     segments, info = BatchedInferencePipeline(model).transcribe(
         audio, language=lang, batch_size=8 if gpu else 4, beam_size=5 if gpu else 1, hotwords=names or None

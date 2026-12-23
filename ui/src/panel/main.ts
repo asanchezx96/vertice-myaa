@@ -584,6 +584,8 @@ const SWITCHES: Record<string, (on: boolean) => Promise<AppState>> = {
   widget: commands.setWidget,
   notify: commands.setNotify,
   weekly: commands.setWeekly,
+  nagents: commands.setNotifyAgents,
+  nprojects: commands.setNotifyProjects,
 };
 document.addEventListener('change', (e) => {
   const el = e.target as HTMLInputElement;

@@ -443,6 +443,20 @@ body {
     display: none;
   }
 }
+#chat {
+  position: relative;
+}
+#chat.due::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  margin-top: -11px;
+  border-radius: 50%;
+  background: #e87238;
+}
 #chat:hover,
 #ptoggle:hover,
 #w.open #ptoggle {

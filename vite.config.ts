@@ -21,6 +21,7 @@ export default defineConfig({
         widget: resolve(ui, 'widget.html'),
         launcher: resolve(ui, 'launcher.html'),
         chat: resolve(ui, 'chat.html'),
+        quick: resolve(ui, 'quick.html'),
       },
     },
   },

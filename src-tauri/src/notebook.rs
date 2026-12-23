@@ -141,7 +141,7 @@ fn is_guide(n: &Note) -> bool {
         .any(|k| name.split(|c: char| !(c.is_alphanumeric() || c == '-')).any(|w| w.starts_with(k)))
 }
 
-fn clip(s: &str, max: usize) -> &str {
+pub fn clip(s: &str, max: usize) -> &str {
     match s.char_indices().map(|(i, _)| i).take_while(|&i| i <= max).last() {
         Some(i) if s.len() > max => &s[..i],
         _ => s,

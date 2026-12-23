@@ -4,7 +4,7 @@
 //!
 //! Everything goes in its own folder (%LOCALAPPDATA%\<app>\speech): a Python environment and
 //! the models, except those already in the usual place of Hugging Face, which are used from there.
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, OnceLock};
@@ -192,6 +192,8 @@ struct State {
 pub struct Speech {
     dir: PathBuf,
     state: Mutex<State>,
+    /// Loading the model while the user dictates, to be given what they said.
+    ready: Mutex<Option<Child>>,
 }
 
 pub struct Piece {
@@ -246,7 +248,7 @@ fn python_paths(out: &str) -> Vec<PathBuf> {
 
 impl Speech {
     pub fn new(app_local_dir: &Path) -> Self {
-        Speech { dir: app_local_dir.join("speech"), state: Default::default() }
+        Speech { dir: app_local_dir.join("speech"), state: Default::default(), ready: Default::default() }
     }
 
     fn env_python(&self) -> PathBuf {
@@ -450,21 +452,62 @@ impl Speech {
     /// Turns a recording into text. `names`: how the names it may mention are written.
     /// `progress` gets how much is done, from 0 to 1; `started`, the process, to be able to stop it.
     pub fn transcribe(&self, audio: &Path, names: &str, started: &dyn Fn(u32), progress: &dyn Fn(f64)) -> Result<Transcript> {
-        let mut saved = self.saved();
+        self.hear(self.begin(&audio.display().to_string(), names)?, started, progress)
+    }
+
+    /// Loads the model while the user speaks: it takes longer than turning a message into text.
+    pub fn prepare(&self, names: &str) -> Result<()> {
+        self.forget();
+        *lock(&self.ready) = Some(self.begin("-", names)?);
+        Ok(())
+    }
+
+    /// The user is not dictating after all.
+    pub fn forget(&self) {
+        if let Some(mut child) = lock(&self.ready).take() {
+            kill_tree(child.id());
+            let _ = child.wait();
+        }
+    }
+
+    /// Turns what the user dictated into text, with what was prepared if it is still there.
+    pub fn dictated(&self, audio: &Path, names: &str) -> Result<Transcript> {
+        let prepared = lock(&self.ready).take().and_then(|mut child| {
+            let given = child.stdin.take().is_some_and(|mut i| writeln!(i, "{}", audio.display()).is_ok());
+            if !given {
+                let _ = child.wait();
+            }
+            given.then_some(child)
+        });
+        match prepared {
+            // Whatever went wrong while it was loading may go right on its own.
+            Some(child) => self.hear(child, &|_| {}, &|_| {}).or_else(|_| self.transcribe(audio, names, &|_| {}, &|_| {})),
+            None => self.transcribe(audio, names, &|_| {}, &|_| {}),
+        }
+    }
+
+    /// Starts to transcribe `audio`; "-" if it is still to be known.
+    fn begin(&self, audio: &str, names: &str) -> Result<Child> {
+        let saved = self.saved();
         let Some(k) = KINDS.iter().find(|k| k.id == saved.option) else {
             crate::bail!("{}", tr("Nothing is installed to transcribe audio", "No hay nada instalado para transcribir audio"));
         };
-        let mut begun = std::time::Instant::now();
         let mut cmd = self.script(&self.hub_for(k.model), true)?;
         cmd.arg(audio).args([k.model, if k.gpu { "cuda" } else { "cpu" }, lang(), names]);
-        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd.stdin(if audio == "-" { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             // CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS: it takes most of the processor.
             cmd.creation_flags(0x0800_0000 | 0x0000_4000);
         }
-        let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+        Ok(cmd.spawn().map_err(|e| e.to_string())?)
+    }
+
+    /// Follows it until it ends.
+    fn hear(&self, mut child: Child, started: &dyn Fn(u32), progress: &dyn Fn(f64)) -> Result<Transcript> {
+        let mut saved = self.saved();
+        let mut begun = std::time::Instant::now();
         started(child.id());
         let stdout = child.stdout.take();
         let errors = {

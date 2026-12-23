@@ -28,6 +28,31 @@ pub fn place_window(window: *mut core::ffi::c_void, x: i32, y: i32, w: i32, h: i
     }
 }
 
+/// The title of the window the user has in front.
+pub fn front_title() -> String {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW};
+    let mut buf = [0u16; 512];
+    // SAFETY: the length is the one of the buffer; with no window it writes nothing.
+    let n = unsafe { GetWindowTextW(GetForegroundWindow(), buf.as_mut_ptr(), buf.len() as i32) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+/// How long it has been since the user touched the keyboard or the mouse.
+pub fn idle() -> std::time::Duration {
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut i = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    // SAFETY: the structure carries its own size, as the call asks.
+    let ms = unsafe {
+        if GetLastInputInfo(&mut i) == 0 {
+            0
+        } else {
+            GetTickCount().wrapping_sub(i.dwTime)
+        }
+    };
+    std::time::Duration::from_millis(u64::from(ms))
+}
+
 // ---------------- processes ----------------
 
 pub fn process_alive(pid: u32) -> bool {

@@ -270,7 +270,12 @@ pub fn run(app: &AppHandle) -> Vec<DiagItem> {
     let hk = lock(&HOTKEY_ERRORS).clone();
     let hk_name = tr("Keyboard shortcuts", "Atajos de teclado");
     out.push(if hk.is_empty() {
-        item(Level::Ok, hk_name, format!("{} · {}", crate::engine::HOTKEY_LABEL, crate::engine::LAUNCHER_HOTKEY_LABEL).replace("Control", "Ctrl"), "")
+        item(
+            Level::Ok,
+            hk_name,
+            format!("{} · {} · {}", crate::engine::HOTKEY_LABEL, crate::engine::LAUNCHER_HOTKEY_LABEL, crate::engine::QUICK_HOTKEY_LABEL).replace("Control", "Ctrl"),
+            "",
+        )
     } else {
         item(
             Level::Warn,

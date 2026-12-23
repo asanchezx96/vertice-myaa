@@ -53,6 +53,7 @@ Vértice usa **Tauri 2**, con un backend en Rust y una interfaz TypeScript compi
 |---|---|
 | **Ctrl+Alt+U** | Abrir/ocultar el panel. Si otro programa ya lo usa, la app funciona igual desde la bandeja. |
 | **Ctrl+Alt+P** | Lanzador de proyectos (abajo). |
+| **Ctrl+Alt+J** | [Nota rápida](#nota-rápida-ctrlaltj): escribirle al chat sin abrirlo. |
 
 ### Lanzador de proyectos (Ctrl+Alt+P)
 
@@ -84,6 +85,7 @@ El botón **💬** del widget abre una ventana pequeña con una sola conversaci�
 - **Quién responde**: se elige abajo, el agente junto con su modelo. Cada mensaje puede ir a uno distinto, porque la conversación se envía con él. Se pueden usar Claude Code, Codex y Gemini (Antigravity), si están instalados: Vértice usa la línea de comandos de cada uno o, si no la hay, la que traen las extensiones de Claude Code y Codex para VS Code.
 - **Configuración**: el resto está en la app, en **Ajustes › Chat**: la cuenta que responde, la carpeta de las notas y la transcripción de grabaciones.
 - **Imágenes**: pégalas con **Ctrl+V** (hasta 6 por mensaje), con texto o sin él. En la conversación, un clic las amplía. Una imagen no se guarda en las notas: se guarda lo que dice.
+- **Dictar**: el botón del micrófono escribe en el mensaje lo que digas; otro clic termina y **Esc** lo descarta. Se transcribe en tu equipo, con lo mismo que las [grabaciones](#grabaciones), que hay que instalar una vez. Un dictado dura como mucho cinco minutos.
 - **Nombres de proyectos**: basta con mencionarlos. **@** los busca por parte del nombre.
 - **Sin esperar**: puedes seguir escribiendo mientras responde; lo nuevo espera su turno.
 - **Ventana**: se mueve junto con el widget. Si la arrastras a otro sitio, lo sigue desde ahí; al cerrarla y abrirla vuelve a su lado. **Minimizar** (o **Esc**, o el **💬** del widget) la quita de en medio tal como está, con lo que tuvieras escrito, y el **💬** la trae de vuelta; **cerrarla** descarta lo que no hayas enviado. En los dos casos, una respuesta en curso continúa. **+** vacía la conversación.
@@ -98,6 +100,38 @@ El botón **💬** del widget abre una ventana pequeña con una sola conversaci�
 - **Teclas**: **Enter** envía, **Mayús+Enter** baja de línea y **Esc** minimiza (antes, cierra la nota abierta o quita las líneas elegidas).
 
 El botón se puede quitar en **Ajustes › Widget flotante**.
+
+#### Recordatorios y tareas programadas
+
+Se piden con tus palabras, y la respuesta enseña lo que quedó programado, con su día y su hora.
+
+| Le dices | Qué pasa |
+|---|---|
+| «Recuérdame mañana a las 15:00 que tengo que llamar a Ana» | A esa hora sale un aviso de Windows que se queda en pantalla hasta que lo atiendas, con **Hecho**, **En 10 min** y **En 1 hora**. |
+| «Recuérdame cada lunes a las 9 enviar el informe» | Igual, y se repite. Puede ser cada día, ciertos días de la semana o cada mes. |
+| «Cada viernes a las 17:00 dime qué proyectos tienen cambios sin subir» | A esa hora lo hace el agente por su cuenta, y te llega un aviso con lo principal; la respuesta completa queda en el chat. |
+| «¿Qué tengo programado?», «el de Ana pásalo a las 17:00», «quita lo de los lunes» | Te lo dice, lo cambia o lo quita. |
+
+- **Lo pendiente**: un recordatorio que ya sonó se queda arriba en el chat, y con un punto en el **💬** del widget, hasta que pulses **Hecho** o lo pospongas (10 minutos, 1 hora o mañana a la misma hora).
+- **El reloj de arriba**, en el chat, enseña todo lo programado y permite quitarlo. Aparece cuando hay algo.
+- **Si el equipo estaba apagado** o Vértice cerrado a esa hora, te avisa en cuanto arranca. Lo que se repite suena una sola vez, aunque se haya pasado varias.
+- **Las tareas programadas solo leen**, elijas el modo que elijas: nadie estaría delante para dar permiso. Cada una gasta de los límites de la cuenta, como un mensaje, y la hace el último agente que usaste en el chat.
+- **Deshacer**, en la respuesta, quita lo que se programó.
+
+En **Ajustes › Chat › Por su cuenta** hay dos ya preparadas, apagadas de inicio, con el día y la hora que elijas:
+
+- **Resumen de la mañana**: lo que hay para hoy en tus notas, lo atrasado, los recordatorios del día y los proyectos que quedaron a medias. Si a esa hora el equipo estaba apagado, llega al encenderlo, salvo que hayan pasado más de seis horas.
+- **Qué hice esta semana**: lo mismo que se cuenta abajo, cada semana.
+
+#### Qué hiciste
+
+Pregunta «¿qué hice hoy?», «¿qué hice esta semana?» o «hazme el reporte del mes pasado de la empresa tal». Lo cuenta por empresa y proyecto con tus commits (los que llevan tu correo de git), lo que les pediste a Claude Code y a Codex y lo que anotaste.
+
+El **tiempo es una estimación**: suma los ratos entre un mensaje o un commit y el siguiente, sin contar las pausas de más de 15 minutos. No sabe de reuniones ni de lo que hiciste fuera del editor.
+
+#### Nota rápida (Ctrl+Alt+J)
+
+Desde cualquier programa abre una línea para escribirle al chat sin abrirlo: algo que anotar, un recordatorio o una pregunta. **Enter** lo envía y la línea se cierra; el resultado llega con un aviso y queda en el chat. Responde el agente que tengas elegido en él y con su mismo modo, pero sobre todos tus proyectos y notas, aunque el chat esté limitado a una empresa.
 
 #### Notas
 
@@ -114,7 +148,7 @@ Lo que haya que guardar va a su lugar en tus notas, y la respuesta dice a cuál.
 
 #### Grabaciones
 
-El botón del micrófono, o soltar archivos de audio o video en la ventana, pasa una grabación a texto y acomoda lo que dice. La transcripción y un resumen quedan en la carpeta *Reuniones*, con el día de la grabación (el de su nombre o su carpeta y, si no lo dice, el del archivo).
+El botón de la onda de sonido, o soltar archivos de audio o video en la ventana, pasa una grabación a texto y acomoda lo que dice. La transcripción y un resumen quedan en la carpeta *Reuniones*, con el día de la grabación (el de su nombre o su carpeta y, si no lo dice, el del archivo).
 
 Se transcribe en tu propio equipo. La primera vez hay que instalar con qué hacerlo, en **Ajustes › Chat**: Vértice mira el procesador, la memoria, la tarjeta gráfica y el espacio libre, y recomienda una opción. Las grabaciones que sueltes antes de instalarla esperan y se transcriben al terminar.
 
@@ -129,15 +163,19 @@ También se lo puedes preguntar al agente: «¿qué me conviene para transcribir
 
 ### Notificaciones
 
-Todas se activan o desactivan en **Ajustes**.
+Se activan o desactivan en **Ajustes**, salvo los recordatorios y las respuestas del chat, que salen porque los pediste.
 
 | Aviso | Cuándo sale |
 |---|---|
 | **Alertas de límite** (activadas por defecto) | Cuando el límite de 5 h o el semanal de una cuenta pasa del 80 % y del 95 % (con la proyección si la hay), y cuando ese límite se reinicia. Una vez por periodo, también tras reiniciar la app. |
 | **Úsalo o piérdelo** | Cuando a un límite semanal le quedan menos de 6 h para reiniciarse y has usado como mucho el 60 %. Una vez por semana y cuenta. |
 | **Resumen semanal** | El lunes desde las 8:00 (o la primera vez que se abre la app esa semana): tokens y costo estimado de la semana anterior por herramienta, cambio frente a la semana previa y proyecto principal. |
+| **Agentes que terminan o te esperan** (activado por defecto) | Cuando Claude Code o Codex acaban un trabajo de más de un minuto, te preguntan algo o esperan tu permiso, en VS Code o en una terminal. No sale si tienes delante la ventana de ese proyecto. Antigravity no se detecta. |
+| **Proyectos a medias** (activado por defecto) | De lunes a viernes, desde las 9:00: cambios sin confirmar o sin subir desde hace más de dos días, una vez por semana cada proyecto. Y cuando fallan las revisiones de GitHub de algo que acabas de subir, si tienes instalado y conectado su programa [`gh`](https://cli.github.com); el aviso abre la revisión. |
+| **Recordatorios** | A la hora que pediste, con botones para marcarlos o posponerlos. |
+| **Chat** | Cuando una respuesta termina, o pide permiso, y el chat no está a la vista. También con el resultado de una tarea programada. |
 
-**Notificaciones con destino**: al hacer clic en un aviso mientras está en pantalla se abre el panel en la sección que toca (límites → Inicio, resumen semanal → Actividad, sesión → Cuentas). Windows no avisa a la app de los clics hechos después desde el Centro de notificaciones.
+**Notificaciones con destino**: al hacer clic en un aviso mientras está en pantalla se abre el panel en la sección que toca (límites → Inicio, resumen semanal → Actividad, sesión → Cuentas, agentes → Agentes, proyectos → Proyectos) o el chat, si es suyo. Windows no avisa a la app de los clics hechos después desde el Centro de notificaciones.
 
 ## Secciones del panel
 
@@ -218,8 +256,8 @@ Entre las conversaciones de Claude Code y Codex activas en las últimas seis hor
 ### Ajustes
 
 - **Idioma** (English / Español), iniciar con Windows, widget, tema.
-- Alertas de límite y resumen semanal.
-- **Chat**: agente, modelo y cuenta que responden, carpeta de las notas y transcripción de grabaciones.
+- Alertas de límite, resumen semanal, y avisos de agentes y de proyectos.
+- **Chat**: agente, modelo y cuenta que responden, carpeta de las notas, transcripción de grabaciones y dictados, y lo que hace por su cuenta (resumen de la mañana y de la semana).
 - Menú del Explorador, accesos del menú Inicio, atajos de teclado.
 - Copia en la nube.
 - **Comprobación del sistema** («Comprobar ahora»): VS Code, Claude Code y Codex instalados, PowerShell, la instalación de Vértice y su extensión de VS Code (con botón **Instalar** / **Actualizar**), carpeta de datos, historiales, Antigravity, sesión de cada cuenta, inicio con Windows, menú del Explorador, atajos y antigüedad de la tabla de precios, con cómo arreglar lo que falle.

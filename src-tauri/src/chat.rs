@@ -13,6 +13,11 @@
 //!
 //! An answer with things to go through stays in view when the user replies to it, and its lines
 //! change where they are as they are talked about (pinned.rs).
+//!
+//! What the user wants to be reminded of, or to have looked at later, goes to the agenda
+//! (agenda.rs). At its time a planned task is asked here by itself: it only reads, and its answer
+//! stays in the conversation. When an answer arrives and the chat is not on the screen, a notice
+//! tells it.
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -21,11 +26,13 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Instant;
 
 use base64::Engine;
-use chrono::{Duration, NaiveDate};
+use chrono::{Datelike, Duration, NaiveDate};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
+use crate::activity;
+use crate::agenda::{self, Agenda, AgendaChange, AgendaDid, AgendaDue, AgendaItem, AgendaKind};
 use crate::cli::{self, hidden, kill_tree, ChatAgent, ChatStep, Live, Place, StepKind};
 use crate::context;
 use crate::engine::{lock, Core};
@@ -35,6 +42,7 @@ use crate::i18n::{es, tr};
 use crate::notebook::{self, Note};
 use crate::permit::{self, ChatMode, ChatPermit, PermitAnswer};
 use crate::pinned::{self, Arranged, ChatLine, LineMark, LineState};
+use crate::repos;
 use crate::speech::{is_audio, Speech, SpeechView};
 use crate::util::{now_ms, write_atomic, Result};
 
@@ -49,6 +57,8 @@ const BEFORE_MAX: usize = 14_000;
 /// Images of one message, and the size of each.
 const MAX_IMAGES: usize = 6;
 const IMAGE_MAX: usize = 10 << 20;
+/// What is said to the microphone: a few minutes take a small part of it.
+const DICTATED_MAX: usize = 20 << 20;
 /// Changes that can be undone.
 const MAX_UNDO: usize = 25;
 /// The page is told about new text at most this often.
@@ -108,6 +118,12 @@ pub struct ChatMessage {
     /// Its text with the lines where they go now, if any has moved. Only for the page.
     #[serde(default)]
     pub now: Option<Arranged>,
+    /// What it did in the agenda.
+    #[serde(default)]
+    pub agenda: Vec<AgendaChange>,
+    /// Nobody wrote it: it was in the agenda and its time came.
+    #[serde(default)]
+    pub planned: Option<AgendaKind>,
 }
 
 /// The answer that stays in view.
@@ -153,6 +169,10 @@ pub struct ChatView {
     /// Something was filed since the user last finished.
     pub open: bool,
     pub speech: SpeechView,
+    /// What is planned, the first one first.
+    pub agenda: Vec<AgendaItem>,
+    /// The reminders that have rung and are still to be done.
+    pub due: Vec<AgendaDue>,
 }
 
 /// A note, to read it and change it in the chat window.
@@ -213,6 +233,8 @@ enum Work {
     /// What the user answered to the questions, each with its note.
     Answers(Vec<(ChatDoubt, String)>),
     Audio(PathBuf),
+    /// From the agenda, with what the user asked for if it is not one of the summaries.
+    Planned(AgendaKind, String),
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -247,6 +269,9 @@ struct Undo {
     /// Day of the notes, whose record says it was undone.
     day: String,
     files: Vec<Touched>,
+    /// What it changed in the agenda, as it was.
+    #[serde(default)]
+    agenda: Vec<agenda::Before>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -311,7 +336,8 @@ const RULES: &str = r#"How to answer the message at the end.
 Work out by yourself what it is; one message may be several things, each treated in its own way. Never ask whether it is a note or a question, or which project it is about, when the message, the conversation, the notes or the list of projects tell it.
 A message that goes on from the ones before keeps their limits: if they had asked for one company, one project or one day only, so does "now number them".
 - Something they want to know: answer it in Markdown, short and direct, in the language of the user. About a project, look at its files before answering: go straight to the ones that matter with its map, if it is above, and name them by their path inside the project. The folders you have are the ones in <projects>, with all that is inside them. When answering needs the files of a project or repository that is not there, neither in the list nor, after looking for a folder with its name (**/name/**), inside the ones listed, say in one line, in the language of the user, that it is not assigned to Vértice ("X no está asignado a Vértice"), and nothing else about it: not that you have no access to their folders, nor that it is not on their computer, which you cannot know. What the notes say of it you still answer. About the notes (what is left to do, what was agreed, what there is for a day), the notes above are enough. About the agents, what is said of them above. About something recent, search the web. The rest, from what you know. Things to go through one by one (tasks, faults, options) go in a numbered list that does not start again in each section, without explaining it: they will reply by number. When the message is about points of a list you already gave (they quote them with their number, "11. ...", or say it), those numbers stay: answer each point under its own, in bold at the start ("**11.** ..."), and never number them again from 1. What has to be told apart inside one goes in bullets that start with its number ("- 11.1 ...", "- 11.2 ..."). The numbers are of the answer: they are not filed. A note is named as [[its name]], which opens it.
-- Something to keep (a task, a reminder, an idea, a requirement, a fault, an agreement, something that was done or has changed): file it as said below. Use no tool for it: all you need is here. {asked}
+- Something to keep (a task, an idea, a requirement, a fault, an agreement, something that was done or has changed): file it as said below. Use no tool for it: all you need is here. {asked}
+- Something to be told at a certain time, or for you to look at or tell later or every so often: it goes to the agenda, as said at the end of these rules, and not to the notes.
 
 To file, end the answer with one block and nothing after it:
 <notes>{"changes":[
@@ -341,6 +367,29 @@ How to fill the block:
 /// What to do when they ask for something to be done, in each case.
 const ASKED_READ: &str = "If they ask you to change a project or run something yourself, file it as a task and say in one line that it is noted, not done: in the mode chosen at the bottom of the window you can only read, and with another one it could be done from here.";
 const ASKED_ACT: &str = "If they ask you to do it yourself, now, do it as said below and do not file it.";
+
+/// How what is for later gets to the agenda. It works without a folder for the notes.
+const AGENDA: &str = r#"The agenda, the one in <agenda>, is for what has to happen at a time: a reminder rings on this computer with a notice, and what is planned for you is asked to you then, by itself, and its answer shown in the chat. Use it when the user asks to be reminded or told something ("remind me tomorrow at 15:00 that..."), or asks for something to be looked at or told later or every so often ("every Friday at 17:00 tell me which projects have changes not pushed", "a summary every morning"). Add "agenda" to the block, alone or with the rest:
+<notes>{"agenda":[
+  {"op":"add","kind":"remind","text":"Call Ana about the invoice","at":"YYYY-MM-DDTHH:MM","every":"once"},
+  {"op":"add","kind":"do","text":"Tell me which projects have changes that are not pushed","at":"YYYY-MM-DDTHH:MM","every":"week","days":[5]},
+  {"op":"change","n":2,"at":"YYYY-MM-DDTHH:MM"},
+  {"op":"remove","n":3}]}</notes>
+- "kind": "remind" only tells them "text", short, in their language, without the day or the hour. "do" is for what you have to find out or write then: "text" is the whole request, understandable by itself. "morning" is the summary of their day (what there is for today, what is overdue, the reminders) and "report" that of what they did in the week: when that is what they want every so often, use these, without "text".
+- "at": the first time, by the clock of this computer, always after now. "In 20 minutes" counts from now. A day without an hour is at 09:00 or, if it has gone by today, one hour from now. An hour that may be of the morning or of the afternoon ("at 3") is the one that makes sense for what it is, after now. "every": "once", "day", "week" with its "days" (1 is Monday and 7 Sunday; Monday to Friday is [1,2,3,4,5]) or "month".
+- "change" and "remove" take the number it has in <agenda>; of a change, say only what is different. One that has rung and is still to be done has no number: they mark it as done in the chat.
+- Do it without asking when the day and the hour are clear or can be told by these rules. The app shows what was planned, with its day and hour, so do not repeat it. Never say that something is planned without the block.
+- A task with a day, without asking to be told, goes to the notes as always; what they ask to be reminded of goes only to the agenda, unless they want it in both. If they ask what they have for a day, count what is in <agenda> too."#;
+
+/// To choose the notes that go with what is planned: the ones with what there is to do.
+const PLANNED_ABOUT: &str = "tasks pending today tomorrow week overdue urgent agenda plan tareas pendientes hoy mañana semana atrasado vencido urgente agenda plan";
+
+/// Before what was planned: there is nobody to talk to.
+const PLANNED: &str = r#"The message at the end was planned by the user some time ago and its time has come: it is asked by itself, with nobody in front. Do what it says now, whatever it says about when. Ask nothing, offer nothing and put nothing in "agenda" nor in "doubts"; you can only read. Begin with what matters most, in one line of 120 characters at most and without a title: it is what the notice on the screen shows. If there is nothing to tell, say it in one line."#;
+
+const MORNING: &str = r#"The summary of the morning. What there is for today in the notes (the tasks that are of today, and those that carry its date), what is overdue, with its date, the reminders of today in <agenda> and, of <repositories>, only what was left halfway for days or fails. In short lists by company or project, the most urgent first, each thing in one line. Leave out what is done and what is for another day. No greeting and no advice. File nothing."#;
+
+const REPORT: &str = r#"The report of what the user did this week, with what is in <activity>: by company and, inside, by project, two to four lines each with what was achieved, in words that whoever pays for it understands, not a list of commits. Say of each company its estimated time and, once, that it is an estimate. At the end, in one line, what was left halfway if it can be told. File nothing."#;
 
 const FROM_AUDIO: &str = r#"This time there is only something to file: the transcript of a recording, made by a program. It does not say who speaks and some words are wrong, above all names. Take out what is worth keeping: agreements, tasks (with who has to do them, if it is said), ideas and requirements by project, dates. Leave out small talk and what was only being thought aloud. Put nothing that is not in the transcript. Names you are not sure of go in "doubts", 6 at most.
 Also add "summary" to the block: Markdown in the language of the recording, 40 lines at most, with what was talked about, what was agreed, the tasks and who has them, and what was left to confirm."#;
@@ -375,6 +424,12 @@ struct Prompt<'a> {
     act: &'a str,
     /// Where the images are, if any is spoken of.
     images: Option<&'a Path>,
+    /// What is planned (`agenda::told`).
+    agenda: &'a str,
+    /// It comes from the agenda.
+    planned: bool,
+    /// Now, "14:32".
+    clock: &'a str,
     /// Day of what there is to file, if it is not today.
     day: Option<NaiveDate>,
     today: NaiveDate,
@@ -463,6 +518,9 @@ impl Prompt<'_> {
         }
         s += &format!("\n<projects>\n{projects}</projects>\n{}", self.context);
         s += &format!("<computer note=\"for when they ask what suits them to transcribe recordings, which is installed in Settings, Chat\">\n{}</computer>\n", self.machine);
+        if !self.audio {
+            s += &format!("<agenda>\n{}</agenda>\n", if self.agenda.is_empty() { "(Nothing is planned.)\n" } else { self.agenda });
+        }
         if !self.in_view.is_empty() {
             s += &format!("<in_view>\n{}</in_view>\n", self.in_view);
         }
@@ -480,6 +538,10 @@ impl Prompt<'_> {
                 .replace("{rules}", rules_note())
                 .replace("{date_format}", if es() { "DD-MM-YYYY" } else { "YYYY-MM-DD" })
         );
+        // What is planned plans nothing, and a recording is of another time.
+        if !self.planned && !self.audio {
+            s += &format!("\n{AGENDA}\n");
+        }
         if !self.act.is_empty() {
             s += &format!("\n{}\n", self.act);
         }
@@ -505,7 +567,10 @@ impl Prompt<'_> {
         let named = |d: NaiveDate| format!("{} {}", weekday(d), shown(d));
         let from = self.day.unwrap_or(self.today);
         let after: Vec<String> = (1..8).map(|n| named(from + Duration::days(n))).collect();
-        s += &format!("\nToday is {}.", named(self.today));
+        if self.planned {
+            s += &format!("\n{PLANNED}\n");
+        }
+        s += &format!("\nToday is {} and it is {}.", named(self.today), self.clock);
         if let Some(day) = self.day.filter(|d| *d != self.today) {
             s += &format!(" What there is to file is of {}: \"tomorrow\" and the like count from it.", named(day));
         }
@@ -601,6 +666,8 @@ impl Saved {
             images: Vec::new(),
             marks: Vec::new(),
             now: None,
+            agenda: Vec::new(),
+            planned: None,
         });
         while self.messages.len() > MAX_MESSAGES {
             // The one in view stays.
@@ -642,9 +709,10 @@ impl Saved {
         }
     }
 
-    /// What message `id` did can be undone: what it wrote in the notes and the lines it changed.
-    fn can_undo(&mut self, id: i64, day: NaiveDate, files: Vec<Touched>) {
-        self.undo.push(Undo { id, day: day.to_string(), files });
+    /// What message `id` did can be undone: what it wrote in the notes, the lines it changed and
+    /// what it planned.
+    fn can_undo(&mut self, id: i64, day: NaiveDate, files: Vec<Touched>, agenda: Vec<agenda::Before>) {
+        self.undo.push(Undo { id, day: day.to_string(), files, agenda });
         self.messages.iter_mut().filter(|m| m.id == id).for_each(|m| m.can_undo = true);
         while self.undo.len() > MAX_UNDO {
             let old = self.undo.remove(0).id;
@@ -676,7 +744,8 @@ impl Saved {
                         _ if m.id == in_view => "You: (what is in <in_view>)\n".into(),
                         text => format!("You: {}\n", cut(text, 2500)),
                     };
-                    m.changes.iter().fold(said, |s, c| s + &format!("Filed in {}: {}\n", c.file, cut(&c.text, 300)))
+                    let said = m.changes.iter().fold(said, |s, c| s + &format!("Filed in {}: {}\n", c.file, cut(&c.text, 300)));
+                    m.agenda.iter().fold(said, |s, c| s + &format!("In the agenda, {:?}: {} at {}\n", c.did, cut(&c.item.text, 300), c.item.at))
                 }
                 ChatRole::Error => continue,
             };
@@ -740,6 +809,66 @@ impl Saved {
     }
 }
 
+impl Saved {
+    /// What a notice says of the answer to `message`, with the chat out of the screen.
+    fn told(&self, message: i64, by: &str) -> Option<(String, String)> {
+        let asked = self.messages.iter().find(|m| m.id == message)?;
+        let m = self.messages.last().filter(|m| m.id > message && m.role != ChatRole::User)?;
+        let short = |s: &str| {
+            let t = plain_line(s);
+            if t.chars().count() > 180 {
+                format!("{}…", t.chars().take(180).collect::<String>())
+            } else {
+                t
+            }
+        };
+        let title = match (asked.planned, m.role) {
+            (Some(AgendaKind::Do), ChatRole::Agent) => format!("⏰ {}", short(&asked.text)),
+            (Some(_), ChatRole::Agent) => asked.text.clone(),
+            (_, ChatRole::Error) => format!("{}: {}", tr("It could not be done", "No se pudo hacer"), short(&asked.text)),
+            _ if m.changes.is_empty() && m.agenda.iter().any(|a| a.did != AgendaDid::Removed) => tr("In the agenda", "En la agenda").into(),
+            _ if !m.changes.is_empty() => tr("Noted", "Anotado").into(),
+            _ if es() => format!("{by} respondió"),
+            _ => format!("{by} has answered"),
+        };
+        let now = agenda::now();
+        let planned = m.agenda.iter().filter_map(|a| Some((a, agenda::parse_at(&a.item.at)?))).map(|(a, t)| {
+            let when = if a.did == AgendaDid::Removed { tr("removed", "quitado").to_string() } else { agenda::when(t, now) };
+            format!("{} ({when})", plain_line(&a.item.text))
+        });
+        let filed = m.changes.iter().map(|c| format!("{} → {}", plain_line(&c.text), c.file.rsplit('/').next().unwrap_or("").trim_end_matches(".md")));
+        let doubts = (m.doubts > 0).then(|| if es() { format!("Preguntas para el final: {}", m.doubts) } else { format!("Questions for the end: {}", m.doubts) });
+        let first = if m.changes.is_empty() && m.agenda.is_empty() { first_line(&m.text) } else { String::new() };
+        let body: Vec<String> = std::iter::once(first).filter(|f| !f.is_empty()).chain(planned).chain(filed).chain(doubts).take(4).map(|l| short(&l)).collect();
+        Some((title, body.join("\n")))
+    }
+}
+
+/// A line of Markdown as it is read, without its marks.
+fn plain_line(s: &str) -> String {
+    static LINK: OnceLock<regex_lite::Regex> = OnceLock::new();
+    let link = LINK.get_or_init(|| regex_lite::Regex::new(r"\[([^\]]+)\]\([^)]*\)").expect("valid regex"));
+    let s = link.replace_all(s.trim(), "$1").replace("[[", "").replace("]]", "");
+    let s = s.trim_start_matches(['#', '>', ' ']);
+    let s = ["- [ ] ", "- [x] ", "- ", "* "].iter().find_map(|m| s.strip_prefix(m)).unwrap_or(s);
+    s.replace("**", "").replace('`', "").split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn first_line(s: &str) -> String {
+    // A title says what it is about, not what it says.
+    let line = |title: bool| s.lines().filter(|l| title || !l.trim_start().starts_with('#')).map(plain_line).find(|l| !l.is_empty());
+    line(false).or_else(|| line(true)).unwrap_or_default()
+}
+
+/// Of what the user did not write, in which language to answer.
+fn in_language() -> &'static str {
+    tr("Write it in English.", "Write it in Spanish.")
+}
+
+fn monday(d: NaiveDate) -> NaiveDate {
+    d - Duration::days(i64::from(d.weekday().num_days_from_monday()))
+}
+
 impl Chat {
     pub fn load(data_dir: &Path) -> Self {
         let file = data_dir.join("chat.json");
@@ -787,6 +916,7 @@ impl Chat {
 
     pub fn view(&self, app: &AppHandle) -> ChatView {
         let speech = app.state::<Speech>().view();
+        let agenda = app.state::<Agenda>();
         let s = lock(&self.saved);
         let n = lock(&self.now);
         let place = |p: &Path| NotesPlace { path: p.display().to_string(), name: folder_name(p), obsidian: notebook::is_obsidian(p) };
@@ -808,6 +938,8 @@ impl Chat {
             waiting: s.waiting.len() as u32,
             open: s.messages.iter().any(|m| m.id > s.ended && !m.undone && !m.changes.is_empty()),
             speech,
+            agenda: agenda.items(),
+            due: agenda.due(),
         }
     }
 
@@ -962,6 +1094,41 @@ impl Chat {
         Ok(())
     }
 
+    /// What the user has said to the microphone, as text for them to look over: nothing is sent
+    /// nor kept. `audio`: a recording in base64.
+    pub fn dictate(&self, app: &AppHandle, audio: &str) -> Result<String> {
+        let bytes = base64::engine::general_purpose::STANDARD.decode(audio).map_err(|e| e.to_string())?;
+        if bytes.is_empty() || bytes.len() > DICTATED_MAX {
+            crate::bail!("{}", tr("There is nothing to listen to", "No hay nada que escuchar"));
+        }
+        let speech = app.state::<Speech>();
+        let file = std::env::temp_dir().join(format!("vertice-voice-{}.webm", now_ms()));
+        std::fs::write(&file, bytes)?;
+        let said = speech.dictated(&file, &self.names());
+        let _ = std::fs::remove_file(&file);
+        let text = said?.pieces.iter().map(|p| p.text.trim()).collect::<Vec<_>>().join(" ");
+        if text.trim().is_empty() {
+            crate::bail!("{}", tr("No words were heard", "No se oyeron palabras"));
+        }
+        Ok(text.trim().to_string())
+    }
+
+    /// The user begins to dictate, or leaves it without saying anything.
+    pub fn dictating(&self, app: &AppHandle, on: bool) -> Result<()> {
+        let speech = app.state::<Speech>();
+        if on {
+            speech.prepare(&self.names())
+        } else {
+            speech.forget();
+            Ok(())
+        }
+    }
+
+    /// The names in the notes, for them to be written as they are.
+    fn names(&self) -> String {
+        self.root().map(|r| notebook::names(&notebook::read(&r), 220)).unwrap_or_default()
+    }
+
     /// There is something to transcribe with: the recordings that were waiting go on.
     pub fn go_on(&self, app: &AppHandle) -> Result<()> {
         for (by, file) in self.edit(|s| Ok(std::mem::take(&mut s.waiting)))? {
@@ -1018,9 +1185,24 @@ impl Chat {
         Ok(())
     }
 
+    /// Asks what was in the agenda, whose time has come. `by`: who answers; it only reads.
+    pub fn planned(&self, app: &AppHandle, by: ChatBy, item: &AgendaItem) -> Result<()> {
+        let text = match item.kind {
+            AgendaKind::Morning => tr("Summary of the morning", "Resumen de la mañana"),
+            AgendaKind::Report => tr("What I did this week", "Qué hice esta semana"),
+            AgendaKind::Do | AgendaKind::Remind => &item.text,
+        };
+        let by = ChatBy { area: item.area.clone(), mode: ChatMode::Read, ..by };
+        self.add(app, by, Work::Planned(item.kind, item.text.clone()), Said { text: text.into(), ..Default::default() })
+    }
+
     fn add(&self, app: &AppHandle, by: ChatBy, work: Work, said: Said) -> Result<()> {
         if !by.model.is_empty() && !cli::valid_model(&by.model) {
             crate::bail!("{}", tr("Unknown model", "Modelo desconocido"));
+        }
+        let planned = if let Work::Planned(kind, _) = work { Some(kind) } else { None };
+        if planned.is_none() {
+            app.state::<Agenda>().set_by(&by);
         }
         self.edit(|s| {
             let Said { text, lines, quote, images } = said;
@@ -1035,11 +1217,11 @@ impl Chat {
                 None => {}
             }
             let m = s.push(ChatRole::User, text);
-            (m.quote, m.images) = (quote, images.clone());
+            (m.quote, m.images, m.planned) = (quote, images.clone(), planned);
             let message = m.id;
             let asked = s.ending;
             // Something else to see to; the answers to the questions are part of finishing.
-            s.ending &= matches!(work, Work::Answers(_));
+            s.ending &= matches!(work, Work::Answers(_) | Work::Planned(..));
             s.queue.push_back(Job { by, work, message, asked, lines, images });
             Ok(())
         })?;
@@ -1101,8 +1283,8 @@ impl Chat {
         !n.stopped && (n.all || n.permitted == Some(PermitAnswer::Yes))
     }
 
-    /// Leaves the notes as they were before the changes of a message.
-    pub fn undo(&self, id: i64) -> Result<()> {
+    /// Leaves the notes and the agenda as they were before the changes of a message.
+    pub fn undo(&self, agenda: &Agenda, id: i64) -> Result<()> {
         let root = self.root();
         self.edit(|s| {
             let Some(i) = s.undo.iter().position(|u| u.id == id) else { crate::bail!("{}", tr("It can no longer be undone", "Ya no se puede deshacer")) };
@@ -1112,12 +1294,13 @@ impl Chat {
                 filing::put_back(root, &s.undo[i].files)?;
             }
             let undone = s.undo.remove(i);
+            agenda.put_back(&undone.agenda);
             // The lines of the answer in view read again as they did.
             s.messages.iter_mut().for_each(|m| m.marks.retain(|k| k.by != id));
             if let Some(m) = s.messages.iter_mut().find(|m| m.id == id) {
                 (m.can_undo, m.undone) = (false, true);
                 let at = chrono::DateTime::from_timestamp_millis(m.at).map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string()).unwrap_or_default();
-                if let (Some(day), Some(root)) = (parse_day(&undone.day), &root) {
+                if let (Some(day), Some(root), false) = (parse_day(&undone.day), &root, undone.files.is_empty()) {
                     let _ = filing::add_to_log(root, day, &format!("_{} {at}._\n", tr("Undone: what was filed at", "Deshecho: lo que se acomodó a las")));
                 }
             }
@@ -1204,6 +1387,9 @@ impl Chat {
                 let n = lock(&self.now);
                 (n.stopped, n.partial.clone())
             };
+            let by = job.by.agent.name();
+            let (planned, message) = (matches!(job.work, Work::Planned(..)), job.message);
+            let tell = !stopped && (planned || !crate::ui::chat_in_view(app));
             let _ = self.edit(|s| {
                 s.queue.drain(..jobs.min(s.queue.len()));
                 if let Err(e) = done {
@@ -1221,6 +1407,11 @@ impl Chat {
                     }
                 }
                 s.settle();
+                if tell {
+                    if let Some((title, body)) = s.told(message, by) {
+                        crate::notify::show(app, &title, &body, crate::ui::CHAT);
+                    }
+                }
                 Ok(())
             });
         }
@@ -1239,6 +1430,14 @@ impl Chat {
                 self.reply(app, job, &what, &said, list.first().and_then(|l| parse_day(&l.0.day)), None)
             }
             Work::Audio(audio) => self.listen(app, job, audio),
+            Work::Planned(kind, text) => {
+                let what = match kind {
+                    AgendaKind::Morning => format!("{MORNING}\n\n{}", in_language()),
+                    AgendaKind::Report => format!("{REPORT}\n\n{}", in_language()),
+                    AgendaKind::Do | AgendaKind::Remind => text.clone(),
+                };
+                self.reply(app, job, &what, text, None, None)
+            }
         }
     }
 
@@ -1256,7 +1455,15 @@ impl Chat {
     }
 
     /// What goes with a message about the projects it names and the agents.
-    fn context(&self, projects: &[Project], text: &str, last: &str) -> String {
+    fn context(&self, app: &AppHandle, projects: &[Project], text: &str, last: &str, planned: Option<AgendaKind>) -> String {
+        let groups = app.state::<Agenda>().groups();
+        let logs = |from, to| self.root().map(|r| filing::logs(&r, from, to)).unwrap_or_default();
+        let did = |(from, to)| activity::told(projects, &groups, &self.dir, from, to, &logs(from, to));
+        match planned {
+            Some(AgendaKind::Morning) => return repos::told(&repos::states(projects), &groups),
+            Some(AgendaKind::Report) => return did((monday(today()), today())),
+            _ => {}
+        }
         // "And where is it used?" is about the project of the message before.
         let asks = text.contains(['?', '¿']);
         let mut named = context::named(projects, text, 2);
@@ -1267,14 +1474,21 @@ impl Chat {
         if context::about_agents(text) || (asks && context::about_agents(last)) {
             s += &context::agents_now(projects, &self.dir, SYSTEM);
         }
+        if repos::asked(text) || (asks && named.is_empty() && repos::asked(last)) {
+            s += &repos::told(&repos::states(projects), &groups);
+        }
+        if let Some(days) = activity::asked(text, today()) {
+            s += &did(days);
+        }
         s
     }
 
     /// Asks the agent, shows its answer and files what it says.
     fn reply(&self, app: &AppHandle, job: &Job, what: &str, said: &str, day: Option<NaiveDate>, audio: Option<(&str, &str)>) -> Result<()> {
         let root = self.root();
+        let planned = if let Work::Planned(kind, _) = job.work { Some(kind) } else { None };
         // Only a message may have nothing to file.
-        let message = matches!(job.work, Work::Message(_));
+        let message = planned.is_some() || matches!(job.work, Work::Message(_));
         if !message {
             root.as_ref().map_err(|e| e.0.clone())?;
         }
@@ -1303,11 +1517,18 @@ impl Chat {
             // A recording has nothing to do with it.
             let in_view = s.in_view().filter(|_| audio.is_none()).map(|m| (m.id, pinned::numbered(&m.text, &m.marks)));
             let id = in_view.as_ref().map_or(0, |v| v.0);
-            (s.before(job.message, id), s.about(job.message), s.last_said(job.message), s.doubts.clone(), in_view)
+            match planned {
+                // It has nothing to do with what is being talked about.
+                Some(_) => (String::new(), PLANNED_ABOUT.to_string(), String::new(), Vec::new(), None),
+                None => (s.before(job.message, id), s.about(job.message), s.last_said(job.message), s.doubts.clone(), in_view),
+            }
         };
-        let context = if message { self.context(&projects, what, &last) } else { String::new() };
-        // Only what the user writes can ask for something to be done: not a recording.
-        let mode = if message { job.by.mode } else { ChatMode::Read };
+        let agenda = app.state::<Agenda>();
+        let items = agenda.items();
+        let context = if message { self.context(app, &projects, what, &last, planned) } else { String::new() };
+        // Only what the user writes can ask for something to be done: not a recording, nor what is
+        // asked with nobody to answer for it.
+        let mode = if message && planned.is_none() { job.by.mode } else { ChatMode::Read };
         let act = permit::rules(job.by.agent, mode);
         let images = (what.contains(IMAGE_MARK) || before.contains(IMAGE_MARK)).then_some(self.images.as_path());
         let machine = app.state::<Speech>().describe();
@@ -1323,6 +1544,9 @@ impl Chat {
             pending: &pending,
             act: &act,
             images,
+            agenda: &agenda::told(&items, &agenda.due()),
+            planned: planned.is_some(),
+            clock: &agenda::clock(agenda::now()),
             day,
             today: today(),
             what,
@@ -1357,24 +1581,27 @@ impl Chat {
             }
             crate::util::log(format!("Chat: {} did not say what to file", job.by.agent.name()));
         }
-        let (reply, plan) = answer;
+        let (mut reply, plan) = answer;
         let in_view = in_view.map_or(0, |v| v.0);
-        // An answer with nothing to file. It may still say what becomes of the lines in view.
-        let only_said = |reply: String, lines: &[serde_json::Value]| {
+        // An answer with nothing to file. It may still say what becomes of the lines in view, or
+        // have planned something.
+        let only_said = |reply: String, lines: &[serde_json::Value], (did, before): (Vec<AgendaChange>, Vec<agenda::Before>)| {
             self.edit(|s| {
-                let by = s.push(ChatRole::Agent, reply).id;
+                let m = s.push(ChatRole::Agent, reply);
+                m.agenda = did;
+                let by = m.id;
                 let marks = s.messages.iter().find(|m| m.id == in_view).map(|m| pinned::read(lines, &m.text, &m.marks, by)).unwrap_or_default();
                 let changes = pinned::changes(&marks);
                 s.mark(in_view, marks, &job.lines, by);
-                if changes {
-                    s.can_undo(by, today(), Vec::new());
+                if changes || !before.is_empty() {
+                    s.can_undo(by, today(), Vec::new(), before);
                 }
                 Ok(())
             })
         };
         let Some(plan) = plan else {
             if message {
-                return only_said(reply, &[]);
+                return only_said(reply, &[], Default::default());
             }
             crate::bail!("{}", tr("The agent did not say what to file. Try again.", "El agente no dijo qué acomodar. Vuelve a intentarlo."));
         };
@@ -1383,22 +1610,35 @@ impl Chat {
             Err(e) => {
                 // What it has done is said, even if what to file is not understood.
                 if mode.acts() && !reply.is_empty() {
-                    only_said(reply, &[])?;
+                    only_said(reply, &[], Default::default())?;
                 }
                 return Err(e);
             }
         };
+        if planned.is_some() {
+            // There is nobody to ask, and a summary is only read.
+            plan.doubts.clear();
+            plan.agenda.clear();
+            plan.end = false;
+            if planned != Some(AgendaKind::Do) {
+                (plan.changes, plan.known) = Default::default();
+            }
+        }
+        // First of all: it does not need the notes. A recording plans nothing.
+        let (ops, wrong) = agenda::read(if audio.is_some() { &[] } else { &plan.agenda }, &items, area, agenda::now());
+        for w in wrong {
+            reply = format!("{reply}\n\n⚠ {w}").trim_start().to_string();
+        }
+        let agenda = agenda.apply(ops);
         let Ok(root) = root else {
             let nothing = plan.changes.is_empty() && plan.known.is_empty() && plan.doubts.is_empty();
-            if nothing && !plan.lines.is_empty() {
-                return only_said(if reply.is_empty() { updated().into() } else { reply }, &plan.lines);
+            if nothing && !(plan.lines.is_empty() && plan.agenda.is_empty() && planned.is_none()) {
+                let said = if reply.is_empty() && agenda.0.is_empty() { updated().into() } else { reply };
+                return only_said(said, &plan.lines, agenda);
             }
             // What was asked is answered; what was to be kept waits for somewhere to keep it.
-            if !reply.is_empty() {
-                self.edit(|s| {
-                    s.push(ChatRole::Agent, reply);
-                    Ok(())
-                })?;
+            if !reply.is_empty() || !agenda.0.is_empty() {
+                only_said(reply, &[], agenda)?;
             }
             return Err(root.err().unwrap_or_else(|| "".into()));
         };
@@ -1454,12 +1694,13 @@ impl Chat {
             } else if job.asked && !answered.is_empty() {
                 s.ending = true;
             }
-            if !filed && reply.is_empty() && s.ending {
+            let (did, before) = agenda;
+            if !filed && reply.is_empty() && did.is_empty() && s.ending {
                 return Ok(()); // what it says next is the end
             }
             let marks = s.in_view().filter(|m| m.id == in_view).map(|m| pinned::read(&plan.lines, &m.text, &m.marks, 0)).unwrap_or_default();
             let text = match reply.as_str() {
-                "" if filed => reply,
+                "" if filed || !did.is_empty() => reply,
                 "" if !marks.is_empty() => updated().into(),
                 "" => tr("There was nothing to file.", "No había nada que acomodar.").into(),
                 _ => reply,
@@ -1471,8 +1712,9 @@ impl Chat {
             m.changes = done.changes;
             m.known = known;
             m.doubts = doubts;
-            if changes || !done.touched.is_empty() {
-                s.can_undo(by, day, done.touched);
+            m.agenda = did;
+            if changes || !done.touched.is_empty() || !before.is_empty() {
+                s.can_undo(by, day, done.touched, before);
             }
             Ok(())
         })
@@ -1657,6 +1899,12 @@ mod tests {
         NoteChange { kind: ChangeKind::Added, file: "Tasks.md".into(), text: text.into(), project: String::new() }
     }
 
+    #[test]
+    fn a_notice_says_what_matters_and_not_its_title() {
+        assert_eq!(first_line("## This week\n\nAbout **3 h** in all.\n"), "About 3 h in all.");
+        assert_eq!(first_line("## Only a title"), "Only a title");
+    }
+
     fn job(text: &str) -> Job {
         let by = ChatBy { agent: ChatAgent::Claude, account: String::new(), model: String::new(), area: None, mode: ChatMode::Read };
         Job { by, work: Work::Message(text.into()), message: 1, asked: false, lines: Vec::new(), images: Vec::new() }
@@ -1680,6 +1928,9 @@ mod tests {
                 pending: &[doubt(7)],
                 act: "",
                 images: None,
+                agenda: "",
+                planned: false,
+                clock: "14:32",
                 day,
                 today: self::day(),
                 what: "pay tomorrow",
@@ -1697,7 +1948,9 @@ mod tests {
             "you can only read, and with another one",
             "User: hi",
             "1. note 7 — Where?",
-            &format!("Today is {} {}.", weekday(day()), shown(day())),
+            &format!("Today is {} {} and it is 14:32.", weekday(day()), shown(day())),
+            "(Nothing is planned.)",
+            "\"kind\":\"remind\"",
             &shown(day() + Duration::days(7)),
             "<message>\npay tomorrow\n</message>",
             rules_note(),
@@ -1712,7 +1965,7 @@ mod tests {
         assert!(s.contains("transcript of a recording") && s.contains("<transcript>\npay") && s.contains("count from it. The days after: "));
         assert!(prompt(None, None, false).contains("has not said yet"));
         assert!(prompt(Some(&[]), None, false).contains("there are no notes yet"));
-        assert!(!s.contains("has chosen to work with") && !s.contains("<in_view>"));
+        assert!(!s.contains("has chosen to work with") && !s.contains("<in_view>") && !s.contains("<agenda>"));
     }
 
     #[test]
@@ -1730,6 +1983,9 @@ mod tests {
                 pending: &[],
                 act: "You can do things here",
                 images: Some(Path::new(r"C:\pics")),
+                agenda: "1. Thursday 2026-12-24T15:00 (once) remind: call Ana\n",
+                planned: folder.is_none(),
+                clock: "14:32",
                 day: None,
                 today: day(),
                 what: "the 1 is done",
@@ -1751,6 +2007,9 @@ mod tests {
             assert!(s.contains(part), "{part}");
         }
         assert!(!s.contains("{name}") && !s.contains("{folder}") && prompt(None).contains("a new one goes in \"Shop/\""));
+        assert!(s.contains("(once) remind: call Ana") && !s.contains("its time has come"));
+        let s = prompt(None);
+        assert!(s.contains("its time has come") && s.contains("(once) remind: call Ana") && !s.contains("\"kind\":\"remind\""), "what is planned plans nothing");
         let notes = ["Tasks.md", "SHOP/Till.md", "Home/Garden.md", "Home/In/Pool.md", "Meetings/a.md"].map(|p| Note { path: p.into(), text: String::new(), at: 0 });
         assert_eq!(others(&notes, Some("SHOP"), &["web".into()]), ": Home (Garden, Pool); the projects web");
         assert_eq!(others(&notes[..2], Some("SHOP"), &[]), "");
@@ -1996,16 +2255,44 @@ mod tests {
                 let marks = pinned::read(&[serde_json::json!({"n": 1, "state": "removed"}), serde_json::json!({"n": 3, "to": 2, "at": "start"})], LIST, &[], by);
                 assert!(pinned::changes(&marks));
                 s.mark(id, marks, &[], by);
-                s.can_undo(by, day(), Vec::new());
+                s.can_undo(by, day(), Vec::new(), Vec::new());
                 Ok(by)
             })
             .unwrap();
+        let agenda = Agenda::load(&dir);
         let now = || lock(&c.saved).in_view().map(|m| pinned::arranged(&m.text, &m.marks).map(|a| a.text)).unwrap();
         assert_eq!(now().as_deref(), Some("To do:\n3. ship\n2. call Ana"));
-        c.undo(by).unwrap();
+        c.undo(&agenda, by).unwrap();
         assert_eq!(now(), None);
-        assert!(lock(&c.saved).messages.iter().any(|m| m.id == by && m.undone && !m.can_undo) && c.undo(by).is_err());
+        assert!(lock(&c.saved).messages.iter().any(|m| m.id == by && m.undone && !m.can_undo) && c.undo(&agenda, by).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_notice_says_what_came_of_a_message() {
+        let mut s = Saved::default();
+        let told = |s: &Saved, id| s.told(id, "Codex").unwrap();
+        let id = s.push(ChatRole::User, "where is it?".into()).id;
+        assert!(s.told(id, "Codex").is_none(), "not answered");
+        s.push(ChatRole::Agent, "\n## Where\n\nIn **[the till](https://a.b/c)**\n\nmore".into());
+        assert_eq!(told(&s, id), ("Codex has answered".into(), "In the till".into()));
+        let id = s.push(ChatRole::User, "pay".into()).id;
+        let m = s.push(ChatRole::Agent, String::new());
+        (m.changes, m.doubts) = (vec![change("- [ ] pay the `rent`")], 2);
+        assert_eq!(told(&s, id), ("Noted".into(), "pay the rent → Tasks\nQuestions for the end: 2".into()));
+        let id = s.push(ChatRole::User, "remind me".into()).id;
+        let item =
+            AgendaItem { id: 1, kind: AgendaKind::Remind, text: "call Ana".into(), at: "2020-01-01T10:00".into(), every: Default::default(), days: Vec::new(), day: 0, area: None };
+        s.push(ChatRole::Agent, String::new()).agenda = vec![AgendaChange { did: AgendaDid::Added, item }];
+        assert_eq!(told(&s, id), ("In the agenda".into(), "call Ana (Wednesday 2020-01-01 at 10:00)".into()));
+        let m = s.push(ChatRole::User, "tell me what is not pushed".into());
+        m.planned = Some(AgendaKind::Do);
+        let id = m.id;
+        s.fail("no network".into(), job("x"));
+        assert_eq!(told(&s, id), ("It could not be done: tell me what is not pushed".into(), "no network".into()));
+        s.push(ChatRole::Agent, "Two projects.".into());
+        assert_eq!(told(&s, id).0, "⏰ tell me what is not pushed");
+        assert_eq!(monday(day()), NaiveDate::from_ymd_opt(2026, 12, 21).unwrap());
     }
 
     #[test]

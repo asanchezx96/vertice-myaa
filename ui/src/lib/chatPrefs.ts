@@ -1,7 +1,7 @@
 // Who answers in the chat (agent, account and model), about what and how far it can go. Kept in
 // localStorage, which every window shares: it can be changed in the chat and in Settings › Chat,
 // and each one follows the other.
-import type { ChatAgent, ChatArea, ChatMode, EntryView } from '../bindings';
+import type { ChatAgent, ChatArea, ChatBy, ChatMode, EntryView, View } from '../bindings';
 import { categoryIn } from './categories';
 
 export const AGENTS = ['claude', 'codex', 'gemini'] as const satisfies readonly ChatAgent[];
@@ -57,6 +57,19 @@ export function loadChatPrefs(): ChatPrefs {
 export function saveChatPrefs(p: ChatPrefs): void {
   localStorage.setItem(CHAT_PREFS_KEY, JSON.stringify(p));
 }
+
+/** Who answers, as the backend takes it: with the normal account if the agent is not used with the chosen one. */
+export const chatBy = (P: ChatPrefs, folders: Pick<View, 'profiles'> | null, area: ChatArea | null): ChatBy => ({
+  agent: P.agent,
+  account: P.agent !== 'gemini' && folders?.profiles.find((p) => p.id === P.account)?.[P.agent] ? P.account : '',
+  model: P.models[P.agent],
+  area,
+  mode: P.mode,
+});
+
+/** The groups of the projects with what is in each one, for what the backend tells by group. */
+export const groupsOf = (groups: string[], projCats: Record<string, string>, entries: EntryView[]): ChatArea[] =>
+  groups.flatMap((g) => areaNamed(g, groups, projCats, entries) ?? []).filter((g) => g.projects.length);
 
 const sameName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' }) === 0;
 

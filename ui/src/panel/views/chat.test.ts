@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import type { ChatView, SpeechOption, SpeechView } from '../../lib/api';
-import { placesHtml, speechHtml } from './chat';
+import { autoHtml, autoOf, placesHtml, speechHtml } from './chat';
 
 vi.mock('@tauri-apps/api/event', () => ({ listen: () => Promise.resolve(() => undefined) }));
 
@@ -50,4 +50,22 @@ it('the folder in use is shown even if it was not found alone', () => {
     ['C:\\vault', false],
   ]);
   expect(cards[1]?.textContent).toContain('Obsidian');
+});
+
+it('the summaries are off until they are planned, and show when they come', () => {
+  const show = (agenda: unknown[]) => (document.body.innerHTML = autoHtml({ agenda } as unknown as ChatView));
+  show([]);
+  const on = () => [...document.querySelectorAll<HTMLInputElement>('[data-ca-on]')].map((b) => [b.dataset.caOn, b.checked]);
+  expect(on()).toEqual([
+    ['morning', false],
+    ['report', false],
+  ]);
+  expect(document.querySelector('[data-ca-time]')).toBeNull();
+  const morning = { id: 1, kind: 'morning', text: '', at: '2026-12-24T07:15', every: 'week', days: [2, 4], day: 0, area: null };
+  show([morning]);
+  expect(on()[0]).toEqual(['morning', true]);
+  expect(document.querySelector<HTMLInputElement>('[data-ca-time="morning"]')?.value).toBe('07:15');
+  expect(document.querySelector('[data-ca-days="morning"]')?.textContent).toContain('Tuesday, Thursday');
+  // Every day, as it is said in the chat.
+  expect(autoOf({ agenda: [{ ...morning, every: 'day', days: [] }] } as unknown as ChatView, 'morning').days).toBe('1,2,3,4,5,6,7');
 });

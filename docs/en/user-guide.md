@@ -53,6 +53,7 @@ Vértice uses **Tauri 2**, with a Rust backend and a TypeScript interface compil
 |---|---|
 | **Ctrl+Alt+U** | Show/hide the panel. If another program owns it, the app still works from the tray. |
 | **Ctrl+Alt+P** | Project launcher (below). |
+| **Ctrl+Alt+J** | [Quick note](#quick-note-ctrlaltj): write to the chat without opening it. |
 
 ### Project launcher (Ctrl+Alt+P)
 
@@ -84,6 +85,7 @@ The widget's **💬** button opens a small window with a single conversation, wh
 - **Who answers**: chosen at the bottom, the agent together with its model. Each message can go to a different one, because the conversation is sent with it. Claude Code, Codex and Gemini (Antigravity) can be used if they are installed: Vértice uses each tool's command line or, if there is none, the one inside the Claude Code and Codex extensions for VS Code.
 - **Setup**: the rest is in the app, in **Settings › Chat**: the account that answers, the folder of the notes and the transcription of recordings.
 - **Images**: paste them with **Ctrl+V** (up to 6 per message), with or without text. In the conversation, a click enlarges them. An image is not kept in the notes: what it says is.
+- **Dictating**: the microphone button writes what you say in the message; another click ends it and **Esc** drops it. It is transcribed on your computer, with the same as the [recordings](#recordings), which has to be installed once. A dictation lasts five minutes at most.
 - **Names of projects**: just mention them. **@** looks for them by part of the name.
 - **No waiting**: you can go on writing while it answers; what is new waits its turn.
 - **Window**: it moves together with the widget. If you drag it somewhere else, it follows from there; closing and opening it brings it back next to the widget. **Minimize** (or **Esc**, or the widget's **💬**) puts it out of the way as it is, with what you were writing, and the **💬** brings it back; **closing** it drops what you have not sent. Either way, an answer on its way goes on. **+** clears the conversation.
@@ -98,6 +100,38 @@ The widget's **💬** button opens a small window with a single conversation, wh
 - **Keys**: **Enter** sends, **Shift+Enter** adds a line and **Esc** minimizes (first, it closes the open note or takes out the lines chosen).
 
 The button can be removed in **Settings › Floating widget**.
+
+#### Reminders and planned tasks
+
+Ask for them in your own words, and the answer shows what was planned, with its day and hour.
+
+| You say | What happens |
+|---|---|
+| "Remind me tomorrow at 15:00 to call Ana" | At that time a Windows notification shows and stays on screen until you see to it, with **Done**, **In 10 min** and **In 1 hour**. |
+| "Remind me every Monday at 9 to send the report" | The same, and it repeats. It can be every day, some days of the week or every month. |
+| "Every Friday at 17:00 tell me which projects have changes not pushed" | At that time the agent does it by itself, and you get a notification with what matters most; the whole answer stays in the chat. |
+| "What do I have planned?", "move the one about Ana to 17:00", "drop the Monday one" | It tells you, changes it or takes it out. |
+
+- **What is still to be done**: a reminder that has rung stays at the top of the chat, and as a dot on the widget's **💬**, until you press **Done** or put it off (10 minutes, 1 hour or tomorrow at the same time).
+- **The clock at the top** of the chat shows everything that is planned and lets you take it out. It is there when there is something.
+- **If the computer was off**, or Vértice closed, at that time, it tells you as soon as it starts. What repeats rings only once, even if several were missed.
+- **Planned tasks only read**, whichever mode you choose: nobody would be there to give permission. Each one counts against the account's limits, like a message, and is done by the last agent you used in the chat.
+- **Undo**, in the answer, takes out what was planned.
+
+**Settings › Chat › By itself** has two ready to use, off to begin with, with the day and hour you choose:
+
+- **Morning summary**: what your notes have for today, what is overdue, the reminders of the day and the projects left halfway. If the computer was off at that time it comes when you turn it on, unless more than six hours have gone by.
+- **What I did this week**: what is explained below, every week.
+
+#### What you did
+
+Ask "what did I do today?", "what did I do this week?" or "write last month's report for that company". It tells you by company and project from your commits (the ones with your git email), what you asked Claude Code and Codex for, and what you noted.
+
+The **time is an estimate**: it adds up the time between one message or commit and the next, leaving out breaks of more than 15 minutes. It knows nothing of meetings, nor of what you did outside the editor.
+
+#### Quick note (Ctrl+Alt+J)
+
+From any program, it opens a line to write to the chat without opening it: something to note, a reminder or a question. **Enter** sends it and the line closes; the result comes in a notification and stays in the chat. The agent chosen there answers, in the same mode, but about all your projects and notes, even if the chat is limited to one company.
 
 #### Notes
 
@@ -114,7 +148,7 @@ What is to be kept goes to its place in your notes, and the answer says which on
 
 #### Recordings
 
-The microphone button, or dropping audio or video files on the window, turns a recording into text and files what it says. The transcript and a summary stay in the *Meetings* folder, with the day of the recording (the one in its name or folder or, if there is none, the file's).
+The sound wave button, or dropping audio or video files on the window, turns a recording into text and files what it says. The transcript and a summary stay in the *Meetings* folder, with the day of the recording (the one in its name or folder or, if there is none, the file's).
 
 It is transcribed on your own computer. The first time you have to install something to do it with, in **Settings › Chat**: Vértice looks at the processor, the memory, the graphics card and the free space, and recommends an option. Recordings dropped before installing it wait, and are transcribed when it ends.
 
@@ -129,15 +163,19 @@ You can also ask the agent: "what suits me to transcribe?". An automatic transcr
 
 ### Notifications
 
-All can be turned on or off in **Settings**.
+They can be turned on or off in **Settings**, except reminders and the answers of the chat, which come because you asked for them.
 
 | Alert | When |
 |---|---|
 | **Limit alerts** (on by default) | When an account's 5-hour or weekly limit passes 80% and 95% (with the projection if there is one), and when that limit resets. Once per window, also across restarts. |
 | **Use it or lose it** | When a weekly limit resets in less than 6 h and you used 60% or less. Once per week and account. |
 | **Weekly summary** | Monday from 8:00 (or the first time the app opens that week): last week's tokens and estimated cost per tool, the change from the week before and the top project. |
+| **Agents that finish or wait for you** (on by default) | When Claude Code or Codex end a job of more than a minute, ask you something or wait for your permission, in VS Code or in a terminal. Not when the window of that project is in front of you. Antigravity is not detected. |
+| **Projects left halfway** (on by default) | Monday to Friday, from 9:00: changes not committed or not pushed for more than two days, once a week for each project. And when the GitHub checks fail on something you have just pushed, if its program [`gh`](https://cli.github.com) is installed and signed in; the notification opens the check. |
+| **Reminders** | At the time you asked for, with buttons to mark them as done or put them off. |
+| **Chat** | When an answer ends, or asks for permission, and the chat is not in view. Also with the result of a planned task. |
 
-**Notifications with a destination**: clicking an alert while it is on screen opens the panel where it belongs (limits → Home, weekly summary → Activity, sign-in → Accounts). Windows does not tell the app about clicks made later from the Notification Center.
+**Notifications with a destination**: clicking an alert while it is on screen opens the panel where it belongs (limits → Home, weekly summary → Activity, sign-in → Accounts, agents → Agents, projects → Projects), or the chat if it comes from it. Windows does not tell the app about clicks made later from the Notification Center.
 
 ## Panel sections
 
@@ -218,8 +256,8 @@ For Claude Code and Codex conversations active in the last six hours, Alerts fla
 ### Settings
 
 - **Language** (English / Español), start with Windows, widget, theme.
-- Limit alerts and weekly summary.
-- **Chat**: agent, model and account that answer, folder of the notes and transcription of recordings.
+- Limit alerts, weekly summary, and alerts about agents and projects.
+- **Chat**: agent, model and account that answer, folder of the notes, transcription of recordings and dictations, and what it does by itself (morning and weekly summaries).
 - Explorer menu, Start-menu shortcuts, keyboard shortcuts.
 - Cloud backup.
 - **System check** ("Check now"): VS Code, Claude Code and Codex installed, PowerShell, Vértice's installation and its VS Code extension (with an **Install** / **Update** button), data folder, histories, Antigravity, each account's sign-in, start with Windows, Explorer menu, shortcuts and age of the price table, with how to fix what fails.

@@ -88,6 +88,7 @@ Las páginas (`dist/`), `src-tauri/open.ps1` (el script que abre VS Code con cad
 | Acceso directo **Vértice widget** | La app solo con el widget flotante. |
 | **Iniciar con Windows** (Ajustes) | La app en la bandeja al encender el equipo; el widget sale si no lo ocultaste. |
 | **Ctrl+Alt+U** | Abre u oculta el panel. |
+| **Ctrl+Alt+J** | Abre una línea para anotar algo, pedir un recordatorio o preguntar. |
 
 ### Línea de comandos
 

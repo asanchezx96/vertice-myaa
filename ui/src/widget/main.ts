@@ -149,8 +149,10 @@ function render(S: AppState): void {
   sidesEl.hidden = !P.projects && !P.chat;
   projBtn.hidden = !P.projects;
   chatBtn.hidden = !P.chat;
-  chatBtn.title = t.widget.chat;
-  chatBtn.setAttribute('aria-label', t.widget.chat);
+  // A reminder has rung and is still to be done.
+  chatBtn.classList.toggle('due', S.due > 0);
+  chatBtn.title = S.due ? t.widget.chatDue(S.due) : t.widget.chat;
+  chatBtn.setAttribute('aria-label', chatBtn.title);
   if (!P.projects) open = false;
   renderProjects();
 }

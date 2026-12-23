@@ -55,6 +55,8 @@ const view = (v: Partial<ChatView> = {}): ChatView => ({
   queued: 0,
   waiting: 0,
   open: false,
+  agenda: [],
+  due: [],
   speech: {
     using: '',
     installing: '',
@@ -506,5 +508,40 @@ describe('the conversation', () => {
     expect(document.querySelector('.setup')?.textContent).toContain('1 recording');
     back.emit(view({ speech: { ...view().speech, using: 'light' } }));
     expect(document.querySelector('.setup')).toBeNull();
+  });
+
+  it('shows what is planned and what has rung', async () => {
+    await start(view());
+    const item = {
+      id: 5,
+      kind: 'remind',
+      text: 'pay',
+      at: '2026-12-24T15:00',
+      every: 'once',
+      days: [] as number[],
+      day: 0,
+      area: null,
+    } as const;
+    back.emit(view({ agenda: [item], due: [{ id: 9, text: 'call Ana', at: '2026-12-23T15:00', item: 0 }] }));
+    await flush();
+    expect(document.querySelector('.due')?.textContent).toContain('call Ana');
+    expect(document.querySelector<HTMLElement>('#agenda')?.hidden).toBe(true);
+    click('#plan');
+    expect(document.querySelector('#agenda')?.textContent).toContain('pay');
+    back.calls = [];
+    click('[data-unplan]');
+    click('.due [data-seen="10"]');
+    click('.due [data-seen=""]');
+    await flush();
+    expect(back.calls).toEqual([
+      ['agendaRemove', 5],
+      ['agendaSeen', 9, 10],
+      ['agendaSeen', 9, null],
+    ]);
+    // With nothing planned there is nothing to open.
+    back.emit(view());
+    expect(document.querySelector<HTMLElement>('#plan')?.hidden).toBe(true);
+    expect(document.querySelector<HTMLElement>('#agenda')?.hidden).toBe(true);
+    expect(messageHtml(message({ role: 'user', planned: 'do', text: 'what is <b>left' }))).toContain('what is &lt;b&gt;left');
   });
 });

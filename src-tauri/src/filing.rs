@@ -69,6 +69,8 @@ pub struct Plan {
     pub summary: String,
     /// What becomes of the lines of the answer in view (pinned.rs).
     pub lines: Vec<serde_json::Value>,
+    /// What is planned for later, or no longer (agenda.rs).
+    pub agenda: Vec<serde_json::Value>,
 }
 
 #[derive(Deserialize, Default, Debug, Clone)]
@@ -114,7 +116,7 @@ pub fn read_answer(text: &str) -> (String, Option<Result<Plan>>) {
     }
     // The object alone, without its marks.
     let bare = text.trim().trim_start_matches("```json").trim_start_matches("```").trim_start();
-    if bare.starts_with('{') && ["\"changes\"", "\"known\"", "\"doubts\"", "\"lines\""].iter().any(|k| bare.contains(k)) {
+    if bare.starts_with('{') && ["\"changes\"", "\"known\"", "\"doubts\"", "\"lines\"", "\"agenda\""].iter().any(|k| bare.contains(k)) {
         return (String::new(), Some(object(bare).ok_or_else(bad)));
     }
     (text.trim().to_string(), None)
@@ -439,6 +441,18 @@ pub fn write_log(root: &Path, day: NaiveDate, said: &str, changes: &[NoteChange]
         b += &format!("- {}: {} — {}\n", tr("To ask", "Por preguntar"), one(&d.note), one(&d.question));
     }
     add_to_log(root, day, &b)
+}
+
+/// What was written in the notes through the chat from one day to another.
+pub fn logs(root: &Path, from: NaiveDate, to: NaiveDate) -> String {
+    let mut s = String::new();
+    for d in from.iter_days().take_while(|d| *d <= to).take(62) {
+        if let Some(t) = raw(&root.join(log_folder()).join(format!("{}.md", shown(d)))) {
+            s += notebook::clip(t.trim(), 4000);
+            s += "\n\n";
+        }
+    }
+    notebook::hide_secrets(notebook::clip(&s, 16_000))
 }
 
 pub fn add_to_log(root: &Path, day: NaiveDate, block: &str) -> Result<()> {

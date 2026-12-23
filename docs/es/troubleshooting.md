@@ -12,7 +12,7 @@
 | Los límites no cambian | Son los últimos que dejó la herramienta: se actualizan al usarla con esa cuenta. Mira el «leído hace …». |
 | Gemini sin límites | Abre Antigravity: sus límites solo se leen con él abierto. |
 | Una tarjeta dice «formato no reconocido» | La herramienta cambió su formato; hay que actualizar el lector en `usage.rs` / `accounts.rs`. |
-| Ctrl+Alt+U o Ctrl+Alt+P no hacen nada | Otro programa usa ese atajo. La app sigue funcionando desde la bandeja. |
+| Ctrl+Alt+U, Ctrl+Alt+P o Ctrl+Alt+J no hacen nada | Otro programa usa ese atajo. La app sigue funcionando desde la bandeja. |
 | Una cuenta pide entrar de nuevo | **Conectar ↗** en Cuentas. |
 | Los totales parecen incorrectos | Borra `usage-cache.json` en la carpeta de datos; se reconstruye solo. |
 | La interfaz sale en otro idioma | Ajustes › General y avisos › Idioma. |

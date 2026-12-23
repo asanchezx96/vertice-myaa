@@ -1979,6 +1979,26 @@ dialog:has(.ag-big) {
   flex: 0 1 210px;
   min-width: 0;
 }
+/* When one of the summaries comes. */
+.cs-when {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.cs-when .pick {
+  width: 180px;
+}
+.cs-when input[type='time'] {
+  flex: none;
+  width: 124px;
+  padding: 5px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg-surface-2);
+  color: var(--ink);
+  font: inherit;
+}
 .cs-step {
   display: flex;
   align-items: center;
