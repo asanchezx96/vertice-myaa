@@ -1,10 +1,14 @@
-// Who answers in the chat (agent, account and model) and about what. Kept in localStorage, which every window
-// shares: it can be changed in the chat and in Settings › Chat, and each one follows the other.
-import type { ChatAgent, ChatArea, EntryView } from '../bindings';
+// Who answers in the chat (agent, account and model), about what and how far it can go. Kept in
+// localStorage, which every window shares: it can be changed in the chat and in Settings › Chat,
+// and each one follows the other.
+import type { ChatAgent, ChatArea, ChatMode, EntryView } from '../bindings';
 import { categoryIn } from './categories';
 
 export const AGENTS = ['claude', 'codex', 'gemini'] as const satisfies readonly ChatAgent[];
 export const AGENT_NAMES: Record<ChatAgent, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini' };
+
+/** From the one that does least to the one that does most. */
+export const MODES = ['read', 'ask', 'edits', 'auto'] as const satisfies readonly ChatMode[];
 
 export interface ChatPrefs {
   /** Account that answers ('' = the normal one). */
@@ -14,6 +18,8 @@ export interface ChatPrefs {
   models: Record<ChatAgent, string>;
   /** The company or group everything is about; '' = all of them. */
   area: string;
+  /** What the agent can do without asking. */
+  mode: ChatMode;
 }
 
 export const CHAT_PREFS_KEY = 'vertice:chat';
@@ -25,6 +31,7 @@ export const DEFAULT_CHAT: ChatPrefs = {
   agent: 'claude',
   models: { claude: 'sonnet', codex: '', gemini: '' },
   area: '',
+  mode: 'ask',
 };
 
 export function loadChatPrefs(): ChatPrefs {
@@ -43,6 +50,7 @@ export function loadChatPrefs(): ChatPrefs {
     agent: AGENTS.find((a) => a === v.agent) ?? d.agent,
     models: { claude: model('claude'), codex: model('codex'), gemini: model('gemini') },
     area: typeof v.area === 'string' ? v.area : d.area,
+    mode: MODES.find((m) => m === v.mode) ?? d.mode,
   };
 }
 
@@ -82,6 +90,6 @@ export function mentionOf(text: string, caret: number): { from: number; word: st
 /** A path from the folder of its project on; any other stays as it is. */
 export function inProject(path: string, projects: string[]): string {
   const dirs = projects.map((p) => p.replace(/\\[^\\]+\.code-workspace$/i, '').replace(/\\+$/, ''));
-  const dir = dirs.filter((d) => d && path.toLowerCase().startsWith(`${d.toLowerCase()}\\`)).sort((a, b) => b.length - a.length)[0];
+  const dir = dirs.filter((d) => d && `${path.toLowerCase()}\\`.startsWith(`${d.toLowerCase()}\\`)).sort((a, b) => b.length - a.length)[0];
   return dir ? path.slice(dir.lastIndexOf('\\') + 1) : path;
 }

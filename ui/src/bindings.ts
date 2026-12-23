@@ -114,6 +114,8 @@ export const commands = {
 	chatAnswer: (by: ChatBy, answers: ChatAnswer[], leave: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_answer", { by, answers, leave }, options),
 	chatRetry: (by: ChatBy, id: number, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_retry", { by, id }, options),
 	chatStop: (options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_stop", undefined, options),
+	/** What the user says to what the agent asks for (`ChatView::permit`). */
+	chatPermit: (id: number, answer: PermitAnswer, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_permit", { id, answer }, options),
 	/** Leaves the notes as they were before the changes of a message. */
 	chatUndo: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_undo", { id }, options),
 	/** Empties the conversation; the notes stay. */
@@ -368,6 +370,7 @@ export type ChatBy = {
 	model: string,
 	/**  None: everything. */
 	area?: ChatArea | null,
+	mode?: ChatMode,
 };
 
 /**  A question for the end. */
@@ -425,9 +428,35 @@ export type ChatMessage = {
 	now?: Arranged | null,
 };
 
+/**  How far the agent can go. */
+export type ChatMode = 
+/**  It reads and answers. */
+"read" | 
+/**  It asks before every command that does something and every change. */
+"ask" | 
+/**  It changes the files of the projects; it asks for the rest. */
+"edits" | 
+/**  Its tool judges each thing and asks only about what looks risky. */
+"auto";
+
 export type ChatModel = {
 	id: string,
 	name: string,
+};
+
+/**  Something the agent wants to do and the user has to allow. */
+export type ChatPermit = {
+	id: number,
+	kind: PermitKind,
+	/**  What it is for, as the agent tells the user; "" if it does not say. */
+	why: string,
+	/**
+	 *  The folder of a command, the file of a change or of what it reads, or the tool; "" if
+	 *  there is nothing to say.
+	 */
+	place: string,
+	/**  The command or the change, as it is. */
+	what: string,
 };
 
 /**  The answer that stays in view. */
@@ -463,6 +492,8 @@ export type ChatView = {
 	/**  The answer so far and what the agent is doing, while busy. */
 	partial: string,
 	step?: ChatStep | null,
+	/**  What it asks for before going on. */
+	permit?: ChatPermit | null,
 	/**  Waiting for their turn. */
 	queued: number,
 	/**  Recordings waiting for something to transcribe them with. */
@@ -635,6 +666,12 @@ export type NotesPlace = {
 	obsidian: boolean,
 };
 
+export type PermitAnswer = "yes" | 
+/**  This and whatever else it asks for in this answer. */
+"all" | "no";
+
+export type PermitKind = "run" | "change" | "read" | "other";
+
 export type PickedDir = {
 	path: string,
 	name: string,
@@ -765,7 +802,7 @@ export type SpeechView = {
 /**  The `state` event: the new state, pushed to every window. */
 export type StateEvent = AppState;
 
-export type StepKind = "read" | "search" | "run" | "web" | "note" | 
+export type StepKind = "read" | "search" | "run" | "change" | "web" | "note" | 
 /**  Working out where the notes go. */
 "filing" | 
 /**  Turning a recording into text. */

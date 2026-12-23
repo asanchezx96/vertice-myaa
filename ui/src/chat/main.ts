@@ -1,6 +1,6 @@
 // Chat window: one box where the user writes anything, a note or a question about any project,
-// and the agent works out which it is. Here the box, who answers, about which company or group
-// and the window; what is said, in conversation.ts, and the notes, in notes.ts.
+// and the agent works out which it is. Here the box, who answers, what it can do without asking,
+// about which company or group and the window; what is said, in conversation.ts, and the notes, in notes.ts.
 import '../../styles/tokens.css';
 import '../../styles/components.css';
 import '../../chat.css';
@@ -27,6 +27,7 @@ import {
   inProject,
   loadChatPrefs,
   mentionOf,
+  MODES,
   saveChatPrefs,
   takeAbout,
   type ChatPrefs,
@@ -67,6 +68,7 @@ const chat = initConversation({
     account: accountId(),
     model: P.models[P.agent],
     area: areaNamed(P.area, areas(), loadProjCats(), F.entries),
+    mode: P.mode,
   }),
   note: (name) => void notes.open(name),
   areas: (list) => {
@@ -116,6 +118,17 @@ function renderWho(): void {
   $('#who').innerHTML = html;
 }
 
+let paintedMode = '';
+const MODE_COLORS = { read: 'var(--ink-3)', ask: 'var(--info)', edits: 'var(--good)', auto: 'var(--warning)' };
+
+function renderMode(): void {
+  const options = MODES.map((m): PickOption => ({ v: m, label: t.chat.modes[m], hint: t.chat.modeHints[m], color: MODE_COLORS[m] }));
+  const html = pickerHtml({ value: P.mode, options, attrs: `data-pick="mode" title="${esc(t.chat.modeHelp)}"` });
+  if (html === paintedMode) return;
+  paintedMode = html;
+  $('#mode').innerHTML = html;
+}
+
 let paintedArea = '';
 
 /** What it is about: only shown when there is something to choose from. */
@@ -144,8 +157,9 @@ async function loadModels(): Promise<void> {
 function choose(change: Partial<ChatPrefs>): void {
   P = { ...P, ...change };
   saveChatPrefs(P);
-  painted = paintedArea = ''; // the picker changed by hand
+  painted = paintedArea = paintedMode = ''; // the picker changed by hand
   renderWho();
+  renderMode();
   renderArea();
 }
 
@@ -318,8 +332,13 @@ for (const bar of ['#bar', '#note header'])
     if (e.button === 0 && !(e.target as Element).closest('button')) void startDrag();
   });
 document.addEventListener('pick', (ev) => {
-  if ((ev.target as HTMLElement).dataset.pick === 'area') {
+  const what = (ev.target as HTMLElement).dataset.pick;
+  if (what === 'area') {
     choose({ area: (ev as PickEvent).detail.value });
+    return q.focus();
+  }
+  if (what === 'mode') {
+    choose({ mode: MODES.find((m) => m === (ev as PickEvent).detail.value) ?? P.mode });
     return q.focus();
   }
   const [agent, model = ''] = (ev as PickEvent).detail.value.split(' ');
@@ -359,6 +378,7 @@ window.addEventListener('storage', (e) => {
   else if (e.key === CHAT_PREFS_KEY) {
     P = loadChatPrefs();
     renderWho();
+    renderMode();
     renderArea();
   } else if (e.key === CATS_KEY || e.key === PROJ_CATS_KEY) renderArea();
 });
@@ -369,6 +389,7 @@ initPickers();
 applyTheme();
 applyTexts();
 renderWho();
+renderMode();
 renderArea();
 renderSend();
 q.focus();
@@ -380,8 +401,9 @@ void commands
   .stateGet()
   .then((s) => {
     if (!setLang(s.lang)) return;
-    painted = paintedArea = '';
+    painted = paintedArea = paintedMode = '';
     renderWho();
+    renderMode();
     renderArea();
     renderSend();
     chat.render();

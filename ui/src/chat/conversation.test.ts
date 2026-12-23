@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ChatDoubt, ChatMessage, ChatView, SpeechOption } from '../lib/api';
+import type { ChatDoubt, ChatMessage, ChatPermit, ChatView, SpeechOption } from '../lib/api';
 
 // The backend: what each command was called with, and the view it gives back.
 const back = vi.hoisted((): { view: unknown; calls: [string, ...unknown[]][]; emit: (v: unknown) => void; live: (v: unknown) => void } => ({
@@ -25,7 +25,7 @@ vi.mock('../lib/api', () => ({
   ),
 }));
 
-import { answerHtml, initConversation, messageHtml, pinHtml, questionsHtml, setupHtml } from './conversation';
+import { answerHtml, initConversation, messageHtml, permitHtml, pinHtml, questionsHtml, setupHtml } from './conversation';
 import page from '../../chat.html?raw';
 
 Element.prototype.scrollIntoView = () => undefined; // jsdom does not have it
@@ -51,6 +51,7 @@ const view = (v: Partial<ChatView> = {}): ChatView => ({
   ending: false,
   partial: '',
   step: null,
+  permit: null,
   queued: 0,
   waiting: 0,
   open: false,
@@ -88,6 +89,14 @@ const doubt = (id: number, options: string[] = []): ChatDoubt => ({
   options,
   day: '2026-12-22',
   left: false,
+});
+const permit = (p: Partial<ChatPermit> = {}): ChatPermit => ({
+  id: 1,
+  kind: 'run',
+  why: 'Deletes the compiled files of Shop.',
+  place: 'C:\\shop',
+  what: 'rm -r dist && echo <img src=x>',
+  ...p,
 });
 const flush = () => new Promise((r) => setTimeout(r));
 const click = (sel: string) => document.querySelector<HTMLElement>(sel)?.click();
@@ -166,6 +175,26 @@ describe('what is shown', () => {
     expect(document.querySelector('.step')?.textContent).toContain('Downloading…');
   });
 
+  it('what is asked for is told in words, and the command is on the other side', () => {
+    const show = (p: ChatPermit, raw: boolean) => (document.body.innerHTML = permitHtml(p, raw, 'Codex', (x) => x));
+    show(permit(), false);
+    expect(document.querySelector('.permit b')?.textContent).toBe('Codex wants to run a command');
+    expect(document.querySelector('.permit p')?.textContent).toBe('Deletes the compiled files of Shop.');
+    expect(document.querySelector('.permit')?.textContent).not.toContain('rm -r');
+    show(permit(), true);
+    expect(document.querySelector('.permit pre')?.textContent).toBe('rm -r dist && echo <img src=x>');
+    expect(document.querySelector('.permit p, .permit img')).toBeNull();
+    // Without an explanation, it is said: the command still has to be looked for.
+    show(permit({ why: '' }), false);
+    expect(document.querySelector('.permit p')?.textContent).toContain('did not say what it is for');
+    expect(document.querySelector('.permit')?.textContent).not.toContain('rm -r');
+    show(permit({ kind: 'change', why: '', what: '- a\n+ b\n+ c' }), false);
+    expect(document.querySelector('.permit p')?.textContent).toContain('Lines it adds: 2. Lines it takes out: 1.');
+    show(permit({ kind: 'change', what: '- a\n+ b\n  c' }), true);
+    expect([document.querySelector('.gone')?.textContent, document.querySelector('.come')?.textContent]).toEqual(['- a', '+ b']);
+    expect(document.querySelector('.permit pre')?.textContent).toBe('- a\n+ b\n  c');
+  });
+
   it('a README is named with its folder', () => {
     document.body.innerHTML = messageHtml(message({ known: [{ file: 'Work/Shop/README.md', text: 'x', done: false }] }));
     expect(document.querySelector('.note')?.textContent).toBe('Shop/README');
@@ -173,7 +202,7 @@ describe('what is shown', () => {
 });
 
 describe('the conversation', () => {
-  const by = { agent: 'codex' as const, account: '', model: '' };
+  const by = { agent: 'codex' as const, account: '', model: '', mode: 'ask' as const };
   const said: string[] = [];
   const opened: string[] = [];
   async function start(v: ChatView) {
@@ -220,6 +249,34 @@ describe('the conversation', () => {
     back.live({ partial: 'late', step: null });
     expect(document.querySelector<HTMLElement>('#live')?.hidden).toBe(true);
     expect(document.querySelector('#log')?.textContent).not.toContain('late');
+  });
+
+  it('what the agent asks for waits for an answer, and each one starts in words', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    await start(view({ busy: true, permit: permit() }));
+    expect(document.querySelector('.step')).toBeNull();
+    // Meant for what was there before.
+    click('[data-allow="yes"]');
+    expect(back.calls).toEqual([]);
+    clock.mockReturnValue(2000);
+    click('[data-side="what"]');
+    expect(document.querySelector('.permit pre')?.textContent).toContain('rm -r dist');
+    expect((document.activeElement as HTMLElement).dataset.side).toBe('what');
+    back.live({ partial: 'more', step: null });
+    expect(document.querySelector('.permit pre')).not.toBeNull();
+    click('[data-allow="yes"]');
+    back.emit(view({ busy: true, permit: permit({ id: 2 }) }));
+    expect(document.querySelector('.permit pre')).toBeNull();
+    clock.mockReturnValue(3000);
+    click('[data-allow="no"]');
+    expect(back.calls).toEqual([
+      ['chatPermit', 1, 'yes'],
+      ['chatPermit', 2, 'no'],
+    ]);
+    back.emit(view({ busy: true }));
+    expect(document.querySelector('.permit')).toBeNull();
+    expect(document.querySelector('.step')?.textContent).toContain('Thinking…');
+    clock.mockRestore();
   });
 
   it('there is only something to finish when something was filed or left to ask', async () => {

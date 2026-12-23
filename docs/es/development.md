@@ -64,7 +64,7 @@ vertice-myaa/
 │     │  ├─ pricing.ts     costo estimado
 │     │  ├─ picker.ts      selectores propios (también dentro de diálogos)
 │     │  ├─ agents.ts      datos y grafo de la vista Agentes
-│     │  ├─ chatPrefs.ts   agente, cuenta y modelo que responden en el chat, y de qué empresa o grupo
+│     │  ├─ chatPrefs.ts   agente, cuenta y modelo que responden en el chat, de qué empresa o grupo y con qué modo
 │     │  ├─ markdown.ts    Markdown de las respuestas a HTML seguro
 │     │  └─ fuzzy.ts       búsqueda del lanzador
 │     ├─ panel/
@@ -91,7 +91,9 @@ vertice-myaa/
 │     ├─ usage.rs          lectores incrementales de los tres historiales (+ protobuf/SQLite)
 │     ├─ agents.rs         vista Agentes: lee las conversaciones en vivo, solo mientras está abierta
 │     ├─ chat.rs           la conversación del chat: cola, qué se le envía al agente, dudas y deshacer; los eventos "chat" y "chat-live"
-│     ├─ cli.rs            ejecuta Claude Code, Codex o Antigravity en solo lectura y sigue su respuesta
+│     ├─ cli.rs            ejecuta Claude Code, Codex o Antigravity y sigue su respuesta
+│     ├─ permit.rs         lo que el agente puede hacer (los modos), cómo se muestra lo que pide y qué se le dice
+│     ├─ rpc.rs            la conversación con Codex (app-server) y Antigravity (acp) cuando pueden actuar
 │     ├─ context.rs        lo que el chat le adelanta al agente: mapa del proyecto que nombras y agentes en marcha
 │     ├─ pinned.rs         la respuesta fijada: sus líneas y lo que se dice de cada una
 │     ├─ filing.rs         hacer, anotar y deshacer los cambios en las notas que pide el agente

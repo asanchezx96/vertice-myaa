@@ -365,6 +365,11 @@ pub fn minimize_chat(app: &AppHandle) {
     }
 }
 
+/// Whether the user can see the chat.
+pub fn chat_in_view(app: &AppHandle) -> bool {
+    app.get_webview_window(CHAT).is_some_and(|w| w.is_visible().unwrap_or(false))
+}
+
 /// Closes the window; an answer on its way goes on and is there the next time.
 pub fn close_chat(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(CHAT) {

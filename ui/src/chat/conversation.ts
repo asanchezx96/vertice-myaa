@@ -4,6 +4,9 @@
 // answers being written live; the rest is the backend's. Where the notes are kept and what
 // transcribes the recordings is set in the panel, not here.
 //
+// What the agent wants to do and has to be allowed is shown at the end, in words; the command or
+// the change as it is, on the other side of the same card.
+//
 // The answer being gone through stays above, with its own scroll: a click on its lines chooses the
 // ones the next message replies to, and they change there.
 import {
@@ -15,10 +18,13 @@ import {
   type ChatDoubt,
   type ChatLine,
   type ChatMessage,
+  type ChatPermit,
   type ChatStep,
   type ChatView,
   type NoteChange,
+  type PermitAnswer,
 } from '../lib/api';
+import { AGENT_NAMES } from '../lib/chatPrefs';
 import { esc } from '../lib/format';
 import { t } from '../lib/i18n';
 import { itemText, markdown } from '../lib/markdown';
@@ -43,6 +49,8 @@ export interface ChatHost {
 const REPLY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v4"/></svg>';
 const FOLD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 4 4H6l4-4zM12 14v6"/></svg>';
+/** A click this soon after something is asked was meant for what was there before. */
+const TOO_SOON = 400;
 /** An answer shorter than this is not worth keeping in view. */
 const SHORT = 200;
 
@@ -158,6 +166,34 @@ export function questionsHtml(doubts: ChatDoubt[], drafts: ReadonlyMap<number, s
     <div class="row"><button type="submit" class="btn small primary">${esc(n.save)}</button><button type="button" class="btn small ghost" data-leave>${esc(n.leave)}</button></div></form>`;
 }
 
+/** What the agent asks for. `raw`: the command or the change itself instead of what it is for. */
+export function permitHtml(p: ChatPermit, raw: boolean, who: string, shorten: (path: string) => string): string {
+  const n = t.chat.permit;
+  const side = (on: boolean, id: string, label: string) =>
+    `<button type="button" data-side="${id}" aria-pressed="${on}">${esc(label)}</button>`;
+  const line = (l: string) => {
+    const cls = p.kind === 'change' ? { '+': 'come', '-': 'gone' }[l[0] ?? ''] : undefined;
+    return cls ? `<span class="${cls}">${esc(l)}</span>` : esc(l);
+  };
+  // Of a change something can be told all the same, unless it was too long to come whole.
+  const count = (c: string) => p.what.split('\n').filter((l) => l.startsWith(c)).length;
+  const unsaid = () => (p.kind === 'change' && !p.what.endsWith('…') ? `${n.lines(count('+'), count('-'))} ${n.unsaid}` : n.unsaid);
+  const answer = (id: PermitAnswer, cls: string) =>
+    `<button type="button" class="btn small ${cls}" data-allow="${id}">${esc(n.answers[id])}</button>`;
+  return `<section class="permit" data-permit="${p.id}" aria-label="${esc(n.asks[p.kind](who))}">
+    <header><b>${esc(n.asks[p.kind](who))}</b><div class="sides" role="group" aria-label="${esc(n.sides)}">${side(!raw, 'why', n.why)}${side(raw, 'what', n.what[p.kind])}</div></header>
+    ${raw ? `<pre tabindex="0">${p.what.split('\n').map(line).join('\n')}</pre>` : `<p>${itemText(p.why || unsaid())}</p>`}
+    ${
+      p.place
+        ? `<small>${p.place
+            .split('\n')
+            .map((x) => esc(shorten(x)))
+            .join('<br>')}</small>`
+        : ''
+    }
+    <div class="row">${answer('yes', 'primary')}${answer('all', '')}${answer('no', 'ghost')}</div></section>`;
+}
+
 function stepText(s: ChatStep | null | undefined, shorten: (path: string) => string): string {
   const c = t.chat;
   if (!s) return c.thinking;
@@ -206,6 +242,8 @@ export function initConversation(host: ChatHost) {
   let setup = false;
   /** What is on the page: it is repainted only when it changes, not to lose what is being used. */
   let painted = '';
+  /** What is being asked for, since when it is seen and on which side. */
+  let permit = { id: -1, at: 0, raw: false };
 
   const asking = (): ChatDoubt[] => (V?.ending && !V.busy ? V.doubts.filter((d) => !d.left) : []);
 
@@ -213,7 +251,11 @@ export function initConversation(host: ChatHost) {
     const live = el('live');
     if (!V?.busy) return;
     const more = V.queued ? ` · ${t.chat.queued(V.queued)}` : '';
-    live.innerHTML = `${V.partial ? `<div class="msg md">${markdown(V.partial)}</div>` : ''}<div class="step"><span class="pulse"></span><span>${esc(stepText(V.step, host.shorten) + more)}</span></div>`;
+    const said = V.partial ? `<div class="msg md">${markdown(V.partial)}</div>` : '';
+    // It does nothing until it is answered.
+    live.innerHTML = V.permit
+      ? said
+      : `${said}<div class="step"><span class="pulse"></span><span>${esc(stepText(V.step, host.shorten) + more)}</span></div>`;
   }
 
   /** Follows the end of the conversation unless the user has scrolled up to read. */
@@ -326,9 +368,10 @@ export function initConversation(host: ChatHost) {
 
     const ask = asking();
     const need = !v.speech.using && (setup || v.waiting > 0) ? setupHtml(v) : '';
+    const asks = v.permit ? permitHtml(v.permit, permit.raw, AGENT_NAMES[host.by().agent], host.shorten) : '';
     const html =
       v.messages.length || ask.length || v.busy || need
-        ? `${v.messages.map((m) => messageHtml(m, v.pin?.id)).join('')}<div id="live"${v.busy ? '' : ' hidden'}></div>${need}${ask.length ? questionsHtml(ask, drafts) : ''}`
+        ? `${v.messages.map((m) => messageHtml(m, v.pin?.id)).join('')}<div id="live"${v.busy ? '' : ' hidden'}></div>${asks}${need}${ask.length ? questionsHtml(ask, drafts) : ''}`
         : blankHtml(v);
     keepEnd(() => {
       renderAbove();
@@ -350,10 +393,12 @@ export function initConversation(host: ChatHost) {
     const added = v.messages.at(-1)?.id !== V?.messages.at(-1)?.id;
     const asked = asking().length;
     V = v;
+    const wants = v.permit && v.permit.id !== permit.id;
+    if (v.permit && wants) permit = { id: v.permit.id, at: Date.now(), raw: false };
     host.areas(v.areas);
     if (v.speech.using) setup = false;
     for (const id of drafts.keys()) if (!v.doubts.some((d) => d.id === id)) drafts.delete(id);
-    render(toEnd || added || asking().length > asked);
+    render(toEnd || added || !!wants || asking().length > asked);
     // An answer that does not fit is read from its start, not from its end.
     const last = list.querySelector('.msg.agent:nth-last-child(1 of .msg)');
     if (added && last && !asking().length && last.clientHeight > list.clientHeight) last.scrollIntoView({ block: 'start' });
@@ -402,7 +447,14 @@ export function initConversation(host: ChatHost) {
     if (!b || b.matches('.re')) return onLine(e);
     const ds = b.dataset;
     const doubt = Number(b.closest<HTMLElement>('[data-q]')?.dataset.q);
-    if (ds.settings !== undefined) settings();
+    if (ds.side) {
+      permit.raw = ds.side === 'what';
+      render();
+      list.querySelector<HTMLElement>('.permit [data-side][aria-pressed="true"]')?.focus({ preventScroll: true });
+    } else if (ds.allow) {
+      const id = Number(b.closest<HTMLElement>('[data-permit]')?.dataset.permit);
+      if (Date.now() - permit.at >= TOO_SOON) void run(commands.chatPermit(id, ds.allow as PermitAnswer), true);
+    } else if (ds.settings !== undefined) settings();
     else if (ds.zoom !== undefined) b.classList.toggle('big');
     else if (ds.forget !== undefined) {
       setup = false;

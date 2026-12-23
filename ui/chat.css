@@ -577,17 +577,23 @@ svg {
   gap: 6px;
   margin-top: 7px;
 }
-#who {
+#who,
+#mode {
   flex: 0 1 auto;
   min-width: 0;
 }
-#who .pick-btn {
+#who .pick-btn,
+#mode .pick-btn {
   padding-top: 4px;
   padding-bottom: 4px;
   font-size: 12px;
 }
 .pick-list {
   max-width: calc(100vw - 16px);
+}
+/* What a mode does has to be read whole to choose it. */
+.pick-hint {
+  white-space: normal;
 }
 #send {
   flex: none;
@@ -612,6 +618,83 @@ svg {
 }
 #send.stop svg {
   fill: currentColor;
+}
+
+/* ---------- what the agent asks to do (chat/conversation.ts) ---------- */
+.permit {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--warning);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+}
+.permit header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.permit p {
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.permit pre {
+  max-height: 40vh;
+  margin: 0;
+  padding: 9px 11px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-page);
+  font: 11.5px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.permit .come {
+  color: var(--good);
+}
+.permit .gone {
+  color: var(--critical);
+}
+.permit > small {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+/* The two sides of what is asked: what it is for and the command as it is. */
+.sides {
+  flex: none;
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--bg-page);
+}
+.sides button {
+  padding: 2px 10px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sides button:hover {
+  color: var(--ink);
+}
+.sides button[aria-pressed='true'] {
+  background: var(--bg-surface-hover);
+  color: var(--ink);
+  font-weight: 600;
+}
+.sides button:focus-visible,
+.permit pre:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* ---------- what was filed and what is asked (chat/conversation.ts) ---------- */

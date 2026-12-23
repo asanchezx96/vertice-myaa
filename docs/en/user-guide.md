@@ -76,7 +76,7 @@ Use:
 
 ### Chat
 
-The widget's **💬** button opens a small window with a single conversation, where you write whatever you need: a note, a question about a project, about your notes or about anything. There is no project or mode to choose: the agent works out what it is and what you mean. It also opens from the tray menu, and the **💬** of each project in the widget opens it with its name already written.
+The widget's **💬** button opens a small window with a single conversation, where you write whatever you need: a note, a question about a project, about your notes or about anything. There is no project to choose, and no need to say whether it is a note or a question: the agent works out what it is and what you mean. It also opens from the tray menu, and the **💬** of each project in the widget opens it with its name already written.
 
 - **Questions**: the agent reads and searches the files of the projects you added to Vértice to answer. If you ask about the code of one that is not there, it tells you it is not assigned to Vértice. It also knows what your notes say ("what do I have for tomorrow?") and what your agents are doing at that moment.
 - **Which company it is about**: chosen at the top, next to "Chat". It lists the groups of your projects and the main folders of your notes. With one chosen, the agent only gets its projects, its notes and the ones loose in the main folder, and what is new is kept in its folder. It stays that way until you choose another; **Everything** removes the limit.
@@ -87,7 +87,12 @@ The widget's **💬** button opens a small window with a single conversation, wh
 - **Names of projects**: just mention them. **@** looks for them by part of the name.
 - **No waiting**: you can go on writing while it answers; what is new waits its turn.
 - **Window**: it moves together with the widget. If you drag it somewhere else, it follows from there; closing and opening it brings it back next to the widget. **Minimize** (or **Esc**, or the widget's **💬**) puts it out of the way as it is, with what you were writing, and the **💬** brings it back; **closing** it drops what you have not sent. Either way, an answer on its way goes on. **+** clears the conversation.
-- **Read-only**: the agent cannot change your projects. The only thing written is your notes, and Vértice does it. If you ask for a change in the code, it is noted as a task.
+- **What it can do**: besides answering, the agent runs commands and changes the files of your projects when you ask it to. How far it goes without asking you is chosen at the bottom, next to who answers:
+  - **Read only**: it reads and answers. If you ask for a change in a project, it is noted as a task.
+  - **Ask** (the one it starts with): it asks you before running a command or changing a file. Claude Code and Codex do not ask for commands that only read; Gemini asks for all of them.
+  - **Accept edits**: it changes the files of your projects without asking. It still asks for commands, for deleting a file, for files outside your projects and for those that begin with a dot or are in a folder that does (`.env`, `.git`…).
+  - **Automatic**: the agent itself judges what is safe. What looks risky it asks you, or does not do.
+- **When it asks**: a card says in words what it is for. The switch **What it is for | Command** shows the command as it is; for a file, the change line by line. **Allow** is for that one; **Allow all in this answer**, for whatever is left until it finishes answering; with **Don't allow**, it goes on without doing it and tells you what was left undone. The explanation is written by the agent: if something looks odd, look at the command. Nothing is done until you answer, and if the chat is not in view you get a notification.
 - **Usage**: each message counts against the account's limits. What you have spent in the chat is in **Activity › Chat**. With Claude Code and Codex no conversation is left in the tool, so it does not show up in the other tabs of Activity or in Agents.
 - **Format**: what you write and what the agent answers are shown with their Markdown format.
 - **Keys**: **Enter** sends, **Shift+Enter** adds a line and **Esc** minimizes (first, it closes the open note or takes out the lines chosen).

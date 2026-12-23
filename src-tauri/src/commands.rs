@@ -17,6 +17,7 @@ use crate::diag::DiagItem;
 use crate::engine::{lock, push_state, refresh_all, AppState, Core};
 use crate::folders::{GitInfo, ProjectMemory, Suggestion, View};
 use crate::i18n::tr;
+use crate::permit::PermitAnswer;
 use crate::pinned::ChatLine;
 use crate::speech::Speech;
 use crate::util::{AppError, Result};
@@ -561,6 +562,16 @@ pub async fn chat_retry(app: AppHandle, by: ChatBy, id: i64) -> Result<ChatView>
 pub async fn chat_stop(app: AppHandle) -> Result<()> {
     blocking(move || {
         app.state::<Chat>().stop();
+        Ok(())
+    })
+    .await
+}
+
+/// What the user says to what the agent asks for (`ChatView::permit`).
+#[tauri::command]
+pub async fn chat_permit(app: AppHandle, id: i64, answer: PermitAnswer) -> Result<ChatView> {
+    with_chat(app, move |_, c| {
+        c.permit(id, answer);
         Ok(())
     })
     .await

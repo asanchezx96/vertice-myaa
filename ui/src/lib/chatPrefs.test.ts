@@ -21,12 +21,18 @@ describe('chat preferences', () => {
     expect(loadChatPrefs()).toEqual(DEFAULT_CHAT);
     localStorage.setItem(CHAT_PREFS_KEY, '{not json');
     expect(loadChatPrefs()).toEqual(DEFAULT_CHAT);
-    localStorage.setItem(CHAT_PREFS_KEY, JSON.stringify({ agent: 'other', account: 3, models: { claude: 7 } }));
+    localStorage.setItem(CHAT_PREFS_KEY, JSON.stringify({ agent: 'other', account: 3, models: { claude: 7 }, mode: 'all' }));
     expect(loadChatPrefs()).toEqual(DEFAULT_CHAT);
   });
 
   it('round-trips, with one model per agent', () => {
-    const p = { account: 'c1', agent: 'codex' as const, models: { claude: '', codex: 'gpt-6', gemini: '' }, area: 'Shop' };
+    const p = {
+      account: 'c1',
+      agent: 'codex' as const,
+      models: { claude: '', codex: 'gpt-6', gemini: '' },
+      area: 'Shop',
+      mode: 'read' as const,
+    };
     saveChatPrefs(p);
     expect(loadChatPrefs()).toEqual(p);
   });
@@ -48,6 +54,7 @@ describe('chat preferences', () => {
     const all = ['C:\\p', 'C:\\p\\app\\team.code-workspace', ''];
     expect(inProject('c:\\P\\app\\src\\a.ts', all)).toBe('app\\src\\a.ts');
     expect(inProject('C:\\p\\app2\\a.ts', all)).toBe('p\\app2\\a.ts');
+    expect(inProject('C:\\p\\app', all)).toBe('app');
     expect(inProject('D:\\x\\a.ts', all)).toBe('D:\\x\\a.ts');
     expect(inProject('main', all)).toBe('main');
   });

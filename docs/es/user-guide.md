@@ -76,7 +76,7 @@ Uso:
 
 ### Chat
 
-El botón **💬** del widget abre una ventana pequeña con una sola conversación, donde escribes lo que necesites: una nota, una pregunta sobre un proyecto, sobre tus notas o sobre cualquier tema. No hay que elegir proyecto ni modo: el agente deduce qué es y a qué te refieres. También se abre desde el menú de la bandeja, y el **💬** de cada proyecto del widget la abre con su nombre ya escrito.
+El botón **💬** del widget abre una ventana pequeña con una sola conversación, donde escribes lo que necesites: una nota, una pregunta sobre un proyecto, sobre tus notas o sobre cualquier tema. No hay que elegir proyecto ni decir si es una nota o una pregunta: el agente deduce qué es y a qué te refieres. También se abre desde el menú de la bandeja, y el **💬** de cada proyecto del widget la abre con su nombre ya escrito.
 
 - **Preguntas**: el agente lee y busca en los archivos de los proyectos que agregaste a Vértice para contestar. Si preguntas por el código de uno que no está, te dice que no está asignado a Vértice. También sabe qué hay en tus notas («¿qué tengo para mañana?») y qué están haciendo tus agentes en ese momento.
 - **De qué empresa se habla**: se elige arriba, junto a «Chat». Aparecen los grupos de tus proyectos y las carpetas principales de tus notas. Con uno elegido, el agente solo recibe sus proyectos, sus notas y las que están sueltas en la carpeta principal, y lo nuevo se guarda en su carpeta. Se queda así hasta que elijas otro; **Todo** quita el límite.
@@ -87,7 +87,12 @@ El botón **💬** del widget abre una ventana pequeña con una sola conversaci�
 - **Nombres de proyectos**: basta con mencionarlos. **@** los busca por parte del nombre.
 - **Sin esperar**: puedes seguir escribiendo mientras responde; lo nuevo espera su turno.
 - **Ventana**: se mueve junto con el widget. Si la arrastras a otro sitio, lo sigue desde ahí; al cerrarla y abrirla vuelve a su lado. **Minimizar** (o **Esc**, o el **💬** del widget) la quita de en medio tal como está, con lo que tuvieras escrito, y el **💬** la trae de vuelta; **cerrarla** descarta lo que no hayas enviado. En los dos casos, una respuesta en curso continúa. **+** vacía la conversación.
-- **Solo lectura**: el agente no puede cambiar tus proyectos. Lo único que se escribe son tus notas, y lo hace Vértice. Si le pides un cambio en el código, lo anota como tarea.
+- **Qué puede hacer**: además de contestar, el agente ejecuta comandos y cambia archivos de tus proyectos cuando se lo pides. Hasta dónde llega sin preguntarte se elige abajo, junto a quién responde:
+  - **Solo leer**: lee y contesta. Si le pides un cambio en un proyecto, lo anota como tarea.
+  - **Preguntar** (el de inicio): te pide permiso antes de ejecutar un comando o cambiar un archivo. Claude Code y Codex no lo piden para los comandos que solo leen; Gemini lo pide para todos.
+  - **Aceptar ediciones**: cambia los archivos de tus proyectos sin preguntar. Los comandos te los sigue pidiendo, y también borrar un archivo, los archivos de fuera de tus proyectos y los que empiezan por punto o están en una carpeta que empieza por punto (`.env`, `.git`…).
+  - **Automático**: el propio agente juzga qué es seguro. Lo que le parece arriesgado te lo pregunta o no lo hace.
+- **Cuando pide permiso**: una tarjeta dice con palabras para qué es. El interruptor **Para qué es | Comando** enseña el comando tal cual; en un archivo, el cambio línea por línea. **Permitir** vale para eso; **Permitir todo en esta respuesta**, para lo que falte hasta que termine de contestar; con **No permitir**, sigue sin hacerlo y te dice qué quedó pendiente. La explicación la escribe el agente: si algo no te cuadra, mira el comando. Mientras no contestes no hace nada, y si el chat no está a la vista te llega un aviso.
 - **Consumo**: cada mensaje gasta de los límites de la cuenta. Lo que llevas gastado en el chat está en **Actividad › Chat**. Con Claude Code y Codex no queda una conversación en la herramienta, así que no aparece en las demás pestañas de Actividad ni en Agentes.
 - **Formato**: lo que escribes y lo que responde el agente se muestran con formato Markdown.
 - **Teclas**: **Enter** envía, **Mayús+Enter** baja de línea y **Esc** minimiza (antes, cierra la nota abierta o quita las líneas elegidas).

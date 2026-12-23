@@ -1,8 +1,9 @@
 //! The chat: one conversation where the user writes whatever comes up, and the agent works out
 //! what it is (a question, something to keep in the notes, both) and which project it is about.
 //!
-//! Every message is one run of the chosen tool (cli.rs), which can read the added projects but
-//! change nothing. What it needs goes with the message: the notes (notebook.rs), the project it
+//! Every message is one run of the chosen tool (cli.rs), which can read the added projects and, in
+//! the mode the user chooses (permit.rs), run commands and change them: what has to be asked is
+//! shown in the window and waits there for an answer. What it needs goes with the message: the notes (notebook.rs), the project it
 //! names and what the agents are doing (context.rs), and the last messages. Nothing is resumed,
 //! so any message may be answered by another agent, model or account. The answer ends, if there
 //! is something to keep, with the list of changes to the notes, which Vértice makes (filing.rs).
@@ -16,7 +17,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Instant;
 
 use base64::Engine;
@@ -32,6 +33,7 @@ use crate::filing::{self, log_folder, parse_day, raw, rules_note, shown, weekday
 use crate::folders::{folder_name, Project};
 use crate::i18n::{es, tr};
 use crate::notebook::{self, Note};
+use crate::permit::{self, ChatMode, ChatPermit, PermitAnswer};
 use crate::pinned::{self, Arranged, ChatLine, LineMark, LineState};
 use crate::speech::{is_audio, Speech, SpeechView};
 use crate::util::{now_ms, write_atomic, Result};
@@ -142,6 +144,8 @@ pub struct ChatView {
     /// The answer so far and what the agent is doing, while busy.
     pub partial: String,
     pub step: Option<ChatStep>,
+    /// What it asks for before going on.
+    pub permit: Option<ChatPermit>,
     /// Waiting for their turn.
     pub queued: u32,
     /// Recordings waiting for something to transcribe them with.
@@ -191,6 +195,8 @@ pub struct ChatBy {
     /// None: everything.
     #[serde(default)]
     pub area: Option<ChatArea>,
+    #[serde(default)]
+    pub mode: ChatMode,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, specta::Type)]
@@ -274,6 +280,10 @@ struct Now {
     step: Option<ChatStep>,
     pid: u32,
     stopped: bool,
+    permit: Option<ChatPermit>,
+    permitted: Option<PermitAnswer>,
+    /// The user allows whatever is left of this answer.
+    all: bool,
 }
 
 pub struct Chat {
@@ -284,6 +294,8 @@ pub struct Chat {
     images: PathBuf,
     saved: Mutex<Saved>,
     now: Mutex<Now>,
+    /// The user has answered what the agent asked for, or stopped it.
+    told: Condvar,
     views: AtomicI64,
 }
 
@@ -291,12 +303,15 @@ pub struct Chat {
 
 const SYSTEM: &str = "You are the assistant behind a small chat window on the desktop. The user writes there whatever comes up: notes to keep, questions about their projects, their notes or their agents, or about anything else. You work out which it is and which project it is about, and give what is asked. You can read and search but not change anything: the app files the notes the way your answer says.";
 
+/// When it may do things. It begins the same: that tells its questions from the user's own work.
+const SYSTEM_ACT: &str = "You are the assistant behind a small chat window on the desktop. The user writes there whatever comes up: things to do on this computer or in their projects, notes to keep, questions about their projects, their notes or their agents, or about anything else. You work out which it is and which project it is about, and do or give what is asked. You can read, search, run commands and change files: the app asks the user when it has to. It also files the notes, the way your answer says.";
+
 const RULES: &str = r#"How to answer the message at the end.
 
 Work out by yourself what it is; one message may be several things, each treated in its own way. Never ask whether it is a note or a question, or which project it is about, when the message, the conversation, the notes or the list of projects tell it.
 A message that goes on from the ones before keeps their limits: if they had asked for one company, one project or one day only, so does "now number them".
-- Something they want to know: answer it in Markdown, short and direct, in the language of the user. About a project, look at its files before answering: go straight to the ones that matter with its map, if it is above, and name them by their path inside the project. You can only read the folders in <projects>, with all that is inside them. When answering needs the files of a project or repository that is not there, neither in the list nor, after looking for a folder with its name (**/name/**), inside the ones listed, say in one line, in the language of the user, that it is not assigned to Vértice ("X no está asignado a Vértice"), and nothing else about it: not that you have no access to their folders, nor that it is not on their computer, which you cannot know. What the notes say of it you still answer. About the notes (what is left to do, what was agreed, what there is for a day), the notes above are enough. About the agents, what is said of them above. About something recent, search the web. The rest, from what you know. Things to go through one by one (tasks, faults, options) go in a numbered list that does not start again in each section, without explaining it: they will reply by number. When the message is about points of a list you already gave (they quote them with their number, "11. ...", or say it), those numbers stay: answer each point under its own, in bold at the start ("**11.** ..."), and never number them again from 1. What has to be told apart inside one goes in bullets that start with its number ("- 11.1 ...", "- 11.2 ..."). The numbers are of the answer: they are not filed. A note is named as [[its name]], which opens it.
-- Something to keep (a task, a reminder, an idea, a requirement, a fault, an agreement, something that was done or has changed): file it as said below. Use no tool for it: all you need is here. If they ask you to change a project yourself, file it as a task and say in one line that it is noted, not done: nothing can be changed from here.
+- Something they want to know: answer it in Markdown, short and direct, in the language of the user. About a project, look at its files before answering: go straight to the ones that matter with its map, if it is above, and name them by their path inside the project. The folders you have are the ones in <projects>, with all that is inside them. When answering needs the files of a project or repository that is not there, neither in the list nor, after looking for a folder with its name (**/name/**), inside the ones listed, say in one line, in the language of the user, that it is not assigned to Vértice ("X no está asignado a Vértice"), and nothing else about it: not that you have no access to their folders, nor that it is not on their computer, which you cannot know. What the notes say of it you still answer. About the notes (what is left to do, what was agreed, what there is for a day), the notes above are enough. About the agents, what is said of them above. About something recent, search the web. The rest, from what you know. Things to go through one by one (tasks, faults, options) go in a numbered list that does not start again in each section, without explaining it: they will reply by number. When the message is about points of a list you already gave (they quote them with their number, "11. ...", or say it), those numbers stay: answer each point under its own, in bold at the start ("**11.** ..."), and never number them again from 1. What has to be told apart inside one goes in bullets that start with its number ("- 11.1 ...", "- 11.2 ..."). The numbers are of the answer: they are not filed. A note is named as [[its name]], which opens it.
+- Something to keep (a task, a reminder, an idea, a requirement, a fault, an agreement, something that was done or has changed): file it as said below. Use no tool for it: all you need is here. {asked}
 
 To file, end the answer with one block and nothing after it:
 <notes>{"changes":[
@@ -322,6 +337,10 @@ How to fill the block:
 10. Fix the spelling and keep the meaning, the names and the figures. Add nothing of your own.
 11. "project" is the name, as it is in the list of projects, of the one the idea is about, or of the folder inside it, when it is about its software; otherwise "".
 12. "answered" has the numbers of the pending questions that the message answers; file what they were about accordingly. "end" is true when the user says they are done or asks for the pending questions: the app then asks them, so you do not. "date" is only for when they say the notes themselves are of another day, as YYYY-MM-DD."#;
+
+/// What to do when they ask for something to be done, in each case.
+const ASKED_READ: &str = "If they ask you to change a project or run something yourself, file it as a task and say in one line that it is noted, not done: in the mode chosen at the bottom of the window you can only read, and with another one it could be done from here.";
+const ASKED_ACT: &str = "If they ask you to do it yourself, now, do it as said below and do not file it.";
 
 const FROM_AUDIO: &str = r#"This time there is only something to file: the transcript of a recording, made by a program. It does not say who speaks and some words are wrong, above all names. Take out what is worth keeping: agreements, tasks (with who has to do them, if it is said), ideas and requirements by project, dates. Leave out small talk and what was only being thought aloud. Put nothing that is not in the transcript. Names you are not sure of go in "doubts", 6 at most.
 Also add "summary" to the block: Markdown in the language of the recording, 40 lines at most, with what was talked about, what was agreed, the tasks and who has them, and what was left to confirm."#;
@@ -352,6 +371,8 @@ struct Prompt<'a> {
     /// What the user has been talking about, to choose the notes that go.
     about: &'a str,
     pending: &'a [ChatDoubt],
+    /// How to do things, if it can (`permit::rules`).
+    act: &'a str,
     /// Where the images are, if any is spoken of.
     images: Option<&'a Path>,
     /// Day of what there is to file, if it is not today.
@@ -452,7 +473,16 @@ impl Prompt<'_> {
             let list: String = self.pending.iter().enumerate().map(|(i, d)| format!("{}. {} — {}\n", i + 1, d.note, d.question)).collect();
             s += &format!("<pending_questions>\n{list}</pending_questions>\n");
         }
-        s += &format!("\n{}\n", RULES.replace("{rules}", rules_note()).replace("{date_format}", if es() { "DD-MM-YYYY" } else { "YYYY-MM-DD" }));
+        s += &format!(
+            "\n{}\n",
+            RULES
+                .replace("{asked}", if self.act.is_empty() { ASKED_READ } else { ASKED_ACT })
+                .replace("{rules}", rules_note())
+                .replace("{date_format}", if es() { "DD-MM-YYYY" } else { "YYYY-MM-DD" })
+        );
+        if !self.act.is_empty() {
+            s += &format!("\n{}\n", self.act);
+        }
         if self.audio {
             s += &format!("\n{FROM_AUDIO}\n");
         }
@@ -718,8 +748,15 @@ impl Chat {
         for job in std::mem::take(&mut saved.queue) {
             saved.fail(tr("Vértice closed before answering this.", "Vértice se cerró antes de responder esto.").into(), job);
         }
-        let chat =
-            Chat { file, dir: data_dir.join("general-chat"), images: data_dir.join("chat-images"), saved: Mutex::new(saved), now: Default::default(), views: Default::default() };
+        let chat = Chat {
+            file,
+            dir: data_dir.join("general-chat"),
+            images: data_dir.join("chat-images"),
+            saved: Mutex::new(saved),
+            now: Default::default(),
+            told: Default::default(),
+            views: Default::default(),
+        };
         chat.sweep(&lock(&chat.saved));
         chat
     }
@@ -766,6 +803,7 @@ impl Chat {
             busy: n.busy,
             partial: n.partial.clone(),
             step: n.step.clone(),
+            permit: n.permit.clone(),
             queued: (s.queue.len() as u32).saturating_sub(u32::from(n.busy)),
             waiting: s.waiting.len() as u32,
             open: s.messages.iter().any(|m| m.id > s.ended && !m.undone && !m.changes.is_empty()),
@@ -1027,10 +1065,40 @@ impl Chat {
         let mut n = lock(&self.now);
         if n.busy {
             n.stopped = true;
+            n.permit = None;
+            self.told.notify_all();
             if n.pid != 0 {
                 kill_tree(n.pid);
             }
         }
+    }
+
+    /// What the user says to what the agent asks for. `id`: what they were shown; if it is no
+    /// longer that, nothing is answered.
+    pub fn permit(&self, id: i64, answer: PermitAnswer) {
+        let mut n = lock(&self.now);
+        if n.permit.as_ref().is_some_and(|p| p.id == id) {
+            n.permit = None;
+            n.permitted = Some(answer);
+            self.told.notify_all();
+        }
+    }
+
+    /// Shows what the agent asks for (`tell`) and waits for the user, however long they take.
+    fn allowed(&self, p: &ChatPermit, tell: impl Fn()) -> bool {
+        let mut n = lock(&self.now);
+        if !n.all && !n.stopped {
+            n.permit = Some(ChatPermit { id: self.views.fetch_add(1, Ordering::Relaxed), ..p.clone() });
+            n.permitted = None;
+            drop(n);
+            tell();
+            n = lock(&self.now);
+            while n.permitted.is_none() && !n.stopped {
+                n = self.told.wait(n).unwrap_or_else(|e| e.into_inner());
+            }
+            n.all = n.permitted == Some(PermitAnswer::All);
+        }
+        !n.stopped && (n.all || n.permitted == Some(PermitAnswer::Yes))
     }
 
     /// Leaves the notes as they were before the changes of a message.
@@ -1175,15 +1243,16 @@ impl Chat {
     }
 
     /// Where the tool runs: an empty folder, with the account chosen for the chat.
-    fn place(&self, app: &AppHandle, by: &ChatBy, projects: &[Project]) -> Result<Place> {
-        std::fs::create_dir_all(&self.dir)?;
+    fn place(&self, app: &AppHandle, by: &ChatBy, projects: &[Project], mode: ChatMode) -> Result<Place> {
+        let dir = if by.agent == ChatAgent::Gemini { permit::hold(&self.dir, mode)? } else { self.dir.clone() };
+        std::fs::create_dir_all(&dir)?;
         // Antigravity has one login per Windows user.
         let id = if by.agent == ChatAgent::Gemini { "" } else { &by.account };
         let (_, vars) = lock(&app.state::<Arc<Core>>().folders).account_env(id)?;
         let mut extra: Vec<PathBuf> = projects.iter().flat_map(|p| &p.dirs).cloned().collect();
         extra.sort();
         extra.dedup();
-        Ok(Place { dir: self.dir.clone(), extra, vars })
+        Ok(Place { dir, extra, vars })
     }
 
     /// What goes with a message about the projects it names and the agents.
@@ -1237,6 +1306,9 @@ impl Chat {
             (s.before(job.message, id), s.about(job.message), s.last_said(job.message), s.doubts.clone(), in_view)
         };
         let context = if message { self.context(&projects, what, &last) } else { String::new() };
+        // Only what the user writes can ask for something to be done: not a recording.
+        let mode = if message { job.by.mode } else { ChatMode::Read };
+        let act = permit::rules(job.by.agent, mode);
         let images = (what.contains(IMAGE_MARK) || before.contains(IMAGE_MARK)).then_some(self.images.as_path());
         let machine = app.state::<Speech>().describe();
         let input = Prompt {
@@ -1249,6 +1321,7 @@ impl Chat {
             before: &before,
             about: &about,
             pending: &pending,
+            act: &act,
             images,
             day,
             today: today(),
@@ -1256,10 +1329,11 @@ impl Chat {
             audio: audio.is_some(),
         }
         .text();
-        let mut place = self.place(app, &job.by, &projects)?;
+        let mut place = self.place(app, &job.by, &projects, mode)?;
         place.extra.extend(images.map(Path::to_path_buf));
         let pasted: Vec<PathBuf> = job.images.iter().map(|i| self.images.join(i)).collect();
-        let ask = cli::Ask { agent: job.by.agent, place: &place, model: &job.by.model, system: SYSTEM, input: &input, images: &pasted, tools: audio.is_none() };
+        let system = if mode.acts() { SYSTEM_ACT } else { SYSTEM };
+        let ask = cli::Ask { agent: job.by.agent, place: &place, model: &job.by.model, system, input: &input, images: &pasted, tools: audio.is_none(), mode };
         let ready = begun.elapsed();
         let mut answer = (String::new(), None);
         for _ in 0..2 {
@@ -1277,7 +1351,8 @@ impl Chat {
                 crate::bail!("stopped");
             }
             answer = filing::read_answer(&text);
-            if message && answer.1.is_none() || matches!(answer.1, Some(Ok(_))) {
+            // What it has done is not done twice.
+            if message && answer.1.is_none() || matches!(answer.1, Some(Ok(_))) || mode.acts() {
                 break;
             }
             crate::util::log(format!("Chat: {} did not say what to file", job.by.agent.name()));
@@ -1303,7 +1378,16 @@ impl Chat {
             }
             crate::bail!("{}", tr("The agent did not say what to file. Try again.", "El agente no dijo qué acomodar. Vuelve a intentarlo."));
         };
-        let mut plan = plan?;
+        let mut plan = match plan {
+            Ok(p) => p,
+            Err(e) => {
+                // What it has done is said, even if what to file is not understood.
+                if mode.acts() && !reply.is_empty() {
+                    only_said(reply, &[])?;
+                }
+                return Err(e);
+            }
+        };
         let Ok(root) = root else {
             let nothing = plan.changes.is_empty() && plan.known.is_empty() && plan.doubts.is_empty();
             if nothing && !plan.lines.is_empty() {
@@ -1402,6 +1486,22 @@ impl Chat {
             crate::engine::push_state(app);
             return;
         }
+        if let Live::Permit(p, yes) = live {
+            *yes = self.allowed(p, || {
+                self.push(app);
+                if !crate::ui::chat_in_view(app) {
+                    let title = if es() { format!("{} necesita tu permiso", agent.name()) } else { format!("{} needs your permission", agent.name()) };
+                    crate::notify::show(
+                        app,
+                        &title,
+                        if p.why.is_empty() { tr("Open the chat to see what for.", "Abre el chat para ver para qué.") } else { &p.why },
+                        crate::ui::CHAT,
+                    );
+                }
+            });
+            self.push(app);
+            return;
+        }
         let mut n = lock(&self.now);
         let mut now = false;
         match live {
@@ -1428,7 +1528,7 @@ impl Chat {
                 n.step = Some(s);
                 now = true;
             }
-            Live::Used(..) => {}
+            Live::Used(..) | Live::Permit(..) => {}
         }
         let mut last = lock(&LAST);
         if now || last.is_none_or(|l| l.elapsed() >= EMIT_EVERY) {
@@ -1558,7 +1658,7 @@ mod tests {
     }
 
     fn job(text: &str) -> Job {
-        let by = ChatBy { agent: ChatAgent::Claude, account: String::new(), model: String::new(), area: None };
+        let by = ChatBy { agent: ChatAgent::Claude, account: String::new(), model: String::new(), area: None, mode: ChatMode::Read };
         Job { by, work: Work::Message(text.into()), message: 1, asked: false, lines: Vec::new(), images: Vec::new() }
     }
 
@@ -1578,6 +1678,7 @@ mod tests {
                 before: "User: hi\n",
                 about: "hi",
                 pending: &[doubt(7)],
+                act: "",
                 images: None,
                 day,
                 today: self::day(),
@@ -1593,6 +1694,7 @@ mod tests {
             "Shop: C:\\shop; D:\\lib\n  - till: C:\\shop\\till\n",
             "<project_map of=\"Shop\">",
             "is not assigned to Vértice",
+            "you can only read, and with another one",
             "User: hi",
             "1. note 7 — Where?",
             &format!("Today is {} {}.", weekday(day()), shown(day())),
@@ -1602,7 +1704,7 @@ mod tests {
         ] {
             assert!(s.contains(part), "{part}");
         }
-        for not in ["transcript of a recording", "{rules}", "{date_format}", "has not said yet", "count from it"] {
+        for not in ["transcript of a recording", "{rules}", "{asked}", "{date_format}", "has not said yet", "count from it"] {
             assert!(!s.contains(not), "{not}");
         }
         // A recording of another day, and no folder for the notes.
@@ -1626,6 +1728,7 @@ mod tests {
                 before: "",
                 about: "",
                 pending: &[],
+                act: "You can do things here",
                 images: Some(Path::new(r"C:\pics")),
                 day: None,
                 today: day(),
@@ -1642,6 +1745,8 @@ mod tests {
             "<in_view>\n[AC] **Shop**\n1. pay\n</in_view>",
             "{\"n\":\"15\",\"state\":\"removed\"}",
             r"a file of the folder C:\pics.",
+            "You can do things here",
+            "do it as said below and do not file it",
         ] {
             assert!(s.contains(part), "{part}");
         }
@@ -1678,7 +1783,11 @@ mod tests {
     /// It travels as an argument, and a .cmd cannot take more.
     #[test]
     fn what_it_is_told_first_fits_a_cmd_file() {
-        assert!(!SYSTEM.contains(['"', '\n', '\r']));
+        for s in [SYSTEM, SYSTEM_ACT] {
+            assert!(!s.contains(['"', '\n', '\r']));
+        }
+        // By its beginning, the chat's own questions are left out of what the agents are doing.
+        assert_eq!(SYSTEM[..60], SYSTEM_ACT[..60]);
     }
 
     #[test]
@@ -1809,6 +1918,53 @@ mod tests {
         s.fail("no".into(), job("x"));
         s.settle();
         assert!(!s.ending && s.messages.len() == 3);
+    }
+
+    #[test]
+    fn what_the_agent_asks_for_waits_for_the_user() {
+        let dir = std::env::temp_dir().join(format!("vertice-permit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let c = Chat::load(&dir);
+        let p = ChatPermit { id: 0, kind: permit::PermitKind::Run, why: "Cleans".into(), place: String::new(), what: "rm x".into() };
+        // `with` is what the user does when they see it.
+        let ask = |with: &(dyn Fn(i64) + Sync)| {
+            let shown = std::sync::atomic::AtomicBool::new(false);
+            let yes = c.allowed(&p, || {
+                shown.store(true, Ordering::Relaxed);
+                let id = lock(&c.now).permit.as_ref().map_or(-1, |p| p.id);
+                with(id);
+            });
+            assert!(lock(&c.now).permit.is_none());
+            (yes, shown.into_inner())
+        };
+        lock(&c.now).busy = true;
+        assert_eq!(ask(&|id| c.permit(id, PermitAnswer::Yes)), (true, true));
+        assert_eq!(ask(&|id| c.permit(id, PermitAnswer::No)), (false, true));
+        // The answer to another one, or a second one, does not count.
+        let late = |id: i64| {
+            c.permit(id - 1, PermitAnswer::Yes);
+            assert!(lock(&c.now).permit.is_some());
+            c.permit(id, PermitAnswer::No);
+            c.permit(id, PermitAnswer::Yes);
+        };
+        assert_eq!(ask(&late), (false, true));
+        // From another thread, as it is.
+        std::thread::scope(|s| {
+            let user = s.spawn(|| loop {
+                let id = lock(&c.now).permit.as_ref().map(|p| p.id);
+                if let Some(id) = id {
+                    break c.permit(id, PermitAnswer::All);
+                }
+                std::thread::yield_now();
+            });
+            assert_eq!(ask(&|_| {}), (true, true));
+            user.join().unwrap();
+        });
+        assert_eq!(ask(&|_| {}), (true, false), "the rest of the answer goes without asking");
+        lock(&c.now).all = false;
+        assert_eq!(ask(&|_| c.stop()), (false, true));
+        assert_eq!(ask(&|_| {}), (false, false), "it is stopped");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

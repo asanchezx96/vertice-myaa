@@ -26,9 +26,11 @@ mod limits;
 mod notebook;
 mod notify;
 mod paths;
+mod permit;
 mod pinned;
 mod pricing;
 mod providers;
+mod rpc;
 mod setup;
 mod shell;
 mod speech;
@@ -145,6 +147,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             chat_answer,
             chat_retry,
             chat_stop,
+            chat_permit,
             chat_undo,
             chat_clear,
             link_open,
