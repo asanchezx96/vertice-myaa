@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::agents::{claude_files, one_line};
 use crate::chat::ChatArea;
-use crate::context::{git, group_of};
+use crate::context::{git, group_of, project_of};
 use crate::folders::{folder_name, within, Project};
 use crate::notebook::{clip, fold, hide_secrets};
 use crate::paths;
@@ -44,20 +44,24 @@ struct Session {
     times: Vec<i64>,
 }
 
-fn local(ms: i64) -> Option<NaiveDateTime> {
+pub fn local(ms: i64) -> Option<NaiveDateTime> {
     chrono::DateTime::from_timestamp_millis(ms).map(|t| t.with_timezone(&chrono::Local).naive_local())
 }
 
 /// The start of a day, in ms.
-fn start(d: NaiveDate) -> i64 {
+pub fn start(d: NaiveDate) -> i64 {
     let t = d.and_hms_opt(0, 0, 0).expect("midnight");
     chrono::Local.from_local_datetime(&t).earliest().map_or_else(|| t.and_utc().timestamp_millis(), |t| t.timestamp_millis())
 }
 
+/// Its words, in small letters and without accents, with a space on each side.
+fn plain(text: &str) -> String {
+    format!(" {} ", fold(text).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "))
+}
+
 /// The days a message asks about, if it asks what the user did.
 pub fn asked(text: &str, today: NaiveDate) -> Option<(NaiveDate, NaiveDate)> {
-    let q = fold(text).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
-    let q = format!(" {q} ");
+    let q = plain(text);
     let any = |list: &[&str]| list.iter().any(|p| q.contains(p));
     let did = [
         " que hice ",
@@ -85,9 +89,13 @@ pub fn asked(text: &str, today: NaiveDate) -> Option<(NaiveDate, NaiveDate)> {
         " report of ",
         " my report ",
     ];
-    if !any(&did) {
-        return None;
-    }
+    any(&did).then(|| days(text, today).unwrap_or((today, today)))
+}
+
+/// The days a message speaks of, if it says any.
+pub fn days(text: &str, today: NaiveDate) -> Option<(NaiveDate, NaiveDate)> {
+    let q = plain(text);
+    let any = |list: &[&str]| list.iter().any(|p| q.contains(p));
     let monday = today - Duration::days(i64::from(today.weekday().num_days_from_monday()));
     let first = today.with_day(1)?;
     let days = |n: i64| Some((today - Duration::days(n), today));
@@ -120,7 +128,7 @@ pub fn asked(text: &str, today: NaiveDate) -> Option<(NaiveDate, NaiveDate)> {
         let day = today - Duration::days(back);
         return Some((day, day));
     }
-    days(0)
+    any(&[" hoy ", " today "]).then_some((today, today))
 }
 
 /// How long there was something going on, in minutes.
@@ -241,10 +249,6 @@ pub fn told(projects: &[Project], groups: &[ChatArea], own: &Path, from: NaiveDa
     let begun = std::time::Instant::now();
     let span = (start(from), start(to + Duration::days(1)));
     let mut all: BTreeMap<(String, String), Did> = BTreeMap::new();
-    let of = |cwd: &str| {
-        let deepest = |p: &&Project| p.dirs.iter().filter(|d| within(Path::new(cwd), d)).map(|d| d.as_os_str().len()).max();
-        projects.iter().filter(|p| deepest(p).is_some()).max_by_key(deepest)
-    };
     let (talks, work) = std::thread::scope(|s| {
         let talks = s.spawn(|| sessions(span));
         let list: Vec<(&Project, &PathBuf)> = projects.iter().flat_map(|p| repos::of(p).iter().map(move |d| (p, d))).collect();
@@ -258,7 +262,7 @@ pub fn told(projects: &[Project], groups: &[ChatArea], own: &Path, from: NaiveDa
     }
     // With a company chosen, only what is of its projects.
     for s in talks.into_iter().filter(|s| !s.times.is_empty() && !within(Path::new(&s.cwd), own)) {
-        let Some(p) = of(&s.cwd) else { continue };
+        let Some(p) = project_of(projects, Path::new(&s.cwd)) else { continue };
         let d = all.entry(key(p)).or_default();
         d.asks.extend(s.asks);
         d.times.extend(s.times);

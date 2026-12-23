@@ -27,6 +27,12 @@ pub fn group_of<'a>(dirs: &[PathBuf], groups: &'a [ChatArea]) -> &'a str {
     groups.iter().find(|g| g.projects.iter().any(|p| is(Path::new(p)))).map_or("", |g| g.name.as_str())
 }
 
+/// The project a folder is in: with one inside another, the inner one.
+pub fn project_of<'a>(projects: &'a [Project], dir: &Path) -> Option<&'a Project> {
+    let deepest = |p: &&Project| p.dirs.iter().filter(|d| within(dir, d)).map(|d| d.as_os_str().len()).max();
+    projects.iter().filter(|p| deepest(p).is_some()).max_by_key(deepest)
+}
+
 /// Words that many projects have in their name: they do not tell one from another.
 const COMMON: [&str; 16] =
     ["front", "back", "frontend", "backend", "server", "proyecto", "project", "projects", "proyectos", "main", "master", "code", "site", "test", "tests", "desktop"];

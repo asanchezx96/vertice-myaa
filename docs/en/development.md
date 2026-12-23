@@ -100,6 +100,7 @@ vertice-myaa/
 │     ├─ agenda.rs         reminders and planned tasks: what the agent asks for, when each goes off and what is still to be done (agenda.json)
 │     ├─ activity.rs       what the user did between two days: commits, what they asked the agents for and estimated time
 │     ├─ repos.rs          changes not committed or not pushed, and GitHub checks of what was just pushed (gh)
+│     ├─ machine.rs        what the computer tells the chat: open ports and whose they are, Docker, and who has used a program
 │     ├─ turns.rs          when an agent ends or waits for the user, from the end of its histories
 │     ├─ watch.rs          the thread that looks at all that every 5 s and tells the user
 │     ├─ pinned.rs         the answer that stays pinned: its lines and what is said of each one
@@ -115,7 +116,7 @@ vertice-myaa/
 │     ├─ limits.rs         history of limit hits and weekly peaks
 │     ├─ diag.rs           system check in Settings
 │     ├─ setup.rs          the .exe installs itself (setup.ps1); state and install of the VS Code extension
-│     ├─ win.rs            the only unsafe code: processes and Windows registry
+│     ├─ win.rs            the only unsafe code: processes, open ports and Windows registry
 │     └─ autostart.rs, paths.rs, util.rs
 └─ vscode/                 VS Code extension (extension.js, package.nls*.json, install-extension.ps1)
 ```

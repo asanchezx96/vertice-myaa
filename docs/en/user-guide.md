@@ -79,7 +79,7 @@ Use:
 
 The widget's **💬** button opens a small window with a single conversation, where you write whatever you need: a note, a question about a project, about your notes or about anything. There is no project to choose, and no need to say whether it is a note or a question: the agent works out what it is and what you mean. It also opens from the tray menu, and the **💬** of each project in the widget opens it with its name already written.
 
-- **Questions**: the agent reads and searches the files of the projects you added to Vértice to answer. If you ask about the code of one that is not there, it tells you it is not assigned to Vértice. It also knows what your notes say ("what do I have for tomorrow?") and what your agents are doing at that moment.
+- **Questions**: the agent reads and searches the files of the projects you added to Vértice to answer. If you ask about the code of one that is not there, it tells you it is not assigned to Vértice. It also knows what your notes say ("what do I have for tomorrow?") what your agents are doing at that moment and [what is going on in your computer](#what-is-going-on-in-your-computer).
 - **Which company it is about**: chosen at the top, next to "Chat". It lists the groups of your projects and the main folders of your notes. With one chosen, the agent only gets its projects, its notes and the ones loose in the main folder, and what is new is kept in its folder. It stays that way until you choose another; **Everything** removes the limit.
 - **Replying bit by bit**: click one or several lines of an answer to reply to them; another click takes one out, and **Remove** or **Esc**, all of them. An answer with a list stays **pinned to the top** as soon as you go on writing, with its own scroll, so there is no need to go back up. What you ask for changes right there, without writing the list again: a line can be changed, marked (done, dropped or seen to), **moved** to another section or next to another line ("take it to today", "put it first") and **taken out**. A line that moves keeps its number; one taken out is no longer shown, and the top says how many there are. **Undo**, in the answer, puts it back as it was. Replying by number also works ("the 4 is done"). The numbers of the list are kept: if you choose 11 and 13, the answer talks about **11** and **13**, and what has to be told apart inside one goes as 11.1, 11.2. While it is pinned, any other list goes with letters, so that a number is always one of those at the top. Any long answer can be pinned with the **pin** in its corner or with **Pin to the top**, at its end; **Unpin** puts it back in its place in the conversation, and nothing is deleted. Drag the **bar** between the pinned answer and the conversation to share the height; double click makes it automatic again.
 - **Who answers**: chosen at the bottom, the agent together with its model. Each message can go to a different one, because the conversation is sent with it. Claude Code, Codex and Gemini (Antigravity) can be used if they are installed: Vértice uses each tool's command line or, if there is none, the one inside the Claude Code and Codex extensions for VS Code.
@@ -128,6 +128,20 @@ Ask for them in your own words, and the answer shows what was planned, with its 
 Ask "what did I do today?", "what did I do this week?" or "write last month's report for that company". It tells you by company and project from your commits (the ones with your git email), what you asked Claude Code and Codex for, and what you noted.
 
 The **time is an estimate**: it adds up the time between one message or commit and the next, leaving out breaks of more than 15 minutes. It knows nothing of meetings, nor of what you did outside the editor.
+
+#### What is going on in your computer
+
+Ask it in your own words. It works in any mode, also in **Read only**, because it is Vértice that looks it up.
+
+| You ask | What it tells you |
+|---|---|
+| "Who is using port 3000?", "which project has a port open?" | The program, the project and folder it is of, since when, and who opened it: you from VS Code or a terminal, or an agent. |
+| "Which containers do I have?" | The Docker ones, with their ports and their project if they come from a compose file. If Docker Desktop is closed, since when. |
+| "Who was using Docker?", "which agent used ffmpeg yesterday?" | The conversations of Claude Code, Codex and Antigravity that ran it, with their project, the hour and the commands. |
+
+- **It covers the whole computer**, even with a company chosen at the top: who has a port open may be a project of another one.
+- **Who has used something** is looked for in the last two days and, if nobody has, in the last month, which may take up to 20 seconds. If you say which days ("last week"), only in those.
+- **What it cannot know**: what you typed in a terminal yourself, because that is kept with no hour; which ports were open before, unless an agent's command names them; and the folder of Windows services and of programs run as administrator.
 
 #### Quick note (Ctrl+Alt+J)
 

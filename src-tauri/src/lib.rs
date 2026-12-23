@@ -27,6 +27,7 @@ mod filing;
 mod folders;
 mod i18n;
 mod limits;
+mod machine;
 mod notebook;
 mod notify;
 mod paths;

@@ -79,7 +79,7 @@ Uso:
 
 El botón **💬** del widget abre una ventana pequeña con una sola conversación, donde escribes lo que necesites: una nota, una pregunta sobre un proyecto, sobre tus notas o sobre cualquier tema. No hay que elegir proyecto ni decir si es una nota o una pregunta: el agente deduce qué es y a qué te refieres. También se abre desde el menú de la bandeja, y el **💬** de cada proyecto del widget la abre con su nombre ya escrito.
 
-- **Preguntas**: el agente lee y busca en los archivos de los proyectos que agregaste a Vértice para contestar. Si preguntas por el código de uno que no está, te dice que no está asignado a Vértice. También sabe qué hay en tus notas («¿qué tengo para mañana?») y qué están haciendo tus agentes en ese momento.
+- **Preguntas**: el agente lee y busca en los archivos de los proyectos que agregaste a Vértice para contestar. Si preguntas por el código de uno que no está, te dice que no está asignado a Vértice. También sabe qué hay en tus notas («¿qué tengo para mañana?») qué están haciendo tus agentes en ese momento y [qué pasa en tu equipo](#qué-pasa-en-tu-equipo).
 - **De qué empresa se habla**: se elige arriba, junto a «Chat». Aparecen los grupos de tus proyectos y las carpetas principales de tus notas. Con uno elegido, el agente solo recibe sus proyectos, sus notas y las que están sueltas en la carpeta principal, y lo nuevo se guarda en su carpeta. Se queda así hasta que elijas otro; **Todo** quita el límite.
 - **Responder por partes**: haz clic en una o varias líneas de una respuesta para contestar a esas líneas; otro clic las quita, y **Quitar** o **Esc**, todas. Una respuesta con una lista se queda **fijada arriba** en cuanto sigues escribiendo, con su propio desplazamiento, así que no hay que volver a subir. Lo que pidas cambia ahí mismo, sin volver a escribir la lista: una línea se puede cambiar, marcar (hecha, ya no va o atendida), **mover** a otra sección o junto a otra línea («pásala a hoy», «ponla primero») y **quitar**. Una línea movida conserva su número; una quitada deja de verse, y arriba se cuenta cuántas hay. **Deshacer**, en la respuesta, lo devuelve como estaba. También vale contestar por número («la 4 ya quedó»). Los números de la lista se conservan: si eliges el 11 y el 13, la respuesta habla del **11** y del **13**, y lo que haya que distinguir dentro de uno va como 11.1, 11.2. Mientras esté fijada, cualquier otra lista va con letras, para que un número sea siempre de la de arriba. Cualquier respuesta larga se puede fijar con la **chincheta** de su esquina o con **Fijar arriba**, al final; **Desfijar** la devuelve a su lugar en la conversación, sin borrar nada. La **barra** entre la respuesta fijada y la conversación se arrastra para repartir el alto; doble clic lo vuelve automático.
 - **Quién responde**: se elige abajo, el agente junto con su modelo. Cada mensaje puede ir a uno distinto, porque la conversación se envía con él. Se pueden usar Claude Code, Codex y Gemini (Antigravity), si están instalados: Vértice usa la línea de comandos de cada uno o, si no la hay, la que traen las extensiones de Claude Code y Codex para VS Code.
@@ -128,6 +128,20 @@ En **Ajustes › Chat › Por su cuenta** hay dos ya preparadas, apagadas de ini
 Pregunta «¿qué hice hoy?», «¿qué hice esta semana?» o «hazme el reporte del mes pasado de la empresa tal». Lo cuenta por empresa y proyecto con tus commits (los que llevan tu correo de git), lo que les pediste a Claude Code y a Codex y lo que anotaste.
 
 El **tiempo es una estimación**: suma los ratos entre un mensaje o un commit y el siguiente, sin contar las pausas de más de 15 minutos. No sabe de reuniones ni de lo que hiciste fuera del editor.
+
+#### Qué pasa en tu equipo
+
+Pregúntalo con tus palabras. Funciona en cualquier modo, también en **Solo leer**, porque quien lo busca es Vértice.
+
+| Preguntas | Qué te dice |
+|---|---|
+| «¿Quién está usando el puerto 3000?», «¿qué proyecto tiene un puerto abierto?» | El programa, el proyecto y la carpeta de los que es, desde cuándo y quién lo abrió: tú desde VS Code o una terminal, o un agente. |
+| «¿Qué contenedores tengo?» | Los de Docker, con sus puertos y su proyecto si salen de un archivo compose. Si Docker Desktop está cerrado, desde cuándo. |
+| «¿Quién estaba usando Docker?», «¿qué agente usó ffmpeg ayer?» | Las conversaciones de Claude Code, Codex y Antigravity que lo ejecutaron, con su proyecto, la hora y los comandos. |
+
+- **Mira todo el equipo**, aunque tengas una empresa elegida arriba: un puerto puede tenerlo abierto un proyecto de otra.
+- **Quién usó algo** se busca en los últimos dos días y, si no lo usó nadie, en el último mes, lo que puede tardar hasta 20 segundos. Si dices qué días («la semana pasada»), solo en esos.
+- **Lo que no puede saber**: lo que escribiste tú en una terminal, porque eso se guarda sin hora; qué puertos estuvieron abiertos antes, salvo que los nombre un comando de un agente; y la carpeta de los servicios de Windows y de lo que se ejecuta como administrador.
 
 #### Nota rápida (Ctrl+Alt+J)
 

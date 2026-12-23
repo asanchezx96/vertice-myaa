@@ -39,6 +39,7 @@ use crate::engine::{lock, Core};
 use crate::filing::{self, log_folder, parse_day, raw, rules_note, shown, weekday, NoteChange, NoteKnown, Touched};
 use crate::folders::{folder_name, Project};
 use crate::i18n::{es, tr};
+use crate::machine;
 use crate::notebook::{self, Note};
 use crate::permit::{self, ChatMode, ChatPermit, PermitAnswer};
 use crate::pinned::{self, Arranged, ChatLine, LineMark, LineState};
@@ -347,7 +348,7 @@ const RULES: &str = r#"How to answer the message at the end.
 
 Work out by yourself what it is; one message may be several things, each treated in its own way. Never ask whether it is a note or a question, or which project it is about, when the message, the conversation, the notes or the list of projects tell it.
 A message that goes on from the ones before keeps their limits: if they had asked for one company, one project or one day only, so does "now number them".
-- Something they want to know: answer it in Markdown, short and direct, in the language of the user. About a project, look at its files before answering: go straight to the ones that matter with its map, if it is above, and name them by their path inside the project. The folders you have are the ones in <projects>, with all that is inside them. When answering needs the files of a project or repository that is not there, neither in the list nor, after looking for a folder with its name (**/name/**), inside the ones listed, say in one line, in the language of the user, that it is not assigned to Vértice ("X no está asignado a Vértice"), and nothing else about it: not that you have no access to their folders, nor that it is not on their computer, which you cannot know. What the notes say of it you still answer. About the notes (what is left to do, what was agreed, what there is for a day), the notes above are enough. About the agents, what is said of them above. About something recent, search the web. The rest, from what you know. Things to go through one by one (tasks, faults, options) go in a numbered list that does not start again in each section, without explaining it: they will reply by number. When the message is about points of a list you already gave (they quote them with their number, "11. ...", or say it), those numbers stay: answer each point under its own, in bold at the start ("**11.** ..."), and never number them again from 1. What has to be told apart inside one goes in bullets that start with its number ("- 11.1 ...", "- 11.2 ..."). The numbers are of the answer: they are not filed. A note is named as [[its name]], which opens it.
+- Something they want to know: answer it in Markdown, short and direct, in the language of the user. About a project, look at its files before answering: go straight to the ones that matter with its map, if it is above, and name them by their path inside the project. The folders you have are the ones in <projects>, with all that is inside them. When answering needs the files of a project or repository that is not there, neither in the list nor, after looking for a folder with its name (**/name/**), inside the ones listed, say in one line, in the language of the user, that it is not assigned to Vértice ("X no está asignado a Vértice"), and nothing else about it: not that you have no access to their folders, nor that it is not on their computer, which you cannot know. What the notes say of it you still answer. About the notes (what is left to do, what was agreed, what there is for a day), the notes above are enough. About the agents, and about this computer (its ports, Docker, who has used a program), what is said of them above. About something recent, search the web. The rest, from what you know. Things to go through one by one (tasks, faults, options) go in a numbered list that does not start again in each section, without explaining it: they will reply by number. When the message is about points of a list you already gave (they quote them with their number, "11. ...", or say it), those numbers stay: answer each point under its own, in bold at the start ("**11.** ..."), and never number them again from 1. What has to be told apart inside one goes in bullets that start with its number ("- 11.1 ...", "- 11.2 ..."). The numbers are of the answer: they are not filed. A note is named as [[its name]], which opens it.
 - Something to keep (a task, an idea, a requirement, a fault, an agreement, something that was done or has changed): file it as said below. Use no tool for it: all you need is here. {asked}
 - Something to be told at a certain time, or for you to look at or tell later or every so often: it goes to the agenda, as said at the end of these rules, and not to the notes.
 
@@ -415,7 +416,7 @@ While it is in view, only its lines have numbers. Any other list in your answer,
 
 const IMAGES: &str = r#"The user pastes images: each [image: name] is one, a file of the folder {dir}. Look at the ones of the message at the end before answering, unless you have already been given them; at an earlier one, only if it matters. An image cannot be filed: what is worth keeping of it goes in words."#;
 
-const ONLY: &str = r#"The user has chosen to work with {name} only. Whatever they write is about it, even if the messages before were about others: answer and file only what is of {name}. Some notes have things of several: leave out, without saying so, whatever is of the others{others}. {folder} If they ask about another one, say that {name} is what is chosen at the top of the window."#;
+const ONLY: &str = r#"The user has chosen to work with {name} only. Whatever they write is about it, even if the messages before were about others: answer and file only what is of {name}. Some notes have things of several: leave out, without saying so, whatever is of the others{others}. {folder} If they ask about another one, say that {name} is what is chosen at the top of the window. What <machine> says, if it is above, is of the whole computer: answer with all of it, whoever it is of."#;
 
 /// Everything that goes with a message.
 struct Prompt<'a> {
@@ -1467,8 +1468,9 @@ impl Chat {
         Ok(Place { dir, extra, vars })
     }
 
-    /// What goes with a message about the projects it names and the agents.
-    fn context(&self, app: &AppHandle, projects: &[Project], text: &str, last: &str, planned: Option<AgendaKind>) -> String {
+    /// What goes with a message about the projects it names, the agents and the computer. `all`: the
+    /// projects of every company, which is whose the ports and the containers may be.
+    fn context(&self, app: &AppHandle, projects: &[Project], all: &[Project], text: &str, last: &str, planned: Option<AgendaKind>) -> String {
         let groups = app.state::<Agenda>().groups();
         let logs = |from, to| self.root().map(|r| filing::logs(&r, from, to)).unwrap_or_default();
         let did = |(from, to)| activity::told(projects, &groups, &self.dir, from, to, &logs(from, to));
@@ -1493,6 +1495,11 @@ impl Chat {
         if let Some(days) = activity::asked(text, today()) {
             s += &did(days);
         }
+        // "And the 5173?" goes on with the message before.
+        if let Some(ask) = machine::asked(text, today()).or_else(|| machine::goes_on(text, last, today()).filter(|_| asks && named.is_empty())) {
+            self.step(app, StepKind::Search, tr("in this computer", "en este equipo").into());
+            s += &machine::told(&ask, &machine::Known { projects: all, groups: &groups, own: &self.dir, system: SYSTEM }, &|| !self.stopped());
+        }
         s
     }
 
@@ -1512,6 +1519,7 @@ impl Chat {
         let mut notes = root.as_ref().ok().map(|r| notebook::read(r));
         let area = job.by.area.as_ref();
         let mut projects = lock(&app.state::<Arc<Core>>().folders).projects(&[]);
+        let of_everyone = projects.clone();
         let mut others = String::new();
         let folder = area.and_then(|a| folder_of(root.as_ref().ok()?, &a.name));
         if let Some(a) = area {
@@ -1538,7 +1546,7 @@ impl Chat {
         };
         let agenda = app.state::<Agenda>();
         let items = agenda.items();
-        let context = if message { self.context(app, &projects, what, &last, planned) } else { String::new() };
+        let context = if message { self.context(app, &projects, &of_everyone, what, &last, planned) } else { String::new() };
         // Only what the user writes can ask for something to be done: not a recording, nor what is
         // asked with nobody to answer for it.
         let mode = if message && planned.is_none() { job.by.mode } else { ChatMode::Read };
