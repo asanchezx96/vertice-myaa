@@ -148,8 +148,8 @@ export const commands = {
 	notesPickPlace: (options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("notes_pick_place", undefined, options),
 	/** Makes a folder for the notes in the user's Documents. */
 	notesNewPlace: (options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("notes_new_place", undefined, options),
-	/** The path of every note, the latest changed first. */
-	noteList: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("note_list", undefined, options),
+	/** Every note, the latest changed first. */
+	noteList: (options?: InvokeOptions) => __TAURI_INVOKE<NoteItem[]>("note_list", undefined, options),
 	/** A note by its path or its name, to read it in the chat window. */
 	noteRead: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<NoteText>("note_read", { name }, options),
 	/**
@@ -734,6 +734,16 @@ export type NoteChange = {
 	text: string,
 	/**  Name of the added project it belongs to, "" for none. */
 	project: string,
+};
+
+/**  A note in the list of the chat window. */
+export type NoteItem = {
+	/**  Path inside the folder of the notes. */
+	path: string,
+	/**  When it was last changed. */
+	at: number,
+	/**  The app writes it by itself: the log of a session. */
+	log: boolean,
 };
 
 /**  Something that was already in the notes. */

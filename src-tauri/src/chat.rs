@@ -175,6 +175,18 @@ pub struct ChatView {
     pub due: Vec<AgendaDue>,
 }
 
+/// A note in the list of the chat window.
+#[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
+pub struct NoteItem {
+    /// Path inside the folder of the notes.
+    pub path: String,
+    /// When it was last changed.
+    #[specta(type = specta_typescript::Number)]
+    pub at: i64,
+    /// The app writes it by itself: the log of a session.
+    pub log: bool,
+}
+
 /// A note, to read it and change it in the chat window.
 #[derive(Serialize, Clone, Debug, PartialEq, specta::Type)]
 pub struct NoteText {
@@ -1015,11 +1027,12 @@ impl Chat {
         Ok(())
     }
 
-    /// The path of every note, the latest changed first.
-    pub fn note_list(&self) -> Result<Vec<String>> {
+    /// Every note, the latest changed first.
+    pub fn note_list(&self) -> Result<Vec<NoteItem>> {
         let mut notes = notebook::read(&self.root()?);
         notes.sort_by_key(|n| std::cmp::Reverse(n.at));
-        Ok(notes.into_iter().map(|n| n.path).collect())
+        let log = |p: &str| p.split('/').next() == Some(filing::log_folder());
+        Ok(notes.into_iter().map(|n| NoteItem { log: log(&n.path), path: n.path, at: n.at }).collect())
     }
 
     /// A note by its path or, as the links between them do, by its name alone.

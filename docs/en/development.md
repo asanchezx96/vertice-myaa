@@ -76,7 +76,7 @@ vertice-myaa/
 │     ├─ widget/main.ts    floating widget
 │     ├─ launcher/main.ts  project launcher
 │     ├─ quick/main.ts     quick note: a line that is sent to the chat
-│     ├─ chat/             chat window (main.ts), its conversation (conversation.ts), pasted images (images.ts), the bar under the pinned answer (split.ts), the notes in it (notes.ts), what is planned (agenda.ts) and dictation (voice.ts)
+│     ├─ chat/             chat window (main.ts), its conversation (conversation.ts), pasted images (images.ts), the bar under the pinned answer (split.ts), the notes in it (notes.ts) and their list (noteList.ts), what is planned (agenda.ts) and dictation (voice.ts)
 │     └─ **/*.test.ts      Vitest tests
 ├─ src-tauri/
 │  ├─ open.ps1             opens VS Code with an account (embedded in the .exe)

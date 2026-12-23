@@ -61,7 +61,7 @@ const q = $<HTMLTextAreaElement>('#q');
 let folders: string[] = [];
 const areas = () => areasOf(loadCats(), folders);
 
-const notes = initNotes({ notice, closed: () => q.focus() });
+const notes = initNotes({ notice, area: () => P.area, closed: () => q.focus() });
 const chat = initConversation({
   by: () => chatBy(P, F, areaNamed(P.area, areas(), loadProjCats(), F.entries)),
   note: (name) => void notes.open(name),

@@ -1040,11 +1040,55 @@ svg {
   list-style: none;
 }
 .find li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 5px 9px;
   border-radius: var(--r-sm);
 }
-.find li[data-note] {
+.find li:is([data-note], [data-dir]) {
+  min-height: 32px;
+  padding-left: calc(9px + var(--in, 0) * 18px);
   cursor: pointer;
+  user-select: none;
+}
+/* A note lines up with the folders beside it, which have an arrow before. */
+.find li[style][data-note] {
+  padding-left: calc(29px + var(--in) * 18px);
+}
+.find .sec {
+  padding: 14px 9px 4px;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.find .sec:first-child {
+  padding-top: 4px;
+}
+.find li svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--ink-3);
+  stroke-width: 1.7;
+}
+.find li svg.chev {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.4;
+  transition: transform 0.12s;
+}
+.find li[aria-expanded='true'] > .chev {
+  transform: rotate(90deg);
+}
+.find li[data-dir] > .chev + svg {
+  color: var(--accent);
+}
+.find li > span {
+  flex: 1;
+  min-width: 0;
 }
 .find li b,
 .find li small {
@@ -1054,15 +1098,38 @@ svg {
   white-space: nowrap;
 }
 .find li b {
-  font-weight: 500;
+  font-weight: 400;
 }
-.find li small {
+.find li > span b,
+.find li[data-dir][aria-level='1'] b {
+  font-weight: 600;
+}
+.find li small,
+.find li time,
+.find li i {
   color: var(--ink-3);
   font-size: 11.5px;
+  font-style: normal;
 }
-.find li[data-note]:hover,
+.find li time,
+.find li i {
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.find li i {
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--bg-surface-2);
+  text-align: center;
+}
 .find li[aria-selected='true'] {
   background: var(--bg-surface-hover);
+}
+.find mark {
+  background: none;
+  color: var(--accent);
 }
 /* What went wrong is said over the note too. */
 .reading #notice {

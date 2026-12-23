@@ -12,7 +12,7 @@ use tauri_plugin_dialog::DialogExt;
 use crate::agenda::{Agenda, AgendaAuto};
 use crate::agents::AgentsDelta;
 use crate::backup::BackupView;
-use crate::chat::{Chat, ChatAnswer, ChatArea, ChatBy, ChatView, NoteText};
+use crate::chat::{Chat, ChatAnswer, ChatArea, ChatBy, ChatView, NoteItem, NoteText};
 use crate::cli::{ChatAgent, ChatAgentInfo, ChatModel};
 use crate::diag::DiagItem;
 use crate::engine::{lock, push_state, refresh_all, AppState, Core};
@@ -710,9 +710,9 @@ pub async fn notes_new_place(app: AppHandle) -> Result<ChatView> {
     with_chat(app, |app, c| c.new_place(&app.path().document_dir().map_err(|e| e.to_string())?)).await
 }
 
-/// The path of every note, the latest changed first.
+/// Every note, the latest changed first.
 #[tauri::command]
-pub async fn note_list(app: AppHandle) -> Result<Vec<String>> {
+pub async fn note_list(app: AppHandle) -> Result<Vec<NoteItem>> {
     blocking(move || app.state::<Chat>().note_list()).await
 }
 

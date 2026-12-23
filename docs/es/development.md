@@ -76,7 +76,7 @@ vertice-myaa/
 │     ├─ widget/main.ts    widget flotante
 │     ├─ launcher/main.ts  lanzador de proyectos
 │     ├─ quick/main.ts     nota rápida: una línea que se envía al chat
-│     ├─ chat/             ventana de chat (main.ts), su conversación (conversation.ts), las imágenes pegadas (images.ts), la barra bajo la respuesta fijada (split.ts), las notas en ella (notes.ts), lo programado (agenda.ts) y el dictado (voice.ts)
+│     ├─ chat/             ventana de chat (main.ts), su conversación (conversation.ts), las imágenes pegadas (images.ts), la barra bajo la respuesta fijada (split.ts), las notas en ella (notes.ts) y su lista (noteList.ts), lo programado (agenda.ts) y el dictado (voice.ts)
 │     └─ **/*.test.ts      pruebas de Vitest
 ├─ src-tauri/
 │  ├─ open.ps1             abre VS Code con una cuenta (va dentro del .exe)

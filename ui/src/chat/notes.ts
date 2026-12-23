@@ -1,25 +1,32 @@
 // The user's notes inside the chat window: find one, read it, tick its tasks and change it,
 // without opening the app they are kept with. It covers the conversation while it is open. The
 // backend writes the file, and only if it is still as it was read here (src-tauri/src/chat.rs).
-import { commands, errorText, type NoteText } from '../lib/api';
+import { commands, errorText, type NoteItem, type NoteText } from '../lib/api';
 import { esc } from '../lib/format';
-import { match } from '../lib/fuzzy';
 import { t } from '../lib/i18n';
 import { itemText, markdown } from '../lib/markdown';
+import { foundHtml, listHtml, nameOf } from './noteList';
 
 export interface NotesHost {
+  /** The company or folder the chat is about, '' for everything: its notes are at hand. */
+  area: () => string;
   notice: (text: string) => void;
   /** It has been closed: the conversation is there again. */
   closed: () => void;
 }
 
-/** As many as anyone looks through. */
-const FOUND_MAX = 60;
 const COVERED = ['bar', 'pin', 'split', 'log', 'mention', 'ask'];
+/** The folders left open in the list. */
+const OPEN_KEY = 'vertice:notes-open';
 
-const name = (path: string) => (path.split('/').at(-1) ?? path).replace(/\.(md|markdown|txt)$/i, '');
-/** To find "café" by "cafe". */
-const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '');
+function openDirs(): Set<string> {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]');
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
 
 /** A note as it is read. Its properties are left out; its tasks can be ticked. */
 export function noteHtml(text: string): string {
@@ -41,26 +48,6 @@ export function tick(text: string, line: number): string {
   return lines.join('\n');
 }
 
-export function findHtml(paths: string[], q: string): string {
-  const word = fold(q).toLowerCase().replace(/\s+/g, '');
-  const hits = paths
-    .flatMap((path, i) => {
-      // The name says more than the folder.
-      const own = match(word, fold(name(path)));
-      const hit = own ? own.score + 5 : match(word, fold(path))?.score;
-      return hit === undefined ? [] : [{ path, score: word ? hit : -i }];
-    })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, FOUND_MAX);
-  if (!hits.length) return `<li class="none">${esc(t.chat.noNotes)}</li>`;
-  return hits
-    .map(({ path }, i) => {
-      const dir = path.split('/').slice(0, -1).join(' › ');
-      return `<li role="option" data-note="${esc(path)}" aria-selected="${i === 0}"><b>${esc(name(path))}</b><small>${esc(dir)}</small></li>`;
-    })
-    .join('');
-}
-
 export function initNotes(host: NotesHost) {
   const box = document.getElementById('note') as HTMLElement;
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the caller names the element type
@@ -68,12 +55,14 @@ export function initNotes(host: NotesHost) {
   const view = $('article');
   const area = $<HTMLTextAreaElement>('textarea');
   const q = $<HTMLInputElement>('.find input');
+  const list = $('.find ul');
 
   let mode: '' | 'find' | 'read' | 'edit' = '';
   let note: NoteText = { path: '', text: '' };
   /** The ones gone through to get here, by their links. */
   let before: string[] = [];
-  let paths: string[] = [];
+  let all: NoteItem[] = [];
+  let open = openDirs();
 
   const dirty = () => mode === 'edit' && area.value !== note.text;
 
@@ -90,8 +79,8 @@ export function initNotes(host: NotesHost) {
     $('[data-do="out"]').hidden = m !== 'read';
     $('[data-do="save"]').hidden = $('[data-do="discard"]').hidden = m !== 'edit';
     const title = $('header b');
-    title.textContent = m === 'find' ? '' : name(note.path);
-    title.title = note.path;
+    title.textContent = m === 'find' ? t.chat.noteList.title : nameOf(note.path);
+    title.title = m === 'find' ? '' : note.path;
     if (!m) host.closed();
   }
 
@@ -106,7 +95,7 @@ export function initNotes(host: NotesHost) {
 
   const fail = (e: unknown) => host.notice(errorText(e));
 
-  async function open(which: string, back = false): Promise<void> {
+  async function openNote(which: string, back = false): Promise<void> {
     host.notice('');
     try {
       const n = await commands.noteRead(which);
@@ -118,17 +107,38 @@ export function initNotes(host: NotesHost) {
     }
   }
 
+  const paint = () => (list.innerHTML = q.value.trim() ? foundHtml(all, q.value) : listHtml(all, open));
+  const rows = () => [...list.querySelectorAll<HTMLElement>('[data-note], [data-dir]')];
+
+  /** Only one is marked, be it with the keyboard or with the mouse. */
+  function choose(row: HTMLElement | undefined): void {
+    for (const l of rows()) l.setAttribute('aria-selected', String(l === row));
+  }
+
+  /** Opens or closes a folder of the list. */
+  function toggle(dir: string): void {
+    if (!open.delete(dir)) open.add(dir);
+    localStorage.setItem(OPEN_KEY, JSON.stringify([...open]));
+    paint();
+    choose(rows().find((l) => l.dataset.dir === dir));
+  }
+
   async function find(): Promise<void> {
     host.notice('');
     try {
-      paths = await commands.noteList();
+      all = await commands.noteList();
     } catch (e) {
       return fail(e);
     }
     before = [];
     q.value = '';
-    $('.find ul').innerHTML = findHtml(paths, '');
+    open = openDirs();
+    const area = host.area();
+    const own = all.map((n) => n.path.split('/')[0] ?? '').find((d) => d.localeCompare(area, undefined, { sensitivity: 'base' }) === 0);
+    if (own) open.add(own);
+    paint();
     show('find');
+    list.scrollTop = 0;
     q.focus();
   }
 
@@ -159,7 +169,7 @@ export function initNotes(host: NotesHost) {
     host.notice('');
     if (dirty()) host.notice(t.chat.unsaved);
     else if (mode === 'edit') read(note, true);
-    else if (mode === 'read' && before.length) void open(before.pop() ?? '', true);
+    else if (mode === 'read' && before.length) void openNote(before.pop() ?? '', true);
     else show('');
     return true;
   }
@@ -168,7 +178,9 @@ export function initNotes(host: NotesHost) {
     const at = e.target as Element;
     const to = at.closest<HTMLElement>('[data-note]')?.dataset.note;
     const what = at.closest<HTMLElement>('[data-do]')?.dataset.do;
-    if (to) void open(to);
+    const dir = at.closest<HTMLElement>('[data-dir]')?.dataset.dir;
+    if (to) void openNote(to);
+    else if (dir) toggle(dir);
     else if (what === 'back') back();
     else if (what === 'edit') edit();
     else if (what === 'save') void save(area.value);
@@ -185,23 +197,40 @@ export function initNotes(host: NotesHost) {
       if (mode === 'edit') void save(area.value);
     }
   });
-  q.addEventListener('input', () => ($('.find ul').innerHTML = findHtml(paths, q.value)));
+  q.addEventListener('input', () => {
+    paint();
+    list.scrollTop = 0;
+  });
+  list.addEventListener('mousemove', (e) => {
+    const row = (e.target as Element).closest<HTMLElement>('[data-note], [data-dir]');
+    if (row && row.ariaSelected !== 'true') choose(row);
+  });
+  list.addEventListener('mouseleave', () => {
+    // What was found keeps the one Enter opens.
+    choose(q.value.trim() ? rows()[0] : undefined);
+  });
+  // The keyboard stays in the box.
+  list.addEventListener('mousedown', (e) => e.preventDefault());
   q.addEventListener('keydown', (e) => {
-    const all = [...box.querySelectorAll<HTMLElement>('.find [data-note]')];
-    const i = all.findIndex((l) => l.ariaSelected === 'true');
+    const shown = rows();
+    const i = shown.findIndex((l) => l.ariaSelected === 'true');
+    const { note: to, dir } = shown[i]?.dataset ?? {};
     if (e.key === 'Enter' && !e.isComposing) {
-      const to = all[i]?.dataset.note;
-      if (to) void open(to);
-    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && all.length) {
+      if (to) void openNote(to);
+      else if (dir) toggle(dir);
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && shown.length) {
       e.preventDefault();
-      const next = all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length];
-      all.forEach((l) => l.setAttribute('aria-selected', String(l === next)));
+      const next = e.key === 'ArrowDown' ? shown[(i + 1) % shown.length] : shown.at(i > 0 ? i - 1 : -1);
+      choose(next);
       next?.scrollIntoView({ block: 'nearest' });
+    } else if (dir && !q.value && e.key === (open.has(dir) ? 'ArrowLeft' : 'ArrowRight')) {
+      e.preventDefault();
+      toggle(dir);
     }
   });
 
   return {
-    open: (which: string) => open(which),
+    open: (which: string) => openNote(which),
     find,
     back,
     /** The note may have been changed by an answer or by another app. */
