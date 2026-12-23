@@ -13,6 +13,7 @@
 - **Con cada mensaje va lo que hace falta para entenderlo**: los últimos mensajes, la respuesta que tengas fijada arriba, los nombres y carpetas de tus proyectos, la lista de tus notas y el texto de las que tienen que ver, y las características del equipo (procesador, memoria y tarjeta gráfica). Si nombras un proyecto, también la lista de sus archivos y sus últimos commits; si preguntas por los agentes, qué están haciendo en todos tus proyectos. **Todo eso llega al proveedor del agente que elegiste**; en las notas, los valores que parecen contraseñas o claves se tapan antes. Con una empresa o grupo elegido arriba, solo van sus proyectos, sus notas y las que están sueltas en la carpeta principal. Sin una carpeta de notas elegida, no se envía ninguna. Abrir o editar una nota en la ventana no envía nada.
 - En el chat **ningún agente puede escribir archivos**, y no depende de que el modelo obedezca: Claude Code se ejecuta con `--restricted` y solo con herramientas de lectura y búsqueda; Codex, con su sandbox de solo lectura; Antigravity, con reglas que deniegan escribir y ejecutar comandos. Para guardar una nota, el agente responde con una lista de cambios; Vértice los comprueba, solo escribe notas dentro de la carpeta que elegiste y puede deshacerlos.
 - La conversación y lo necesario para deshacer se guardan en `chat.json`, en la carpeta de datos, y **no entran en la copia en la nube**. A Claude Code y Codex se les pide que no guarden la suya; Antigravity guarda su propio historial.
+- Las **imágenes** que pegas en el chat se guardan en `chat-images`, en la carpeta de datos, y se envían al proveedor del agente que elegiste, que también puede volver a mirar las de los últimos mensajes. Se borran al vaciar la conversación y no entran en la copia en la nube.
 - Las **grabaciones** se transcriben en el equipo y el audio no se envía a ningún sitio; el texto que sale de ellas sí se envía al agente para acomodarlo. Con qué transcribirlas ([faster-whisper](https://github.com/SYSTRAN/faster-whisper)) solo se instala si lo pides, en **Ajustes › Chat**: se descarga de PyPI y Hugging Face en `%LOCALAPPDATA%\com.faro.ai-tokens\speech` y se quita desde el mismo sitio. Si falta Python, se instala con winget.
 - Para saber si una cuenta de Claude tiene sesión, solo mira si existe `.credentials.json`; **nunca lo abre**.
 - La copia en la nube **no contiene sesiones**.
@@ -83,6 +84,8 @@ Carpeta de datos: `%APPDATA%\com.faro.ai-tokens\`
 | `settings.json` | Idioma de la interfaz. |
 | `folders.json` | Cuentas (nombre, qué herramientas tienen sesión propia, precio del plan) y proyectos. |
 | `usage-cache.json` | Caché incremental del historial. Si lo borras, se reconstruye. |
+| `chat.json`, `chat-images\` | Conversación del chat y sus imágenes. |
+| `chat-usage.json` | Tokens gastados en el chat, por día y modelo. No se puede reconstruir: si lo borras, ese total empieza de cero. |
 | `widget.json` | Posición y estado del widget. |
 | `alerts.json` | Si los avisos y el resumen semanal están activos y cuáles ya se mostraron. |
 | `backup.json` | Carpeta de la copia en la nube y si es automática. |

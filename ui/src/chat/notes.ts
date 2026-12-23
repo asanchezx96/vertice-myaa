@@ -15,7 +15,7 @@ export interface NotesHost {
 
 /** As many as anyone looks through. */
 const FOUND_MAX = 60;
-const COVERED = ['bar', 'pin', 'log', 'mention', 'ask'];
+const COVERED = ['bar', 'pin', 'split', 'log', 'mention', 'ask'];
 
 const name = (path: string) => (path.split('/').at(-1) ?? path).replace(/\.(md|markdown|txt)$/i, '');
 /** To find "café" by "cafe". */

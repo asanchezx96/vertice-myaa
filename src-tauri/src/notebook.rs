@@ -304,9 +304,9 @@ impl Text {
 // ---------------- changing a note ----------------
 
 /// A heading, or a line all in bold that works as one: its line, its level and its name.
-struct Head {
-    line: usize,
-    level: usize,
+pub struct Head {
+    pub line: usize,
+    pub level: usize,
     name: String,
 }
 
@@ -314,7 +314,7 @@ fn plain(s: &str) -> String {
     fold(s).chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn heads(lines: &[&str]) -> Vec<Head> {
+pub fn heads(lines: &[&str]) -> Vec<Head> {
     let mut out = Vec::new();
     let mut code = false;
     for (line, l) in lines.iter().enumerate() {

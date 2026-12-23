@@ -283,12 +283,28 @@ impl Project {
                 }
                 continue;
             }
-            let inside = fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path());
-            parts.extend(inside.filter(|p| p.join(".git").exists()));
+            repos_in(d, 2, &mut parts);
         }
         parts.sort();
         parts.truncate(20);
         Project { name, dirs, parts }
+    }
+}
+
+/// The repositories inside `dir`, also the ones in a folder of it (`company\product\api`): one
+/// that is not found is taken for a project the user has not added.
+fn repos_in(dir: &Path, levels: u8, out: &mut Vec<PathBuf>) {
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name();
+        if name.to_string_lossy().starts_with('.') || name == "node_modules" {
+            continue;
+        }
+        let p = e.path();
+        if p.join(".git").exists() {
+            out.push(p);
+        } else if levels > 1 && e.file_type().is_ok_and(|t| t.is_dir()) {
+            repos_in(&p, levels - 1, out);
+        }
     }
 }
 
@@ -1013,6 +1029,18 @@ mod tests {
         // Values produced by the previous (JS) implementation and open.ps1.
         assert_eq!(slug_of("bbb:o"), "ca128750d88");
         assert_eq!(color_of("cicsa"), "#7a2e2e");
+    }
+
+    #[test]
+    fn the_repositories_of_a_project_are_found() {
+        let dir = std::env::temp_dir().join(format!("vertice-repos-{}", std::process::id()));
+        for d in ["web/.git", "web/in/.git", "shop/api/.git", "a/b/c/.git", "node_modules/x/.git", ".old/.git", "docs"] {
+            fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        let p = Project::new("all".into(), vec![dir.clone()]);
+        assert_eq!(p.parts, [dir.join("shop").join("api"), dir.join("web")]);
+        assert!(Project::new("web".into(), vec![dir.join("web")]).parts.is_empty());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

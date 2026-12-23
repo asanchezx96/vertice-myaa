@@ -151,6 +151,55 @@ pub fn rules_note() -> &'static str {
     tr("Rules for my notes.md", "Reglas de mis notas.md")
 }
 
+/// The rules a folder starts with, for the user to see and change. They are the ones the chat
+/// follows anyway (chat.rs, `RULES`): there is no rule here that is not there. One the user
+/// already has, in either language, is left as it is.
+pub fn start_rules(root: &Path) -> Result<()> {
+    if ["Rules for my notes.md", "Reglas de mis notas.md"].iter().any(|n| root.join(n).exists()) {
+        return Ok(());
+    }
+    let text = tr(
+        "# Rules for my notes
+
+The chat follows them. These are the ones it starts with: change them or add your own, here or by telling the chat (\"from now on…\"). What this note says wins.
+
+## When answering
+
+- Lists are numbered, and the numbers do not start again in each section.
+- When I choose points of a list or say their number, answer with those same numbers. Never number them again from 1.
+- What has to be told apart inside a point has its number first: 11.1, 11.2.
+- While a list is pinned at the top, any other goes with letters: a, b, c.
+
+## When filing
+
+- A task without a date is for today.
+- What is urgent goes first, with 🔴.
+- What is already noted is not noted again: it is updated.
+- What is not clear is asked at the end, not guessed.
+",
+        "# Reglas de mis notas
+
+El chat las sigue. Estas son las que trae de inicio: cámbialas o agrega las tuyas, aquí o diciéndoselo al chat («a partir de ahora…»). Lo que diga esta nota manda.
+
+## Al responder
+
+- Las listas van numeradas, y los números no vuelven a empezar en cada sección.
+- Cuando elija puntos de una lista o diga su número, contestar con esos mismos números. Nunca volver a numerarlos desde el 1.
+- Lo que haya que distinguir dentro de un punto lleva su número delante: 11.1, 11.2.
+- Mientras haya una lista fijada arriba, cualquier otra va con letras: a, b, c.
+
+## Al guardar
+
+- Una tarea sin fecha es para hoy.
+- Lo urgente va primero, con 🔴.
+- Lo que ya está anotado no se repite: se actualiza.
+- Lo que no quede claro se pregunta al final, no se adivina.
+",
+    );
+    Text::new(text).save(&root.join(rules_note()))?;
+    Ok(())
+}
+
 /// Folder of the record of each session.
 pub fn log_folder() -> &'static str {
     tr("Note sessions", "Sesiones de notas")

@@ -82,9 +82,11 @@ export const commands = {
 	agentsImage: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("agents_image", { id }, options),
 	/** The Agents view was closed: forget what was read. */
 	agentsStop: (options?: InvokeOptions) => __TAURI_INVOKE<null>("agents_stop", undefined, options),
-	/** Opens the chat next to the widget; with `toggle`, closes it if it is already open. */
+	/** Opens the chat next to the widget; with `toggle`, minimizes it if it is on screen. */
 	chatOpen: (toggle: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_open", { toggle }, options),
 	chatClose: (options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_close", undefined, options),
+	/** Hides the chat as it is until it is opened again. */
+	chatMinimize: (options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_minimize", undefined, options),
 	/** Opens the panel where the chat is set up. */
 	chatSettings: (options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_settings", undefined, options),
 	/** The agents the chat can use and whether each one is installed. */
@@ -93,9 +95,11 @@ export const commands = {
 	chatGet: (options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_get", undefined, options),
 	/**
 	 * Sends a message; how it goes arrives with the `chat` and `chat-live` events. `lines`: the
-	 * ones of an earlier answer it is about.
+	 * ones of an earlier answer it is about. `images`: the ones pasted in it, as `data:` URLs.
 	 */
-	chatSend: (by: ChatBy, text: string, lines: ChatLine[], options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_send", { by, text, lines }, options),
+	chatSend: (by: ChatBy, text: string, lines: ChatLine[], images: string[], options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_send", { by, text, lines, images }, options),
+	/** An image of a message, by its name, as a `data:` URL. */
+	chatImage: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("chat_image", { name }, options),
 	/** Keeps an answer in view while the conversation goes on; none with `null`. */
 	chatPin: (id: number | null, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_pin", { id }, options),
 	/** Turns recordings into text and files what they say. */
@@ -293,6 +297,8 @@ export type AppState = {
 	providers: Providers,
 	/**  Token history; None until the first scan finishes. */
 	usage?: Summary | null,
+	/**  What the chat has spent, by tool. Not in `usage`, except Gemini's, which leaves a history. */
+	chatUsage: { [key in string]: { [key in string]: { [key in string]: Counts } } },
 	autostart: boolean,
 	/**  Interface language: "en" or "es". */
 	lang: string,
@@ -309,6 +315,13 @@ export type AppState = {
 	staleDays: number,
 	/**  Last projects opened that still exist, newest first. */
 	recent: Recent[],
+};
+
+/**  An answer some of whose lines have gone to another place or out of it. */
+export type Arranged = {
+	text: string,
+	/**  Which line of the answer, as it was written, is each one of `text`. */
+	lines: number[],
 };
 
 /**  What Settings shows about the backup. */
@@ -404,8 +417,12 @@ export type ChatMessage = {
 	settings: boolean,
 	/**  The lines of an earlier answer that the user replies to, one on each. */
 	quote?: string,
+	/**  The images the user pasted, by their file (see `Chat::image`). */
+	images?: string[],
 	/**  What has become of its lines since; of each one, the last counts. */
 	marks?: LineMark[],
+	/**  Its text with the lines where they go now, if any has moved. Only for the page. */
+	now?: Arranged | null,
 };
 
 export type ChatModel = {
@@ -554,13 +571,21 @@ export type LineMark = {
 	text: string,
 	/**  The message that did it. */
 	by: number,
+	/**  Where it goes: under this title or next to this line, by its place in the text. */
+	to?: number | null,
+	/**  The first under that title or right before that line, and not the last or right after. */
+	first?: boolean,
 };
 
 export type LineState = 
 /**  It says something else now. */
 "changed" | "done" | 
-/**  It no longer goes. */
+/**  It no longer goes, and it stays there struck out. */
 "dropped" | 
+/**  It says the same in another place. */
+"moved" | 
+/**  Taken out: it is not shown. */
+"removed" | 
 /**  Seen to, and it stays as it was. */
 "answered";
 

@@ -13,6 +13,7 @@
 - **Each message goes with what is needed to understand it**: the last messages, the answer you have pinned to the top, the names and folders of your projects, the list of your notes and the text of the ones that have to do with it, and what the computer is like (processor, memory and graphics card). If you name a project, also the list of its files and its latest commits; if you ask about the agents, what they are doing in all your projects. **All of that reaches the provider of the agent you chose**; in the notes, values that look like passwords or keys are masked first. With a company or group chosen at the top, only its projects, its notes and the ones loose in the main folder go. Without a folder of notes chosen, none are sent. Opening or editing a note in the window sends nothing.
 - In the chat **no agent can write files**, and that does not depend on the model obeying: Claude Code runs with `--restricted` and only its reading and searching tools; Codex, in its read-only sandbox; Antigravity, with rules that deny writing and running commands. To keep a note, the agent answers with a list of changes; Vértice checks them, only writes notes inside the folder you chose and can undo them.
 - The conversation and what is needed to undo are kept in `chat.json`, in the data folder, and **are not part of the cloud backup**. Claude Code and Codex are told not to keep theirs; Antigravity keeps its own history.
+- The **images** you paste in the chat are kept in `chat-images`, in the data folder, and are sent to the provider of the agent you chose, which can also look again at the ones of the last messages. They are deleted when the conversation is cleared and are not part of the cloud backup.
 - **Recordings** are transcribed on the computer and the audio is not sent anywhere; the text that comes out of them is sent to the agent to be filed. What transcribes them ([faster-whisper](https://github.com/SYSTRAN/faster-whisper)) is only installed if you ask for it, in **Settings › Chat**: it is downloaded from PyPI and Hugging Face to `%LOCALAPPDATA%\com.faro.ai-tokens\speech` and removed from the same place. If Python is missing, it is installed with winget.
 - To know whether a Claude account is signed in, it only checks that `.credentials.json` exists; **it never opens it**.
 - The cloud backup **contains no sign-ins**.
@@ -83,6 +84,8 @@ Data folder: `%APPDATA%\com.faro.ai-tokens\`
 | `settings.json` | Interface language. |
 | `folders.json` | Accounts (name, which tools have their own sign-in, plan price) and projects. |
 | `usage-cache.json` | Incremental history cache. If you delete it, it is rebuilt. |
+| `chat.json`, `chat-images\` | The conversation of the chat and its images. |
+| `chat-usage.json` | Tokens spent in the chat, by day and model. It cannot be rebuilt: if you delete it, that total starts from zero. |
 | `widget.json` | Widget position and state. |
 | `alerts.json` | Whether alerts and the weekly summary are on, and which were already shown. |
 | `backup.json` | Cloud backup folder and whether it is automatic. |

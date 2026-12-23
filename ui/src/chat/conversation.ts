@@ -23,6 +23,8 @@ import { esc } from '../lib/format';
 import { t } from '../lib/i18n';
 import { itemText, markdown } from '../lib/markdown';
 import { optionCost, optionName } from '../lib/speech';
+import { fillImages, imagesHtml } from './images';
+import { initSplit } from './split';
 
 export interface ChatHost {
   /** Who answers: agent, account and model. */
@@ -40,7 +42,7 @@ export interface ChatHost {
 
 const REPLY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v4"/></svg>';
 const FOLD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
-const CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 4 4H6l4-4zM12 14v6"/></svg>';
 /** An answer shorter than this is not worth keeping in view. */
 const SHORT = 200;
 
@@ -75,9 +77,12 @@ function lineNow(m: ChatMessage, line: number, was: string) {
 /** An answer as it is now. Its lines can be replied to; the ones in `waiting` have a reply on its way. */
 export function answerHtml(m: ChatMessage, waiting: readonly number[] = []): string {
   const n = t.chat;
-  return markdown(m.text, {
-    item: (line, was) => {
+  const { text: src, lines } = m.now ?? { text: m.text, lines: null };
+  return markdown(src, {
+    item: (at, was) => {
       if (!was.trim()) return '';
+      // Wherever it goes now, it is known by its place in the answer as it was written.
+      const line = lines ? (lines[at] ?? at) : at;
       const { state, text } = lineNow(m, line, was);
       const tag = waiting.includes(line) ? ' <span class="pulse"></span>' : state ? ` <small>${esc(n.line[state])}</small>` : '';
       return `<div class="line ${state ?? ''}" data-line="${line}"><span>${itemText(text)}</span>${tag}<button type="button" class="re" title="${esc(n.reply)}" aria-label="${esc(n.reply)}">${REPLY}</button></div>`;
@@ -88,8 +93,11 @@ export function answerHtml(m: ChatMessage, waiting: readonly number[] = []): str
 /** The answer that stays above. */
 export function pinHtml(m: ChatMessage, waiting: readonly number[], folded: boolean): string {
   const n = t.chat;
-  const seen = new Set(m.marks?.map((k) => k.line)).size;
-  return `<header><button type="button" class="ib" data-fold aria-expanded="${!folded}" title="${esc(n.fold)}" aria-label="${esc(n.fold)}">${FOLD}</button><b>${esc(n.pinned)}</b>${seen ? `<small>${esc(n.seen(seen))}</small>` : ''}<span class="grow"></span><button type="button" class="btn small ghost" data-unpin title="${esc(n.unpinHelp)}">${CLOSE}${esc(n.unpin)}</button></header>
+  const last = new Map(m.marks?.map((k) => [k.line, k.state]));
+  const out = [...last.values()].filter((s) => s === 'removed').length;
+  const seen = last.size - out;
+  const count = [seen ? n.seen(seen) : '', out ? n.removed(out) : ''].filter(Boolean).join(' · ');
+  return `<header><button type="button" class="ib" data-fold aria-expanded="${!folded}" title="${esc(n.fold)}" aria-label="${esc(n.fold)}">${FOLD}</button><b>${esc(n.pinned)}</b>${count ? `<small>${esc(count)}</small>` : ''}<span class="grow"></span><button type="button" class="btn small ghost" data-unpin title="${esc(n.unpinHelp)}">${PIN}${esc(n.unpin)}</button></header>
     <div class="md" data-id="${m.id}"${folded ? ' hidden' : ''}>${answerHtml(m, waiting)}</div>`;
 }
 
@@ -98,7 +106,7 @@ export function messageHtml(m: ChatMessage, pinned = 0): string {
   const n = t.chat;
   if (m.role === 'user') {
     const quote = m.quote ? `<blockquote>${itemText(m.quote)}</blockquote>` : ''; // one line for each
-    return `<div class="msg user md">${quote}${markdown(m.text)}</div>`;
+    return `<div class="msg user md">${quote}${imagesHtml(m.images ?? [])}${markdown(m.text)}</div>`;
   }
   if (m.role === 'error') {
     const buttons = [
@@ -115,17 +123,21 @@ export function messageHtml(m: ChatMessage, pinned = 0): string {
     ),
   ].join('');
   const above = m.id === pinned;
+  const canPin = !above && m.text.length > SHORT;
+  // At its start, where it begins to be read, and at its end.
+  const pinBtn = (cls: string, label: string) =>
+    canPin
+      ? `<button type="button" class="${cls}" data-pin="${m.id}" title="${esc(n.pinHelp)}" aria-label="${esc(n.pin)}">${PIN}${label}</button>`
+      : '';
   const said = above ? `<div class="above">${esc(n.pinnedAbove)}</div>` : `<div class="md" data-id="${m.id}">${answerHtml(m)}</div>`;
   const foot = [
     m.stopped ? `<span>${esc(n.stopped)}</span>` : '',
     m.doubts ? `<span>${esc(n.later(m.doubts))}</span>` : '',
     m.can_undo ? `<button type="button" class="linkbtn" data-undo="${m.id}">${esc(n.undo)}</button>` : '',
     m.undone ? `<span>${esc(n.undone)}</span>` : '',
-    !above && m.text.length > SHORT
-      ? `<button type="button" class="linkbtn" data-pin="${m.id}" title="${esc(n.pinHelp)}">${esc(n.pin)}</button>`
-      : '',
+    pinBtn('btn small', esc(n.pin)),
   ].join('');
-  return `<div class="msg agent${m.undone ? ' undone' : ''}">${m.text ? said : ''}${rows ? `<ul class="filed">${rows}</ul>` : ''}${foot ? `<div class="foot">${foot}</div>` : ''}</div>`;
+  return `<div class="msg agent${m.undone ? ' undone' : ''}">${pinBtn('ib pin', '')}${m.text ? said : ''}${rows ? `<ul class="filed">${rows}</ul>` : ''}${foot ? `<div class="foot">${foot}</div>` : ''}</div>`;
 }
 
 export function questionsHtml(doubts: ChatDoubt[], drafts: ReadonlyMap<number, string>): string {
@@ -178,6 +190,7 @@ export function setupHtml(v: ChatView): string {
 export function initConversation(host: ChatHost) {
   const list = el('log');
   const pin = el('pin');
+  const bar = el('split');
   let V: ChatView | null = null;
   /** The lines of an answer that the next message replies to. */
   let replying: { message: number; lines: number[] } | null = null;
@@ -233,6 +246,8 @@ export function initConversation(host: ChatHost) {
   function renderAbove(): void {
     const m = message(V?.pin?.id);
     pin.hidden = !m;
+    if (above !== m?.id) folded = false;
+    bar.hidden = !m || folded;
     if (!m) {
       above = 0;
       abovePainted = '';
@@ -240,7 +255,6 @@ export function initConversation(host: ChatHost) {
       return;
     }
     const fresh = above !== m.id;
-    if (fresh) folded = false;
     const html = pinHtml(m, V?.pin?.waiting ?? [], folded);
     if (html === abovePainted) return;
     const at = fresh ? whereIn(m.id) : undefined;
@@ -271,7 +285,11 @@ export function initConversation(host: ChatHost) {
     const m = message(to?.message);
     const texts: string[] = [];
     if (m && to)
-      for (const n of to.lines) markdown(m.text, { item: (line, was) => (line === n && texts.push(lineNow(m, line, was).text), '') });
+      for (const n of to.lines) {
+        // With its number, as the agent gets it.
+        const number = /^\s*(\d+[.)]\s)/.exec(m.text.split('\n')[n] ?? '')?.[1] ?? '';
+        markdown(m.text, { item: (line, was) => (line === n && texts.push(number + lineNow(m, line, was).text), '') });
+      }
     el('re').hidden = !texts.length;
     const said = el('re').querySelector('span');
     if (said) said.innerHTML = `<b>${esc(t.chat.replying(texts.length))}</b> ${texts.map((x) => itemText(x)).join(' · ')}`;
@@ -317,6 +335,7 @@ export function initConversation(host: ChatHost) {
       if (painted !== html) {
         painted = html;
         list.innerHTML = html;
+        fillImages(list);
       }
       if (v.busy) renderLive();
       if (replying) reply(message(replying.message) ? replying : null);
@@ -355,7 +374,9 @@ export function initConversation(host: ChatHost) {
   const settings = () => void commands.chatSettings().catch(fail);
   /** With nothing to transcribe them, they wait while the user installs it. */
   const listen = (paths: string[]) => run(commands.chatAudio(host.by(), paths), true);
-  const send = (text: string, lines: ChatLine[] = []) => run(commands.chatSend(host.by(), text, lines), true);
+  const send = (text: string, lines: ChatLine[] = [], images: string[] = []) =>
+    run(commands.chatSend(host.by(), text, lines, images), true);
+  initSplit(bar, pin, keepEnd);
 
   pin.addEventListener('click', (e) => {
     const b = (e.target as Element).closest('button');
@@ -382,6 +403,7 @@ export function initConversation(host: ChatHost) {
     const ds = b.dataset;
     const doubt = Number(b.closest<HTMLElement>('[data-q]')?.dataset.q);
     if (ds.settings !== undefined) settings();
+    else if (ds.zoom !== undefined) b.classList.toggle('big');
     else if (ds.forget !== undefined) {
       setup = false;
       void run(commands.chatDropWaiting());
@@ -450,11 +472,12 @@ export function initConversation(host: ChatHost) {
     clear: () => run(commands.chatClear(), true),
     stop: () => void commands.chatStop().catch(fail),
     /** Sends what was written; `false` if it could not be sent. */
-    async send(text: string): Promise<boolean> {
+    async send(text: string, images: string[] = []): Promise<boolean> {
       const to = replying;
       const sent = await send(
         text,
         to?.lines.map((line) => ({ message: to.message, line })),
+        images,
       );
       if (sent && replying === to) reply(null);
       return sent;

@@ -1,6 +1,6 @@
 //! Application state and the operations shared by the UI commands, the tray and the
 //! background poller. Each lock is taken on its own (never two at once), except
-//! `folders` → `local` in `state()`.
+//! `folders` → `local` and `usage` → `chat_usage` in `state()`.
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
@@ -16,7 +16,7 @@ use crate::i18n::{es, tr};
 use crate::limits::LimitStat;
 use crate::pricing::PriceTable;
 use crate::providers::{gemini, LimitWindow, Live};
-use crate::usage::{Summary, UsageScanner};
+use crate::usage::{Agg, ChatUsage, Counts, Summary, UsageScanner};
 use crate::util::{log, now_ms, Result};
 
 pub const HOTKEY_LABEL: &str = "Control+Alt+U";
@@ -49,6 +49,7 @@ pub struct Core {
     pub folders: Mutex<Folders>,
     pub scanner: Mutex<UsageScanner>,
     pub usage: Mutex<UsageState>,
+    pub chat_usage: Mutex<ChatUsage>,
     pub local: Mutex<LocalState>,
 }
 
@@ -74,6 +75,8 @@ pub struct AppState {
     pub providers: Providers,
     /// Token history; None until the first scan finishes.
     pub usage: Option<Summary>,
+    /// What the chat has spent, by tool. Not in `usage`, except Gemini's, which leaves a history.
+    pub chat_usage: BTreeMap<String, Agg>,
     pub autostart: bool,
     /// Interface language: "en" or "es".
     pub lang: String,
@@ -178,6 +181,7 @@ impl Core {
             folders: Mutex::new(Folders::load(data_dir.join("folders.json"), &data_dir)),
             scanner: Mutex::new(UsageScanner::new(data_dir.join("usage-cache.json"))),
             usage: Mutex::new(UsageState::default()),
+            chat_usage: Mutex::new(ChatUsage::load(data_dir.join("chat-usage.json"))),
             local: Mutex::new(LocalState::default()),
         })
     }
@@ -233,6 +237,7 @@ impl Core {
             accounts,
             providers,
             usage: usage.summary.clone(),
+            chat_usage: lock(&self.chat_usage).all(),
             autostart: crate::autostart::enabled(),
             lang: crate::i18n::lang().into(),
             explorer: crate::shell::explorer_enabled(),
@@ -355,6 +360,11 @@ impl Core {
                 l.gemini_error = Some(e.0)
             }
         }
+    }
+
+    /// Adds what an answer of the chat has spent today.
+    pub fn chat_spent(&self, tool: &str, model: &str, c: &Counts) {
+        lock(&self.chat_usage).add(tool, &crate::util::day_of_ms(now_ms()).unwrap_or_default(), model, c);
     }
 
     pub fn refresh_usage(&self) {

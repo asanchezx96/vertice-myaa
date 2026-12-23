@@ -17,11 +17,23 @@
       <button type="button" class="ib" id="new" data-i18n-title="chat.fresh" data-i18n-aria-label="chat.fresh">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
       </button>
+      <button type="button" class="ib" id="min" data-i18n-title="chat.minimize" data-i18n-aria-label="chat.minimize">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18h14" /></svg>
+      </button>
       <button type="button" class="ib" id="close" data-i18n-title="chat.close" data-i18n-aria-label="chat.close">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
       </button>
     </header>
     <section id="pin" data-i18n-aria-label="chat.pinned" hidden></section>
+    <div
+      id="split"
+      role="separator"
+      aria-orientation="horizontal"
+      tabindex="0"
+      data-i18n-title="chat.split"
+      data-i18n-aria-label="chat.split"
+      hidden
+    ></div>
     <main id="log" tabindex="-1" aria-live="polite"></main>
     <div id="notice" role="alert" hidden></div>
     <ul id="mention" role="listbox" hidden></ul>
@@ -30,6 +42,7 @@
         <span></span>
         <button type="button" class="btn small ghost" data-i18n="chat.noReply" data-i18n-title="chat.noReplyHelp"></button>
       </div>
+      <div id="shots" class="shots" hidden></div>
       <textarea
         id="q"
         rows="1"

@@ -1,9 +1,17 @@
 // The Markdown agents answer with, as HTML. Everything is escaped first and only the tags
-// written here come out: an answer can carry whatever the files it read say.
+// written here come out: an answer can carry whatever the files it read say. Notes also use a few
+// tags of their own (<small>, <br>…), as Obsidian shows them: those come back, bare and in pairs.
 import { esc } from './format';
 
 /** What a note can link to that is not another note. */
 const FILE = /\.(png|jpe?g|gif|svg|webp|bmp|pdf|mp3|m4a|wav|ogg|mp4|mov|webm|canvas|base|docx?|xlsx?|pptx?)$/i;
+
+/** The tags a note may use to format its text, without anything inside them. */
+const TAGS = ['small', 'sub', 'sup', 'mark', 'kbd', 'u', 'b', 'strong', 'i', 'em', 's', 'del'].map(
+  (tag) => [new RegExp(`&lt;${tag}&gt;(.*?)&lt;/${tag}&gt;`, 'gi'), `<${tag}>$1</${tag}>`] as const,
+);
+const ownTags = (html: string): string =>
+  html.includes('&lt;') ? TAGS.reduce((s, [re, to]) => s.replace(re, to), html.replace(/&lt;br ?\/?&gt;/gi, '<br>')) : html;
 
 /** Text of one line: `code`, **bold**, *italics*, ~~struck~~, [links](…), [[notes]] and bare addresses. */
 function inline(raw: string): string {
@@ -29,7 +37,7 @@ function inline(raw: string): string {
       /^https?:\/\//i.test(url) ? web(url, esc(label)) : keep(`<code title="${esc(url)}">${esc(label.replaceAll('`', ''))}</code>`),
     )
     .replace(/https?:\/\/[^\s<>"'`\uE000]+[^\s<>"'`\uE000.,;:!?)\]*_]/g, (url) => web(url, esc(url)));
-  return esc(text)
+  return ownTags(esc(text))
     .replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g, '<b>$1</b>')
     .replace(/(^|[^\w*])\*(?=[^\s*])([^*]+?)(?<=\S)\*(?![\w*])/g, '$1<i>$2</i>')
     .replace(/(^|[^\w])_(?=[^\s_])([^_]+?)(?<=\S)_(?!\w)/g, '$1<i>$2</i>')
@@ -73,21 +81,40 @@ interface Entry {
   text: string;
 }
 
-/** Nested lists from the items' indentation. */
+/**
+ * Nested lists from the items' indentation. The numbers shown are the ones written, in whatever
+ * order: an answer about points 11 and 13 of a list says those, and one that has moved keeps its
+ * own. Unless they are all the same, which is how some write a list to be numbered by itself.
+ */
 function list(items: Entry[], item: Item): string {
-  const first = items[0];
-  if (!first) return '';
-  const tag = first.ordered ? 'ol' : 'ul';
-  let html = '';
+  const base = items[0]?.indent ?? 0;
+  // Each item with the ones inside it; numbers and bullets make separate lists.
+  const runs: { it: Entry; inside: Entry[] }[][] = [];
   for (let i = 0; i < items.length;) {
     const it = items[i];
     if (!it) break;
     let j = i + 1;
-    while ((items[j]?.indent ?? -1) > first.indent) j++;
-    html += `<li>${item(it.line, it.text)}${list(items.slice(i + 1, j), item)}</li>`;
+    while ((items[j]?.indent ?? -1) > base) j++;
+    const run = runs.at(-1);
+    const one = { it, inside: items.slice(i + 1, j) };
+    if (run?.[0]?.it.ordered === it.ordered) run.push(one);
+    else runs.push([one]);
     i = j;
   }
-  return `<${tag}${first.ordered && first.start !== 1 ? ` start="${first.start}"` : ''}>${html}</${tag}>`;
+  return runs
+    .map((run) => {
+      const { ordered = false, start = 1 } = run[0]?.it ?? {};
+      const tag = ordered ? 'ol' : 'ul';
+      const own = ordered && run.some(({ it }) => it.start !== start);
+      let next = start;
+      const html = run.map(({ it, inside }) => {
+        const value = own && it.start !== next ? ` value="${it.start}"` : '';
+        next = (own ? it.start : next) + 1;
+        return `<li${value}>${item(it.line, it.text)}${list(inside, item)}</li>`;
+      });
+      return `<${tag}${ordered && start !== 1 ? ` start="${start}"` : ''}>${html.join('')}</${tag}>`;
+    })
+    .join('');
 }
 
 /** `levels`: each heading says its own, for a text as long as a note. */

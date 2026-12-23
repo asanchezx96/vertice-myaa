@@ -18,6 +18,7 @@ use crate::engine::lock;
 use crate::folders::in_path;
 use crate::i18n::tr;
 use crate::paths;
+use crate::usage::{codex_counts, codex_known, Counts};
 use crate::util::{read_json, str_at, Result};
 
 /// A tool that has answered gets this long to close by itself.
@@ -104,6 +105,15 @@ impl ChatAgent {
         }
     }
 
+    /// As the pages and the files name it.
+    pub fn id(self) -> &'static str {
+        match self {
+            ChatAgent::Claude => "claude",
+            ChatAgent::Codex => "codex",
+            ChatAgent::Gemini => "gemini",
+        }
+    }
+
     /// The tool's program: the command line if there is one, otherwise the one its VS Code
     /// extension carries.
     fn exe(self) -> Option<PathBuf> {
@@ -175,6 +185,20 @@ pub fn models(agent: ChatAgent) -> Vec<ChatModel> {
     }
 }
 
+/// The model Codex uses when it is not told which: the one in its settings or, without it, the
+/// first of its list.
+fn codex_default(dir: &Path) -> Option<String> {
+    let set = std::fs::read_to_string(dir.join("config.toml")).unwrap_or_default();
+    // Before the first table: the others are of a profile or a project.
+    let own = set.lines().take_while(|l| !l.trim_start().starts_with('[')).filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == "model");
+    let named = own.and_then(|(_, v)| {
+        let v = v.trim();
+        let quote = v.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        v[1..].split(quote).next().map(str::to_string)
+    });
+    named.or_else(|| Some(codex_models(&read_json(&dir.join("models_cache.json"))?).first()?.id.clone()))
+}
+
 pub fn valid_model(m: &str) -> bool {
     !m.is_empty() && m.len() <= 80 && !m.starts_with('-') && m.chars().all(|c| c.is_ascii_alphanumeric() || "._:-[]/".contains(c))
 }
@@ -199,8 +223,22 @@ pub struct Ask<'a> {
     /// What it is. One line without quotes: it travels as an argument, and a .cmd cannot take more.
     pub system: &'a str,
     pub input: &'a str,
+    /// The images of the message. `input` names them too, and their folder is one of `place`.
+    pub images: &'a [PathBuf],
     /// It may read in the folders of `place` and search the web; if not, it can only answer.
     pub tools: bool,
+}
+
+impl Ask<'_> {
+    /// The model that answers, when the tool does not say it.
+    fn model_name(&self) -> String {
+        if !self.model.is_empty() {
+            return self.model.into();
+        }
+        let home = self.place.vars.iter().find(|v| v.0 == "CODEX_HOME").map_or(&paths::get().codex_dir, |v| &v.1);
+        let own = (self.agent == ChatAgent::Codex).then(|| codex_default(home)).flatten();
+        own.unwrap_or_else(|| format!("{}-default", self.agent.id()))
+    }
 }
 
 /// How a question is going.
@@ -210,6 +248,8 @@ pub enum Live<'a> {
     /// The answer so far.
     Text(&'a str),
     Step(ChatStep),
+    /// It has ended, and this is what it has spent with a model, whether it answered or not.
+    Used(&'a str, Counts),
 }
 
 /// The arguments and what goes in through stdin.
@@ -230,6 +270,10 @@ fn command_line(a: &Ask) -> (Vec<String>, String) {
             // Its sandbox reads anywhere: it needs no list of folders. Values that are not TOML
             // are taken as plain text: no quotes to get wrong.
             add(&["exec", "--json", "--ephemeral", "--sandbox", "read-only", "--skip-git-repo-check", "-c", "approval_policy=never"]);
+            // Claude Code and Antigravity look at an image by its path; Codex is handed it.
+            for i in a.images {
+                add(&["--image", &i.display().to_string()]);
+            }
             add(&["-c", &format!("model_reasoning_effort={EFFORT}"), "-c", &format!("developer_instructions={}", a.system)]);
         }
         ChatAgent::Gemini => {
@@ -292,6 +336,9 @@ pub fn ask(a: &Ask, live: &mut dyn FnMut(Live)) -> Result<String> {
         std::thread::spawn(move || std::io::copy(&mut r.take(u64::MAX), &mut std::io::sink()));
     }
     wait(&mut child);
+    for (model, c) in parser.spent() {
+        live(Live::Used(if model.is_empty() { a.model_name() } else { model }.as_str(), c));
+    }
     let err = lock(&stderr).trim().to_string();
     let why = match end {
         Some(Ok(t)) if !t.trim().is_empty() => return Ok(t),
@@ -370,6 +417,8 @@ struct Parser {
     agent: ChatAgent,
     /// Antigravity: the step the last text belongs to.
     step: i64,
+    /// What it has spent, by model ("" if the tool does not say which).
+    used: Vec<(String, Counts)>,
 }
 
 fn clip(s: &str, max: usize) -> String {
@@ -393,16 +442,72 @@ fn inner_command(cmd: &str) -> &str {
 
 impl Parser {
     fn new(agent: ChatAgent) -> Self {
-        Parser { agent, step: -1 }
+        Parser { agent, step: -1, used: Vec::new() }
     }
 
     fn line(&mut self, line: &str) -> Vec<Ev> {
         let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { return Vec::new() };
+        self.count(&v);
         match self.agent {
             ChatAgent::Claude => claude_line(&v),
             ChatAgent::Codex => codex_line(&v),
             ChatAgent::Gemini => self.agy_line(&v),
         }
+    }
+
+    /// All of them say what they have spent when they end. Claude Code also as it goes: an answer
+    /// that is stopped has spent too.
+    fn count(&mut self, v: &Value) {
+        let n = |v: &Value, k: &str| v[k].as_i64().unwrap_or(0);
+        match self.agent {
+            ChatAgent::Claude => match (v["type"].as_str(), v["event"]["type"].as_str()) {
+                (Some("stream_event"), Some("message_start")) => {
+                    let (m, u) = (&v["event"]["message"], &v["event"]["message"]["usage"]);
+                    let c = Counts { input: n(u, "input_tokens"), out: 0, cr: n(u, "cache_read_input_tokens"), cw: n(u, "cache_creation_input_tokens"), n: 0 };
+                    self.used.push((m["model"].as_str().unwrap_or("").into(), c));
+                }
+                (Some("stream_event"), Some("message_delta")) => {
+                    if let Some(last) = self.used.last_mut() {
+                        last.1.out = n(&v["event"]["usage"], "output_tokens");
+                    }
+                }
+                (Some("result"), _) => {
+                    let all = v["modelUsage"].as_object().filter(|m| !m.is_empty());
+                    if let Some(all) = all {
+                        let one =
+                            |u| Counts { input: n(u, "inputTokens"), out: n(u, "outputTokens"), cr: n(u, "cacheReadInputTokens"), cw: n(u, "cacheCreationInputTokens"), n: 0 };
+                        self.used = all.iter().map(|(m, u)| (m.clone(), one(u))).collect();
+                    }
+                }
+                _ => {}
+            },
+            ChatAgent::Codex => {
+                if v["type"] == "turn.completed" && codex_known(&v["usage"]) {
+                    self.used.push((String::new(), codex_counts(&v["usage"])));
+                }
+            }
+            ChatAgent::Gemini => {
+                if v["event"] == "result" {
+                    self.used.push((String::new(), agy_counts(&v["result"]["usage"])));
+                }
+            }
+        }
+    }
+
+    /// What the run has spent with each model. It is one answer, whatever it took: it counts for
+    /// the model that did the most.
+    fn spent(self) -> Vec<(String, Counts)> {
+        let mut out: Vec<(String, Counts)> = Vec::new();
+        for (model, c) in self.used.into_iter().filter(|u| u.1.total() > 0) {
+            match out.iter_mut().find(|o| o.0 == model) {
+                Some(o) => o.1.plus(&c),
+                None => out.push((model, c)),
+            }
+        }
+        if let Some(most) = out.iter_mut().max_by_key(|o| o.1.total()) {
+            most.1.n = 1;
+        }
+        out
     }
 
     fn agy_line(&mut self, v: &Value) -> Vec<Ev> {
@@ -450,6 +555,22 @@ impl Parser {
         }
         out
     }
+}
+
+/// Antigravity's own counts. What it thinks and what it reads from the cache may go apart or
+/// inside what comes out and what goes in: its total tells.
+fn agy_counts(u: &Value) -> Counts {
+    let n = |k: &str| u[k].as_i64().unwrap_or(0);
+    let (input, out, thinking, cr) = (n("input_tokens"), n("output_tokens"), n("thinking_tokens"), n("cache_read_tokens"));
+    let apart = n("total_tokens") - input - out;
+    let (thinking, inside) = match apart {
+        _ if apart == thinking + cr => (thinking, 0),
+        _ if apart == thinking => (thinking, cr),
+        _ if apart == cr => (0, 0),
+        0 => (0, cr),
+        _ => (thinking, 0),
+    };
+    Counts { input: (input - inside).max(0), out: out + thinking, cr, cw: 0, n: 0 }
 }
 
 fn claude_line(v: &Value) -> Vec<Ev> {
@@ -599,6 +720,49 @@ mod tests {
         assert_eq!(play(ChatAgent::Gemini, &[r#"{"event":"result","result":{"status":"ERROR","response":""}}"#]).2.as_deref(), Some("ERROR"));
     }
 
+    /// What each tool says it has spent, in the shapes they gave on 2026-12-22.
+    #[test]
+    fn what_an_answer_has_spent() {
+        let spent = |agent, lines: &[&str]| {
+            let mut p = Parser::new(agent);
+            lines.iter().for_each(|l| drop(p.line(l)));
+            p.spent()
+        };
+        let c = |input, out, cr, cw, n| Counts { input, out, cr, cw, n };
+        let going = [
+            r#"{"type":"stream_event","event":{"type":"message_start","message":{"model":"claude-a","usage":{"input_tokens":2,"cache_creation_input_tokens":4308,"cache_read_input_tokens":0,"output_tokens":1}}}}"#,
+            r#"{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":94}}}"#,
+            r#"{"type":"stream_event","event":{"type":"message_start","message":{"model":"claude-a","usage":{"input_tokens":2,"cache_creation_input_tokens":227,"cache_read_input_tokens":4308}}}}"#,
+        ];
+        // Stopped halfway: what it had said until then.
+        assert_eq!(spent(ChatAgent::Claude, &going), [("claude-a".into(), c(4, 94, 4308, 4535, 1))]);
+        // At the end, its own totals take the place of the sum. It is one answer, of the main model.
+        let end = r#"{"type":"result","is_error":false,"result":"x","modelUsage":{"claude-a":{"inputTokens":4,"outputTokens":98,"cacheReadInputTokens":4308,"cacheCreationInputTokens":4535},"claude-b":{"inputTokens":9,"outputTokens":1}}}"#;
+        let all = spent(ChatAgent::Claude, &[&going[..], &[end]].concat());
+        assert_eq!(all, [("claude-a".into(), c(4, 98, 4308, 4535, 1)), ("claude-b".into(), c(9, 1, 0, 0, 0))]);
+        let codex = r#"{"type":"turn.completed","usage":{"input_tokens":13691,"cached_input_tokens":11520,"cache_write_input_tokens":0,"output_tokens":6}}"#;
+        assert_eq!(spent(ChatAgent::Codex, &[codex]), [(String::new(), c(2171, 6, 11520, 0, 1))]);
+        assert!(spent(ChatAgent::Codex, &[r#"{"type":"turn.completed","usage":{}}"#]).is_empty());
+        let none =
+            r#"{"event":"result","result":{"status":"ERROR","error":"x","usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0}}}"#;
+        assert!(spent(ChatAgent::Gemini, &[none]).is_empty());
+        let agy = |total| agy_counts(&json!({ "input_tokens": 100, "output_tokens": 20, "thinking_tokens": 7, "cache_read_tokens": 60, "total_tokens": total }));
+        assert_eq!([agy(187), agy(127), agy(180), agy(120)], [c(100, 27, 60, 0, 0), c(40, 27, 60, 0, 0), c(100, 20, 60, 0, 0), c(40, 20, 60, 0, 0)]);
+    }
+
+    #[test]
+    fn the_model_codex_uses_on_its_own() {
+        let dir = std::env::temp_dir().join(format!("vertice-codex-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(codex_default(&dir), None);
+        std::fs::write(dir.join("models_cache.json"), r#"{"models":[{"slug":"gpt-h","visibility":"hide"},{"slug":"gpt-l","visibility":"list"}]}"#).unwrap();
+        std::fs::write(dir.join("config.toml"), "model_reasoning_effort = \"high\"\n[profiles.x]\nmodel = \"no\"\n").unwrap();
+        assert_eq!(codex_default(&dir).as_deref(), Some("gpt-l"));
+        std::fs::write(dir.join("config.toml"), "model = \"gpt-s\" # mine\n[tui]\n").unwrap();
+        assert_eq!(codex_default(&dir).as_deref(), Some("gpt-s"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// The point of the chat: whatever the question, none of the tools can write.
     #[test]
     fn every_tool_is_run_read_only() {
@@ -606,7 +770,8 @@ mod tests {
         let after = |args: &[String], flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned().unwrap_or_default();
         for tools in [true, false] {
             for agent in ChatAgent::ALL {
-                let (args, input) = command_line(&Ask { agent, place: &p, model: "m-1", system: "Be brief", input: "--yolo \"notes\"\nand more", tools });
+                let (args, input) =
+                    command_line(&Ask { agent, place: &p, model: "m-1", system: "Be brief", input: "--yolo \"notes\"\nand more", images: &[r"C:\i\a.png".into()], tools });
                 assert_eq!(after(&args, "--model"), "m-1");
                 // The question never becomes an option of the program.
                 assert!(!args.iter().any(|a| a.contains("yolo")) && input.contains("--yolo"));
@@ -624,6 +789,7 @@ mod tests {
                         assert_eq!(after(&args, "--sandbox"), "read-only");
                         assert!(args.contains(&"approval_policy=never".to_string()) && args.contains(&"--ephemeral".to_string()));
                         assert_eq!(args.last().map(String::as_str), Some("-"));
+                        assert_eq!(after(&args, "--image"), r"C:\i\a.png");
                     }
                     ChatAgent::Gemini => {
                         let deny = serde_json::from_str::<Value>(&after(&args, "--settings")).unwrap()["permissions"]["deny"].clone();

@@ -147,6 +147,7 @@
             <button class="subtab on" role="tab" data-subtab="overview" data-i18n="page.usageTabs.overview"></button>
             <button class="subtab" role="tab" data-subtab="projects" data-i18n="page.usageTabs.projects"></button>
             <button class="subtab" role="tab" data-subtab="sessions" data-i18n="page.usageTabs.sessions"></button>
+            <button class="subtab" role="tab" data-subtab="chat" data-i18n="page.usageTabs.chat"></button>
             <button class="subtab" role="tab" data-subtab="hours" data-i18n="page.usageTabs.hours"></button>
             <button class="subtab tech-only" role="tab" data-subtab="models" data-i18n="page.usageTabs.models"></button>
           </div>
@@ -189,6 +190,21 @@
               <div class="table-wrap scroll-y"><table id="sessions" class="stable"></table></div>
               <div id="sessMore"></div>
             </div>
+          </div>
+
+          <div class="subpane" data-subpane="usage:chat">
+            <div class="totals" id="chatTotals"></div>
+            <div class="panel panel-fill chart-panel">
+              <div class="panel-head">
+                <div class="panel-title">
+                  <h2 data-i18n="page.chatDaily"></h2>
+                  <span class="panel-sub" id="chatTotal"></span>
+                </div>
+                <div class="legend" id="chatLegend"></div>
+              </div>
+              <div id="chatChart" class="chart flex-chart"></div>
+            </div>
+            <p class="note" data-i18n="page.chatNote"></p>
           </div>
 
           <div class="subpane" data-subpane="usage:hours">

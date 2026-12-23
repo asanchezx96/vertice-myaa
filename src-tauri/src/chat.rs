@@ -19,6 +19,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
+use base64::Engine;
 use chrono::{Duration, NaiveDate};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -31,7 +32,7 @@ use crate::filing::{self, log_folder, parse_day, raw, rules_note, shown, weekday
 use crate::folders::{folder_name, Project};
 use crate::i18n::{es, tr};
 use crate::notebook::{self, Note};
-use crate::pinned::{self, ChatLine, LineMark, LineState};
+use crate::pinned::{self, Arranged, ChatLine, LineMark, LineState};
 use crate::speech::{is_audio, Speech, SpeechView};
 use crate::util::{now_ms, write_atomic, Result};
 
@@ -43,6 +44,9 @@ const MAPS_MAX: usize = 30_000;
 /// What is sent of the conversation: messages and bytes.
 const BEFORE: usize = 10;
 const BEFORE_MAX: usize = 14_000;
+/// Images of one message, and the size of each.
+const MAX_IMAGES: usize = 6;
+const IMAGE_MAX: usize = 10 << 20;
 /// Changes that can be undone.
 const MAX_UNDO: usize = 25;
 /// The page is told about new text at most this often.
@@ -93,9 +97,15 @@ pub struct ChatMessage {
     /// The lines of an earlier answer that the user replies to, one on each.
     #[serde(default)]
     pub quote: String,
+    /// The images the user pasted, by their file (see `Chat::image`).
+    #[serde(default)]
+    pub images: Vec<String>,
     /// What has become of its lines since; of each one, the last counts.
     #[serde(default)]
     pub marks: Vec<LineMark>,
+    /// Its text with the lines where they go now, if any has moved. Only for the page.
+    #[serde(default)]
+    pub now: Option<Arranged>,
 }
 
 /// The answer that stays in view.
@@ -210,6 +220,18 @@ struct Job {
     /// The lines of earlier answers it replies to.
     #[serde(default)]
     lines: Vec<ChatLine>,
+    #[serde(default)]
+    images: Vec<String>,
+}
+
+/// What the user says, as it is shown.
+#[derive(Default)]
+struct Said {
+    text: String,
+    lines: Vec<ChatLine>,
+    quote: String,
+    /// Each with the name of its file.
+    images: Vec<(String, Vec<u8>)>,
 }
 
 /// How to take back the changes of a message.
@@ -258,6 +280,8 @@ pub struct Chat {
     file: PathBuf,
     /// Where the tools run: an empty folder.
     dir: PathBuf,
+    /// The images of the messages.
+    images: PathBuf,
     saved: Mutex<Saved>,
     now: Mutex<Now>,
     views: AtomicI64,
@@ -271,7 +295,7 @@ const RULES: &str = r#"How to answer the message at the end.
 
 Work out by yourself what it is; one message may be several things, each treated in its own way. Never ask whether it is a note or a question, or which project it is about, when the message, the conversation, the notes or the list of projects tell it.
 A message that goes on from the ones before keeps their limits: if they had asked for one company, one project or one day only, so does "now number them".
-- Something they want to know: answer it in Markdown, short and direct, in the language of the user. About a project, look at its files before answering: go straight to the ones that matter with its map, if it is above, and name them by their path inside the project. About the notes (what is left to do, what was agreed, what there is for a day), the notes above are enough. About the agents, what is said of them above. About something recent, search the web. The rest, from what you know. Things to go through one by one (tasks, faults, options) go in a numbered list that does not start again in each section, without explaining it: they will reply by number. A note is named as [[its name]], which opens it.
+- Something they want to know: answer it in Markdown, short and direct, in the language of the user. About a project, look at its files before answering: go straight to the ones that matter with its map, if it is above, and name them by their path inside the project. You can only read the folders in <projects>, with all that is inside them. When answering needs the files of a project or repository that is not there, neither in the list nor, after looking for a folder with its name (**/name/**), inside the ones listed, say in one line, in the language of the user, that it is not assigned to Vértice ("X no está asignado a Vértice"), and nothing else about it: not that you have no access to their folders, nor that it is not on their computer, which you cannot know. What the notes say of it you still answer. About the notes (what is left to do, what was agreed, what there is for a day), the notes above are enough. About the agents, what is said of them above. About something recent, search the web. The rest, from what you know. Things to go through one by one (tasks, faults, options) go in a numbered list that does not start again in each section, without explaining it: they will reply by number. When the message is about points of a list you already gave (they quote them with their number, "11. ...", or say it), those numbers stay: answer each point under its own, in bold at the start ("**11.** ..."), and never number them again from 1. What has to be told apart inside one goes in bullets that start with its number ("- 11.1 ...", "- 11.2 ..."). The numbers are of the answer: they are not filed. A note is named as [[its name]], which opens it.
 - Something to keep (a task, a reminder, an idea, a requirement, a fault, an agreement, something that was done or has changed): file it as said below. Use no tool for it: all you need is here. If they ask you to change a project yourself, file it as a task and say in one line that it is noted, not done: nothing can be changed from here.
 
 To file, end the answer with one block and nothing after it:
@@ -302,10 +326,14 @@ How to fill the block:
 const FROM_AUDIO: &str = r#"This time there is only something to file: the transcript of a recording, made by a program. It does not say who speaks and some words are wrong, above all names. Take out what is worth keeping: agreements, tasks (with who has to do them, if it is said), ideas and requirements by project, dates. Leave out small talk and what was only being thought aloud. Put nothing that is not in the transcript. Names you are not sure of go in "doubts", 6 at most.
 Also add "summary" to the block: Markdown in the language of the recording, 40 lines at most, with what was talked about, what was agreed, the tasks and who has them, and what was left to confirm."#;
 
-const IN_VIEW: &str = r#"The user keeps an earlier answer of yours in view, the one in <in_view>, and goes through it. The app changes its lines right there, so never write it again, neither whole nor the lines that change, unless they ask for a new one.
-When the message touches any of its lines (they quote it, name it or it is clear from what they say), add "lines" to the block, with those lines and no others:
-"lines":[{"n":"L4","state":"changed","text":"the whole line as it reads now"}]
-"n" is the mark of the line. The user does not see the marks: a number they say ("the 4") is the one the list itself has ("4."), never a mark, and you do not mention the marks either. "state" is "changed" if it now says something else, with "text" written like the line was, without its number or its mark; "done" if it is done; "dropped" if it no longer goes; "answered" if they only asked about it or it stays the same. When they quote several, what they say is for all of them, unless it tells them apart. This is besides what there is to file, which goes in the block as always. With nothing to file, the block has only "lines"."#;
+const IN_VIEW: &str = r#"The user keeps an earlier answer of yours in view, the one in <in_view>, and goes through it. The app changes it right there: a line can read differently, be marked, go to another place or be taken out. So never write it again, neither whole nor the lines that change, unless they ask for a new one, and never say that it cannot be changed or that they have to ask for it again.
+When the message touches any of its lines (they quote it, name it or it is clear from what they say), add "lines" to the block, before the rest, with those lines and no others:
+<notes>{"lines":[{"n":"4","state":"changed","text":"the whole line as it reads now"},{"n":"12","state":"moved","to":"AC","at":"end"},{"n":"15","state":"removed"}],"changes":[...]}</notes>
+"n" is the number the line has in the list ("4."), which is also how they call it. What has capital letters in brackets before it, as the titles do, goes by those letters: the user does not see them and you do not mention them. "state" is "changed" if it now says something else, with "text" written like the line was, without its number or its letters; "done" if it is done; "moved" if it only goes to another place; "removed" if they want it out of the list (delete it, take it off): it is no longer shown; "dropped" if it no longer goes and is left there, struck out; "answered" if they only asked about it or it stays the same. When they quote several, what they say is for all of them, unless it tells them apart. This is besides what there is to file, which goes in the block as always. With nothing to file, the block has only "lines".
+To take a line to another place, whatever its state, add "to", with the letters of the title it goes under or the number of the line it goes next to, and "at": "end" (the last under that title, or right after that line) or "start" (the first, or right before). It keeps its number and takes with it what hangs from it. When what they say makes a line belong under another title of the list (it is for today now, or of another project), take it there without being asked, and put in its "text" what the title it leaves said, if it would be missed. If no title fits, change only its text. Taking a line out of the list, or out of view, touches only the list: its task stays in the notes. When what they delete is the task itself ("delete it", "it is not to be done"), it goes from both. A line marked (removed) is not shown; any other state brings it back.
+While it is in view, only its lines have numbers. Any other list in your answer, even one they ask for, goes with letters instead ("- a) ...", "- b) ..."), so that a number they say is always one of these. The only exception is this same list, asked for again."#;
+
+const IMAGES: &str = r#"The user pastes images: each [image: name] is one, a file of the folder {dir}. Look at the ones of the message at the end before answering, unless you have already been given them; at an earlier one, only if it matters. An image cannot be filed: what is worth keeping of it goes in words."#;
 
 const ONLY: &str = r#"The user has chosen to work with {name} only. Whatever they write is about it, even if the messages before were about others: answer and file only what is of {name}. Some notes have things of several: leave out, without saying so, whatever is of the others{others}. {folder} If they ask about another one, say that {name} is what is chosen at the top of the window."#;
 
@@ -324,6 +352,8 @@ struct Prompt<'a> {
     /// What the user has been talking about, to choose the notes that go.
     about: &'a str,
     pending: &'a [ChatDoubt],
+    /// Where the images are, if any is spoken of.
+    images: Option<&'a Path>,
     /// Day of what there is to file, if it is not today.
     day: Option<NaiveDate>,
     today: NaiveDate,
@@ -429,6 +459,9 @@ impl Prompt<'_> {
         if !self.in_view.is_empty() {
             s += &format!("\n{IN_VIEW}\n");
         }
+        if let Some(dir) = self.images {
+            s += &format!("\n{}\n", IMAGES.replace("{dir}", &dir.display().to_string()));
+        }
         if let Some(Area { name, folder, others }) = self.area {
             let folder = match folder {
                 Some(f) => format!("Its notes are in the folder \"{f}\", and so is any new one."),
@@ -482,10 +515,34 @@ fn about_lines(quote: &str, text: &str) -> String {
     }
 }
 
+const IMAGE_MARK: &str = "[image: ";
+
+/// What the user writes with the images that go with it, named as the agent is told (`IMAGES`).
+fn with_images(text: &str, images: &[String]) -> String {
+    images.iter().fold(text.to_string(), |s, i| format!("{s}\n{IMAGE_MARK}{i}]")).trim_start().into()
+}
+
+/// An image the page sends as a `data:` URL, with the name of its file. What it is, its bytes say.
+fn read_image(data: &str) -> Result<(String, Vec<u8>)> {
+    let bytes = data.split_once(";base64,").and_then(|(_, b)| base64::engine::general_purpose::STANDARD.decode(b).ok()).unwrap_or_default();
+    let kind = match bytes.as_slice() {
+        [0x89, b'P', b'N', b'G', ..] => "png",
+        [0xff, 0xd8, 0xff, ..] => "jpg",
+        [b'G', b'I', b'F', b'8', ..] => "gif",
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "webp",
+        _ => crate::bail!("{}", tr("That image cannot be read", "Esa imagen no se puede leer")),
+    };
+    if bytes.len() > IMAGE_MAX {
+        crate::bail!("{}", tr("The image is too large", "La imagen es demasiado grande"));
+    }
+    let id = sha1_smol::Sha1::from(&bytes).digest().to_string();
+    Ok((format!("{}.{kind}", &id[..16]), bytes))
+}
+
 impl ChatMessage {
-    /// What the user wrote, with what it is about.
+    /// What the user wrote, with what it is about and its images.
     fn said(&self) -> String {
-        about_lines(&self.quote, &self.text)
+        with_images(&about_lines(&self.quote, &self.text), &self.images)
     }
 }
 
@@ -511,7 +568,9 @@ impl Saved {
             can_retry: false,
             settings: false,
             quote: String::new(),
+            images: Vec::new(),
             marks: Vec::new(),
+            now: None,
         });
         while self.messages.len() > MAX_MESSAGES {
             // The one in view stays.
@@ -545,11 +604,21 @@ impl Saved {
         for r in replied {
             let there = r.message == id && marks.iter().any(|m| m.line == r.line);
             if r.message == id && !there {
-                marks.push(LineMark { line: r.line, state: LineState::Answered, text: String::new(), by });
+                marks.push(LineMark { line: r.line, state: LineState::Answered, text: String::new(), by, to: None, first: false });
             }
         }
         if let Some(m) = self.messages.iter_mut().find(|m| m.id == id) {
             m.marks.append(&mut marks);
+        }
+    }
+
+    /// What message `id` did can be undone: what it wrote in the notes and the lines it changed.
+    fn can_undo(&mut self, id: i64, day: NaiveDate, files: Vec<Touched>) {
+        self.undo.push(Undo { id, day: day.to_string(), files });
+        self.messages.iter_mut().filter(|m| m.id == id).for_each(|m| m.can_undo = true);
+        while self.undo.len() > MAX_UNDO {
+            let old = self.undo.remove(0).id;
+            self.messages.iter_mut().filter(|m| m.id == old).for_each(|m| m.can_undo = false);
         }
     }
 
@@ -570,7 +639,7 @@ impl Saved {
         for m in self.messages.iter().rev().filter(|m| m.role != ChatRole::User || m.id < now) {
             let text = match m.role {
                 ChatRole::User => format!("User: {}\n", cut(&m.said(), 1500)),
-                ChatRole::Agent if m.undone => "You filed something that the user has undone.\n".into(),
+                ChatRole::Agent if m.undone => "You filed or changed something that the user has undone.\n".into(),
                 ChatRole::Agent => {
                     let said = match m.text.as_str() {
                         "" => String::new(),
@@ -649,7 +718,27 @@ impl Chat {
         for job in std::mem::take(&mut saved.queue) {
             saved.fail(tr("Vértice closed before answering this.", "Vértice se cerró antes de responder esto.").into(), job);
         }
-        Chat { file, dir: data_dir.join("general-chat"), saved: Mutex::new(saved), now: Default::default(), views: Default::default() }
+        let chat =
+            Chat { file, dir: data_dir.join("general-chat"), images: data_dir.join("chat-images"), saved: Mutex::new(saved), now: Default::default(), views: Default::default() };
+        chat.sweep(&lock(&chat.saved));
+        chat
+    }
+
+    /// Deletes the images that no message has any more.
+    fn sweep(&self, s: &Saved) {
+        let kept: std::collections::HashSet<&String> = s.messages.iter().flat_map(|m| &m.images).chain(s.failed.iter().flat_map(|f| &f.1.images)).collect();
+        for f in std::fs::read_dir(&self.images).into_iter().flatten().flatten() {
+            if !kept.contains(&f.file_name().to_string_lossy().into_owned()) {
+                let _ = std::fs::remove_file(f.path());
+            }
+        }
+    }
+
+    /// An image of a message as a `data:` URL, to show it.
+    pub fn image(&self, name: &str) -> Result<String> {
+        // Only a file of that folder.
+        let own = Path::new(name).file_name().ok_or(tr("That image cannot be read", "Esa imagen no se puede leer"))?;
+        crate::agents::Watcher::image_data(&self.images.join(own))
     }
 
     fn store(&self, s: &Saved) {
@@ -670,7 +759,7 @@ impl Chat {
             place: (!s.place.is_empty() && root.is_dir()).then(|| place(&root)),
             found: notebook::obsidian_vaults().iter().map(|p| place(p)).collect(),
             areas: if s.place.is_empty() { Vec::new() } else { notebook::main_folders(&root).into_iter().filter(|f| f != log_folder() && !filing::is_meetings(f)).collect() },
-            messages: s.messages.clone(),
+            messages: s.messages.iter().map(|m| ChatMessage { now: pinned::arranged(&m.text, &m.marks), ..m.clone() }).collect(),
             pin: s.in_view().map(|m| ChatPin { id: m.id, waiting: s.queue.iter().flat_map(|j| &j.lines).filter(|l| l.message == m.id).map(|l| l.line).collect() }),
             doubts: s.doubts.clone(),
             ending: s.ending,
@@ -709,7 +798,7 @@ impl Chat {
         Ok(p)
     }
 
-    /// Keeps the notes in `path` from now on.
+    /// Keeps the notes in `path` from now on, with the rules to start with if it has none.
     pub fn set_place(&self, path: &Path) -> Result<()> {
         if !path.is_dir() || path.parent().is_none() {
             crate::bail!("{}", tr("Choose a folder", "Elige una carpeta"));
@@ -720,6 +809,7 @@ impl Chat {
                 if !s.queue.is_empty() {
                     crate::bail!("{}", tr("Wait until the chat has answered", "Espera a que el chat termine de responder"));
                 }
+                filing::start_rules(Path::new(&path))?;
                 // What is waiting belongs to the notes of the other folder.
                 s.undo.clear();
                 s.messages.iter_mut().for_each(|m| m.can_undo = false);
@@ -775,10 +865,14 @@ impl Chat {
     // ---------- what the user does ----------
 
     /// Sends a message, which may reply to some lines of an earlier answer: then that answer is
-    /// the one that stays in view.
-    pub fn send(&self, app: &AppHandle, by: ChatBy, text: &str, lines: Vec<ChatLine>) -> Result<()> {
+    /// the one that stays in view. `images`: the ones pasted in it, as `data:` URLs.
+    pub fn send(&self, app: &AppHandle, by: ChatBy, text: &str, lines: Vec<ChatLine>, images: Vec<String>) -> Result<()> {
         let text = text.trim();
-        if text.is_empty() || text.len() > MAX_TEXT {
+        if images.len() > MAX_IMAGES {
+            crate::bail!("{}", tr("There are too many images for one message", "Son demasiadas imágenes para un mensaje"));
+        }
+        let images = images.iter().map(|i| read_image(i)).collect::<Result<Vec<_>>>()?;
+        if (text.is_empty() && images.is_empty()) || text.len() > MAX_TEXT {
             crate::bail!("{}", if text.is_empty() { tr("Write something", "Escribe algo") } else { tr("The message is too long", "El mensaje es demasiado largo") });
         }
         let quote = {
@@ -786,12 +880,12 @@ impl Chat {
             let one = |l: &ChatLine| {
                 let m = s.messages.iter().find(|m| m.id == l.message && m.role == ChatRole::Agent)?;
                 // One each, to tell them apart.
-                Some(pinned::line_now(&m.text, &m.marks, l.line)?.split_whitespace().collect::<Vec<_>>().join(" "))
+                pinned::quote(&m.text, &m.marks, l.line)
             };
             let quotes: Option<Vec<String>> = lines.iter().map(one).collect();
             quotes.ok_or(tr("That line is no longer in the conversation", "Esa línea ya no está en la conversación"))?.join("\n")
         };
-        self.add(app, by, Work::Message(about_lines(&quote, text)), text.into(), lines, quote)
+        self.add(app, by, Work::Message(about_lines(&quote, text)), Said { text: text.into(), lines, quote, images })
     }
 
     /// Keeps an answer in view, or none.
@@ -825,7 +919,7 @@ impl Chat {
         }
         for f in files {
             let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            self.add(app, by.clone(), Work::Audio(f), format!("🎙 {name}"), Vec::new(), String::new())?;
+            self.add(app, by.clone(), Work::Audio(f), Said { text: format!("🎙 {name}"), ..Default::default() })?;
         }
         Ok(())
     }
@@ -881,29 +975,34 @@ impl Chat {
         for day in days {
             let list: Vec<_> = kept.iter().filter(|k| k.0.day == day).cloned().collect();
             let text = list.iter().map(|(d, a)| format!("{}\n→ {a}", d.note)).collect::<Vec<_>>().join("\n\n");
-            self.add(app, by.clone(), Work::Answers(list), text, Vec::new(), String::new())?;
+            self.add(app, by.clone(), Work::Answers(list), Said { text, ..Default::default() })?;
         }
         Ok(())
     }
 
-    fn add(&self, app: &AppHandle, by: ChatBy, work: Work, shown: String, lines: Vec<ChatLine>, quote: String) -> Result<()> {
+    fn add(&self, app: &AppHandle, by: ChatBy, work: Work, said: Said) -> Result<()> {
         if !by.model.is_empty() && !cli::valid_model(&by.model) {
             crate::bail!("{}", tr("Unknown model", "Modelo desconocido"));
         }
         self.edit(|s| {
+            let Said { text, lines, quote, images } = said;
+            for (name, bytes) in &images {
+                write_atomic(&self.images.join(name), bytes)?;
+            }
+            let images: Vec<String> = images.into_iter().map(|i| i.0).collect();
             match lines.first() {
                 Some(l) if l.message == s.pinned => {}
                 Some(l) => (s.pinned, s.by_hand) = (l.message, false),
                 None if matches!(work, Work::Message(_)) => s.keep_in_view(),
                 None => {}
             }
-            let m = s.push(ChatRole::User, shown);
-            m.quote = quote;
+            let m = s.push(ChatRole::User, text);
+            (m.quote, m.images) = (quote, images.clone());
             let message = m.id;
             let asked = s.ending;
             // Something else to see to; the answers to the questions are part of finishing.
             s.ending &= matches!(work, Work::Answers(_));
-            s.queue.push_back(Job { by, work, message, asked, lines });
+            s.queue.push_back(Job { by, work, message, asked, lines, images });
             Ok(())
         })?;
         self.wake(app);
@@ -936,18 +1035,22 @@ impl Chat {
 
     /// Leaves the notes as they were before the changes of a message.
     pub fn undo(&self, id: i64) -> Result<()> {
-        let root = self.root()?;
+        let root = self.root();
         self.edit(|s| {
             let Some(i) = s.undo.iter().position(|u| u.id == id) else { crate::bail!("{}", tr("It can no longer be undone", "Ya no se puede deshacer")) };
-            filing::put_back(&root, &s.undo[i].files)?;
+            // It may have changed only lines of the answer in view.
+            let root = if s.undo[i].files.is_empty() { None } else { Some(root.map_err(|e| e.0)?) };
+            if let Some(root) = &root {
+                filing::put_back(root, &s.undo[i].files)?;
+            }
             let undone = s.undo.remove(i);
             // The lines of the answer in view read again as they did.
             s.messages.iter_mut().for_each(|m| m.marks.retain(|k| k.by != id));
             if let Some(m) = s.messages.iter_mut().find(|m| m.id == id) {
                 (m.can_undo, m.undone) = (false, true);
                 let at = chrono::DateTime::from_timestamp_millis(m.at).map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string()).unwrap_or_default();
-                if let Some(day) = parse_day(&undone.day) {
-                    let _ = filing::add_to_log(&root, day, &format!("_{} {at}._\n", tr("Undone: what was filed at", "Deshecho: lo que se acomodó a las")));
+                if let (Some(day), Some(root)) = (parse_day(&undone.day), &root) {
+                    let _ = filing::add_to_log(root, day, &format!("_{} {at}._\n", tr("Undone: what was filed at", "Deshecho: lo que se acomodó a las")));
                 }
             }
             Ok(())
@@ -963,6 +1066,7 @@ impl Chat {
             s.messages.clear();
             s.failed.clear();
             s.undo.clear();
+            self.sweep(s);
             (s.pinned, s.by_hand) = (0, false);
             s.ending = false;
             Ok(())
@@ -1016,6 +1120,7 @@ impl Chat {
                                 *text += &format!("\n\n{more}");
                                 job.asked |= next.asked;
                                 job.lines.extend(&next.lines);
+                                job.images.extend(next.images.iter().cloned());
                             }
                             _ => break,
                         }
@@ -1056,7 +1161,10 @@ impl Chat {
 
     fn run(&self, app: &AppHandle, job: &Job) -> Result<()> {
         match &job.work {
-            Work::Message(text) => self.reply(app, job, text, text, None, None),
+            Work::Message(text) => {
+                let said = if text.is_empty() { tr("(image)", "(imagen)") } else { text };
+                self.reply(app, job, &with_images(text, &job.images), said, None, None)
+            }
             Work::Answers(list) => {
                 let what = list.iter().map(|(d, a)| format!("Note: {}\nYou asked: {}\nThe user answers: {a}", d.note, d.question)).collect::<Vec<_>>().join("\n\n");
                 let said = list.iter().map(|(d, a)| format!("{} → {a}", d.note)).collect::<Vec<_>>().join("\n");
@@ -1129,6 +1237,7 @@ impl Chat {
             (s.before(job.message, id), s.about(job.message), s.last_said(job.message), s.doubts.clone(), in_view)
         };
         let context = if message { self.context(&projects, what, &last) } else { String::new() };
+        let images = (what.contains(IMAGE_MARK) || before.contains(IMAGE_MARK)).then_some(self.images.as_path());
         let machine = app.state::<Speech>().describe();
         let input = Prompt {
             notes: notes.as_deref(),
@@ -1140,19 +1249,22 @@ impl Chat {
             before: &before,
             about: &about,
             pending: &pending,
+            images,
             day,
             today: today(),
             what,
             audio: audio.is_some(),
         }
         .text();
-        let place = self.place(app, &job.by, &projects)?;
-        let ask = cli::Ask { agent: job.by.agent, place: &place, model: &job.by.model, system: SYSTEM, input: &input, tools: audio.is_none() };
+        let mut place = self.place(app, &job.by, &projects)?;
+        place.extra.extend(images.map(Path::to_path_buf));
+        let pasted: Vec<PathBuf> = job.images.iter().map(|i| self.images.join(i)).collect();
+        let ask = cli::Ask { agent: job.by.agent, place: &place, model: &job.by.model, system: SYSTEM, input: &input, images: &pasted, tools: audio.is_none() };
         let ready = begun.elapsed();
         let mut answer = (String::new(), None);
         for _ in 0..2 {
             let begun = Instant::now();
-            let text = cli::ask(&ask, &mut |l| self.follow(app, l))?;
+            let text = cli::ask(&ask, &mut |l| self.follow(app, job.by.agent, l))?;
             lock(&self.now).pid = 0;
             crate::util::log(format!(
                 "Chat: {} answered in {:.1} s ({} KB sent, ready in {} ms)",
@@ -1176,8 +1288,12 @@ impl Chat {
         let only_said = |reply: String, lines: &[serde_json::Value]| {
             self.edit(|s| {
                 let by = s.push(ChatRole::Agent, reply).id;
-                let marks = s.messages.iter().find(|m| m.id == in_view).map(|m| pinned::read(lines, &m.text, &m.marks, by));
-                s.mark(in_view, marks.unwrap_or_default(), &job.lines, by);
+                let marks = s.messages.iter().find(|m| m.id == in_view).map(|m| pinned::read(lines, &m.text, &m.marks, by)).unwrap_or_default();
+                let changes = pinned::changes(&marks);
+                s.mark(in_view, marks, &job.lines, by);
+                if changes {
+                    s.can_undo(by, today(), Vec::new());
+                }
                 Ok(())
             })
         };
@@ -1265,27 +1381,27 @@ impl Chat {
                 _ => reply,
             };
             let by = s.push(ChatRole::Agent, text).id;
+            let changes = pinned::changes(&marks);
             s.mark(in_view, marks.into_iter().map(|m| LineMark { by, ..m }).collect(), &job.lines, by);
             let m = s.messages.last_mut().expect("just added");
             m.changes = done.changes;
             m.known = known;
             m.doubts = doubts;
-            m.can_undo = !done.touched.is_empty();
-            if m.can_undo {
-                let id = m.id;
-                s.undo.push(Undo { id, day: day.to_string(), files: done.touched });
-                while s.undo.len() > MAX_UNDO {
-                    let old = s.undo.remove(0).id;
-                    s.messages.iter_mut().filter(|m| m.id == old).for_each(|m| m.can_undo = false);
-                }
+            if changes || !done.touched.is_empty() {
+                s.can_undo(by, day, done.touched);
             }
             Ok(())
         })
     }
 
-    /// Keeps how the answer is going and tells the page.
-    fn follow(&self, app: &AppHandle, live: Live) {
+    /// Keeps how the answer is going and tells the page. What it has spent goes to Activity.
+    fn follow(&self, app: &AppHandle, agent: ChatAgent, live: Live) {
         static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+        if let Live::Used(model, c) = live {
+            app.state::<Arc<Core>>().chat_spent(agent.id(), model, &c);
+            crate::engine::push_state(app);
+            return;
+        }
         let mut n = lock(&self.now);
         let mut now = false;
         match live {
@@ -1305,10 +1421,14 @@ impl Chat {
                     now = true;
                 }
             }
-            Live::Step(s) => {
+            Live::Step(mut s) => {
+                if Path::new(&s.detail).starts_with(&self.images) {
+                    s.detail = tr("the image", "la imagen").into();
+                }
                 n.step = Some(s);
                 now = true;
             }
+            Live::Used(..) => {}
         }
         let mut last = lock(&LAST);
         if now || last.is_none_or(|l| l.elapsed() >= EMIT_EVERY) {
@@ -1349,7 +1469,7 @@ impl Chat {
                 let doing = |pct: f64| self.step(app, StepKind::Hearing, format!("{:.0} %", pct * 100.0));
                 doing(0.0);
                 let last = std::cell::Cell::new(0);
-                let t = speech.transcribe(audio, &notebook::names(&notes, 220), &|pid| self.follow(app, Live::Started(pid)), &|p| {
+                let t = speech.transcribe(audio, &notebook::names(&notes, 220), &|pid| self.follow(app, job.by.agent, Live::Started(pid)), &|p| {
                     if (p * 100.0) as i32 > last.get() {
                         last.set((p * 100.0) as i32);
                         doing(p);
@@ -1439,7 +1559,7 @@ mod tests {
 
     fn job(text: &str) -> Job {
         let by = ChatBy { agent: ChatAgent::Claude, account: String::new(), model: String::new(), area: None };
-        Job { by, work: Work::Message(text.into()), message: 1, asked: false, lines: Vec::new() }
+        Job { by, work: Work::Message(text.into()), message: 1, asked: false, lines: Vec::new(), images: Vec::new() }
     }
 
     #[test]
@@ -1458,6 +1578,7 @@ mod tests {
                 before: "User: hi\n",
                 about: "hi",
                 pending: &[doubt(7)],
+                images: None,
                 day,
                 today: self::day(),
                 what: "pay tomorrow",
@@ -1471,6 +1592,7 @@ mod tests {
             "- [ ] Call Ana",
             "Shop: C:\\shop; D:\\lib\n  - till: C:\\shop\\till\n",
             "<project_map of=\"Shop\">",
+            "is not assigned to Vértice",
             "User: hi",
             "1. note 7 — Where?",
             &format!("Today is {} {}.", weekday(day()), shown(day())),
@@ -1500,10 +1622,11 @@ mod tests {
                 area: Some(Area { name: "Shop", folder, others: ": Home (Garden)" }),
                 context: "",
                 machine: "",
-                in_view: "1. [L2] pay\n",
+                in_view: "[AC] **Shop**\n1. pay\n",
                 before: "",
                 about: "",
                 pending: &[],
+                images: Some(Path::new(r"C:\pics")),
                 day: None,
                 today: day(),
                 what: "the 1 is done",
@@ -1512,8 +1635,14 @@ mod tests {
             .text()
         };
         let s = prompt(Some("SHOP"));
-        for part in ["is of the others: Home (Garden). Its notes", "chosen to work with Shop only", "in the folder \"SHOP\"", "<in_view>\n1. [L2] pay\n</in_view>", "\"n\":\"L4\""]
-        {
+        for part in [
+            "is of the others: Home (Garden). Its notes",
+            "chosen to work with Shop only",
+            "in the folder \"SHOP\"",
+            "<in_view>\n[AC] **Shop**\n1. pay\n</in_view>",
+            "{\"n\":\"15\",\"state\":\"removed\"}",
+            r"a file of the folder C:\pics.",
+        ] {
             assert!(s.contains(part), "{part}");
         }
         assert!(!s.contains("{name}") && !s.contains("{folder}") && prompt(None).contains("a new one goes in \"Shop/\""));
@@ -1559,7 +1688,7 @@ mod tests {
         s.push(ChatRole::Agent, "It is so.".into()).changes = vec![change("- [ ] first")];
         s.push(ChatRole::Error, "no".into());
         s.push(ChatRole::Agent, String::new()).undone = true;
-        assert_eq!(s.before(ids[1], 0), "User: first\nYou: It is so.\nFiled in Tasks.md: - [ ] first\nYou filed something that the user has undone.\n");
+        assert_eq!(s.before(ids[1], 0), "User: first\nYou: It is so.\nFiled in Tasks.md: - [ ] first\nYou filed or changed something that the user has undone.\n");
         assert_eq!((s.last_said(ids[1]).as_str(), s.last_said(ids[0]).as_str()), ("first", ""));
         assert_eq!((s.about(ids[1]).as_str(), s.about(s.last_id + 1).contains("Tasks.md - [ ] first"), s.about(s.last_id + 1).contains("It is so")), ("first", true, false));
         for _ in 0..30 {
@@ -1616,7 +1745,7 @@ mod tests {
         m.quote = "pay".into();
         let now = m.id + 1;
         let marks = |s: &Saved| s.in_view().unwrap().marks.iter().map(|m| (m.line, m.state)).collect::<Vec<_>>();
-        let changed = LineMark { line: 1, state: LineState::Changed, text: "pay on Friday".into(), by: 7 };
+        let changed = LineMark { line: 1, state: LineState::Changed, text: "pay on Friday".into(), by: 7, to: None, first: false };
         s.mark(id, vec![changed], &[ChatLine { message: id, line: 1 }, ChatLine { message: id, line: 2 }, ChatLine { message: 5, line: 3 }], 7);
         assert_eq!(marks(&s), [(1, LineState::Changed), (2, LineState::Answered)]);
         // It goes on its own, not again among the messages, and what is replied to goes with the reply.
@@ -1695,6 +1824,80 @@ mod tests {
             assert!(s.queue.is_empty() && s.failed.len() == 1 && s.messages[0].can_retry);
             assert_eq!(s.failed[0].1.work, Work::Message("buy milk".into()));
         }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn lines_taken_out_come_back_without_touching_the_notes() {
+        let dir = std::env::temp_dir().join(format!("vertice-undo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // With no folder for the notes: there is nothing of theirs to put back.
+        let c = Chat::load(&dir);
+        let by = c
+            .edit(|s| {
+                s.pinned = s.push(ChatRole::Agent, LIST.into()).id;
+                let (id, by) = (s.pinned, s.push(ChatRole::Agent, "Done.".into()).id);
+                let marks = pinned::read(&[serde_json::json!({"n": 1, "state": "removed"}), serde_json::json!({"n": 3, "to": 2, "at": "start"})], LIST, &[], by);
+                assert!(pinned::changes(&marks));
+                s.mark(id, marks, &[], by);
+                s.can_undo(by, day(), Vec::new());
+                Ok(by)
+            })
+            .unwrap();
+        let now = || lock(&c.saved).in_view().map(|m| pinned::arranged(&m.text, &m.marks).map(|a| a.text)).unwrap();
+        assert_eq!(now().as_deref(), Some("To do:\n3. ship\n2. call Ana"));
+        c.undo(by).unwrap();
+        assert_eq!(now(), None);
+        assert!(lock(&c.saved).messages.iter().any(|m| m.id == by && m.undone && !m.can_undo) && c.undo(by).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_starts_with_rules_and_keeps_its_own() {
+        let dir = std::env::temp_dir().join(format!("vertice-rules-{}", std::process::id()));
+        let [data, new, own] = ["data", "new", "own"].map(|d| dir.join(d));
+        for d in [&data, &new, &own] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let c = Chat::load(&data);
+        c.set_place(&new).unwrap();
+        let rules = new.join(rules_note());
+        assert!(std::fs::read_to_string(&rules).unwrap().contains("11.1"));
+        // It is sent with every message, whatever it is about.
+        assert!(notebook::digest(&notebook::read(&new), "hi", DIGEST_MAX, log_folder()).contains("11.1"));
+        // Theirs stay, in whatever language, and one they delete does not come back.
+        std::fs::write(own.join("Reglas de mis notas.md"), "- mine").unwrap();
+        c.set_place(&own).unwrap();
+        assert_eq!((std::fs::read_dir(&own).unwrap().count(), std::fs::read_to_string(own.join("Reglas de mis notas.md")).unwrap().as_str()), (1, "- mine"));
+        std::fs::remove_file(own.join("Reglas de mis notas.md")).unwrap();
+        c.set_place(&own).unwrap();
+        assert_eq!(std::fs::read_dir(&own).unwrap().count(), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn images_are_kept_while_a_message_has_them() {
+        let dir = std::env::temp_dir().join(format!("vertice-images-{}", std::process::id()));
+        let url = |b: &[u8]| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(b));
+        let (name, bytes) = read_image(&url(b"\x89PNG\r\n")).unwrap();
+        assert!(name.ends_with(".png") && name.len() == 20 && bytes == b"\x89PNG\r\n");
+        // What it is said to be does not count.
+        for bad in [url(b"MZ\x90"), url(b""), "data:image/png;base64,***".into(), "x".into()] {
+            assert!(read_image(&bad).is_err(), "{bad}");
+        }
+        let mut s = Saved::default();
+        s.push(ChatRole::User, String::new()).images = vec![name.clone()];
+        assert_eq!(s.last_said(i64::MAX), format!("[image: {name}]"));
+        assert_eq!(with_images("what is it?", &["a.png".into(), "b.png".into()]), "what is it?\n[image: a.png]\n[image: b.png]");
+        write_atomic(&dir.join("chat.json"), &serde_json::to_vec(&s).unwrap()).unwrap();
+        for f in [name.as_str(), "old.png"] {
+            write_atomic(&dir.join("chat-images").join(f), &bytes).unwrap();
+        }
+        let c = Chat::load(&dir);
+        assert!(c.image(&name).unwrap().starts_with("data:image/png;base64,") && c.image("old.png").is_err());
+        assert!(c.image("../chat.json").is_err() && c.image("..").is_err());
+        c.clear().unwrap();
+        assert!(c.image(&name).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

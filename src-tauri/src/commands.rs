@@ -439,7 +439,7 @@ pub async fn agents_stop(app: AppHandle) -> Result<()> {
 
 // ---------------- chat (chat.rs) ----------------
 
-/// Opens the chat next to the widget; with `toggle`, closes it if it is already open.
+/// Opens the chat next to the widget; with `toggle`, minimizes it if it is on screen.
 #[tauri::command]
 pub async fn chat_open(app: AppHandle, toggle: bool) -> Result<()> {
     crate::ui::open_chat(&app, toggle);
@@ -456,6 +456,13 @@ pub async fn chat_settings(app: AppHandle) -> Result<()> {
 #[tauri::command]
 pub async fn chat_close(app: AppHandle) -> Result<()> {
     crate::ui::close_chat(&app);
+    Ok(())
+}
+
+/// Hides the chat as it is until it is opened again.
+#[tauri::command]
+pub async fn chat_minimize(app: AppHandle) -> Result<()> {
+    crate::ui::minimize_chat(&app);
     Ok(())
 }
 
@@ -488,10 +495,16 @@ pub async fn chat_get(app: AppHandle) -> Result<ChatView> {
 }
 
 /// Sends a message; how it goes arrives with the `chat` and `chat-live` events. `lines`: the
-/// ones of an earlier answer it is about.
+/// ones of an earlier answer it is about. `images`: the ones pasted in it, as `data:` URLs.
 #[tauri::command]
-pub async fn chat_send(app: AppHandle, by: ChatBy, text: String, lines: Vec<ChatLine>) -> Result<ChatView> {
-    with_chat(app, move |app, c| c.send(app, by, &text, lines)).await
+pub async fn chat_send(app: AppHandle, by: ChatBy, text: String, lines: Vec<ChatLine>, images: Vec<String>) -> Result<ChatView> {
+    with_chat(app, move |app, c| c.send(app, by, &text, lines, images)).await
+}
+
+/// An image of a message, by its name, as a `data:` URL.
+#[tauri::command]
+pub async fn chat_image(app: AppHandle, name: String) -> Result<String> {
+    blocking(move || app.state::<Chat>().image(&name)).await
 }
 
 /// Keeps an answer in view while the conversation goes on; none with `null`.

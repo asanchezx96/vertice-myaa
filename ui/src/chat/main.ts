@@ -36,6 +36,7 @@ import { match } from '../lib/fuzzy';
 import { apply as applyTexts, locale, setLang, t } from '../lib/i18n';
 import { initPickers, pickerHtml, type PickEvent, type PickOption } from '../lib/picker';
 import { initConversation } from './conversation';
+import { initShots, pastedImages } from './images';
 import { initNotes } from './notes';
 
 // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the caller names the element type
@@ -83,6 +84,8 @@ const chat = initConversation({
     void notes.refresh();
   },
 });
+
+const shots = initShots($('#shots'), { changed: () => renderSend(), notice });
 
 function notice(text: string): void {
   $('#notice').textContent = text;
@@ -160,7 +163,7 @@ function setAgents(list: ChatAgentInfo[]): void {
 // ---------------- the box ----------------
 
 function renderSend(): void {
-  const empty = !q.value.trim();
+  const empty = !q.value.trim() && !shots.any();
   // A message can be sent while the one before is being answered.
   const stop = chat.busy() && empty;
   const b = $<HTMLButtonElement>('#send');
@@ -187,9 +190,14 @@ function write(text: string, caret = text.length): void {
 
 async function send(): Promise<void> {
   const text = q.value.trim();
-  if (!text) return;
+  if (!text && !shots.any()) return;
   write('');
-  if (!(await chat.send(text)) && !q.value) write(text); // it was not sent: nothing typed is lost
+  const images = await shots.take();
+  if (!text && !images.length) return;
+  if (await chat.send(text, images)) return;
+  // It was not sent: nothing is lost.
+  if (!q.value) write(text);
+  shots.put(images);
 }
 
 /** The widget opened the chat on a project: its name goes first. */
@@ -284,13 +292,25 @@ $('#mention').addEventListener('mousedown', (e) => {
 });
 $('#ask').addEventListener('submit', (e) => {
   e.preventDefault();
-  if (chat.busy() && !q.value.trim()) chat.stop();
+  if (chat.busy() && !q.value.trim() && !shots.any()) chat.stop();
   else void send();
+});
+// Wherever the focus is, unless something else is being written.
+document.addEventListener('paste', (e) => {
+  const at = e.target as Element;
+  if (document.body.classList.contains('reading') || (at !== q && at.closest('input, textarea'))) return;
+  const files = pastedImages(e.clipboardData);
+  if (!files.length) return;
+  e.preventDefault();
+  shots.add(files);
+  q.focus();
 });
 $('#new').addEventListener('click', () => {
   void chat.clear();
   q.focus();
 });
+const minimize = () => void commands.chatMinimize();
+$('#min').addEventListener('click', minimize);
 $('#close').addEventListener('click', () => void commands.chatClose());
 $('#notes').addEventListener('click', () => void notes.find());
 for (const bar of ['#bar', '#note header'])
@@ -321,7 +341,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.defaultPrevented) return;
   if (notes.back()) return;
   if (found.length) closeMention();
-  else if (!chat.dropReply()) void commands.chatClose();
+  else if (!chat.dropReply()) minimize();
 });
 document.addEventListener('contextmenu', (e) => {
   if (!(e.target as Element).closest('textarea, input') && !getSelection()?.toString()) e.preventDefault();

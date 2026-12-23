@@ -74,7 +74,7 @@ vertice-myaa/
 │     │  └─ views/         summary, usage, agents, accounts, folders, alerts, settings, chat (Ajustes › Chat)
 │     ├─ widget/main.ts    widget flotante
 │     ├─ launcher/main.ts  lanzador de proyectos
-│     ├─ chat/             ventana de chat (main.ts), su conversación (conversation.ts) y las notas en ella (notes.ts)
+│     ├─ chat/             ventana de chat (main.ts), su conversación (conversation.ts), las imágenes pegadas (images.ts), la barra bajo la respuesta fijada (split.ts) y las notas en ella (notes.ts)
 │     └─ **/*.test.ts      pruebas de Vitest
 ├─ src-tauri/
 │  ├─ open.ps1             abre VS Code con una cuenta (va dentro del .exe)

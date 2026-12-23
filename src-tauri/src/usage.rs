@@ -29,6 +29,20 @@ pub struct Counts {
     pub n: i64,
 }
 
+impl Counts {
+    pub fn plus(&mut self, c: &Counts) {
+        self.input += c.input;
+        self.out += c.out;
+        self.cr += c.cr;
+        self.cw += c.cw;
+        self.n += c.n;
+    }
+
+    pub fn total(&self) -> i64 {
+        self.input + self.out + self.cr + self.cw
+    }
+}
+
 /// { day: { model: counts } }
 pub type Agg = BTreeMap<String, BTreeMap<String, Counts>>;
 
@@ -111,12 +125,7 @@ fn merge(target: &mut Agg, src: &Agg) {
     for (day, models) in src {
         let t = target.entry(day.clone()).or_default();
         for (m, c) in models {
-            let r = t.entry(m.clone()).or_default();
-            r.input += c.input;
-            r.out += c.out;
-            r.cr += c.cr;
-            r.cw += c.cw;
-            r.n += c.n;
+            t.entry(m.clone()).or_default().plus(c);
         }
     }
 }
@@ -561,6 +570,32 @@ impl UsageScanner {
     }
 }
 
+/// What the chat has spent, by tool. Claude Code and Codex are run there without a history of
+/// their own, so there is nothing to scan: each answer is added as it ends.
+pub struct ChatUsage {
+    file: PathBuf,
+    used: BTreeMap<String, Agg>,
+}
+
+impl ChatUsage {
+    pub fn load(file: PathBuf) -> Self {
+        let used = fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        ChatUsage { file, used }
+    }
+
+    pub fn add(&mut self, tool: &str, day: &str, model: &str, c: &Counts) {
+        self.used.entry(tool.into()).or_default().entry(day.into()).or_default().entry(model.into()).or_default().plus(c);
+        let done = serde_json::to_vec(&self.used).map_err(|e| e.to_string()).and_then(|b| write_atomic(&self.file, &b).map_err(|e| e.to_string()));
+        if let Err(e) = done {
+            crate::util::log(format!("Could not save the usage of the chat: {e}"));
+        }
+    }
+
+    pub fn all(&self) -> BTreeMap<String, Agg> {
+        self.used.clone()
+    }
+}
+
 #[derive(Deserialize)]
 struct ClaudeLine {
     #[serde(rename = "type")]
@@ -603,12 +638,12 @@ impl ClaudeUsage {
     }
 }
 
-fn codex_known(u: &Value) -> bool {
+pub(crate) fn codex_known(u: &Value) -> bool {
     u.get("input_tokens").is_some_and(Value::is_i64) || u.get("output_tokens").is_some_and(Value::is_i64)
 }
 
 /// OpenAI counts cached tokens inside input_tokens: split them out to match Claude's shape.
-fn codex_counts(u: &Value) -> Counts {
+pub(crate) fn codex_counts(u: &Value) -> Counts {
     let g = |k: &str| u.get(k).and_then(Value::as_i64).unwrap_or(0);
     let cached = g("cached_input_tokens");
     Counts { input: (g("input_tokens") - cached).max(0), out: g("output_tokens"), cr: cached, cw: g("cache_write_input_tokens"), n: 0 }
@@ -774,6 +809,20 @@ fn read_antigravity_db(file: &Path) -> Result<(Agg, Meta, Seen), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_chat_spends_adds_up_and_is_kept() {
+        let file = std::env::temp_dir().join(format!("vertice-chat-usage-{}.json", std::process::id()));
+        let c = Counts { input: 5, out: 2, cr: 30, cw: 1, n: 1 };
+        let mut u = ChatUsage::load(file.clone());
+        u.add("claude", "2026-12-22", "m", &c);
+        u.add("claude", "2026-12-22", "m", &c);
+        u.add("codex", "2026-12-23", "g", &c);
+        let all = ChatUsage::load(file.clone()).all();
+        assert_eq!(all["claude"]["2026-12-22"]["m"], Counts { input: 10, out: 4, cr: 60, cw: 2, n: 2 });
+        assert_eq!(all["codex"]["2026-12-23"]["g"].total(), 38);
+        fs::remove_file(&file).unwrap();
+    }
 
     #[test]
     fn pb_roundtrip() {
