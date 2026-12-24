@@ -2,22 +2,112 @@
 
 **English** · [Español](README.es.md)
 
-Vértice is a Windows tray app for managing your AI coding accounts, projects, and usage. Keep **multiple Claude Code and Codex accounts active at the same time**, assign them to your projects, and open each project in VS Code or a terminal with its assigned session. The dashboard brings together usage and quotas for those tools and the active **Gemini account in Antigravity**.
+Vértice is a Windows tray app for people who code with AI. It keeps **several Claude Code and Codex accounts active at the same time**, opens each project with its own, shows how much of each limit is left, and has a **chat that answers about your projects and acts on them with your permission**. It also reads the usage of the **Gemini account in Antigravity**.
 
-![Vértice dashboard showing account limits and a 14-day activity chart](docs/images/01-resumen.png)
+![Vértice home: the limits of each account and the activity of the last 14 days](docs/images/en/home.png)
 
-## What you can do with Vértice
+*All the screenshots use invented accounts, projects and data.*
 
-- **Use multiple accounts at once.** Keep work and personal sessions open in separate windows without signing in again when you move between projects. In each Vértice account, choose independently whether Claude Code and Codex use a separate session or share their usual session.
-- **Organize and open projects.** Assign an account to each folder or VS Code workspace, or add projects detected from your activity. Open them in VS Code or a terminal from the launcher or widget. You can also open them in VS Code from File Explorer. The VS Code extension shows each window's account and applies the assignment when you open or restore projects.
-- **Stay ahead of limits and check alerts.** See Claude Code and Codex's five-hour and weekly limits, when they reset, and when you might reach them at your current pace. Get notified as you approach a limit and check for sessions that may need a fresh sign-in or conversations using a large context.
-- **Understand usage and evaluate your plan.** Review historical token usage and estimated API costs by tool, model, project, or conversation, where data is available. Compare that estimate with your monthly subscription price and see how often you've hit a limit.
-- **Check usage while you work.** The floating widget shows quotas, reset times, usage trends, and project shortcuts, and opens a chat to write whatever comes up: Claude Code, Codex, or Gemini answer about your projects, run commands or change files with your permission, and file your notes and recordings in Obsidian or in the folder you choose. Ask it to remind you of something, to look at something every Friday, to tell you what you did this week or who has a port open, by typing or by voice. The interface is available in English and Spanish.
+**Contents:** [Accounts](#several-accounts-at-the-same-time) · [Projects](#each-project-with-its-account) · [Limits and usage](#limits-usage-and-cost) · [Agents](#see-what-your-agents-do) · [Chat](#a-chat-that-knows-your-projects) · [Notes and reminders](#notes-and-reminders) · [Widget](#everything-at-a-glance) · [Privacy](#privacy) · [Install](#install)
 
-![Vértice widget showing limits, reset times, and usage trends](docs/images/08-widget.png)
+## Key features
 
-*Screenshots show the Spanish interface with demo data.*
+### Several accounts at the same time
+
+Keep your work and personal sign-ins open in different windows, without signing in again when you go from one project to another. For each account you choose whether Claude Code and Codex have their own sign-in or share your usual one.
+
+It also compares what you pay each month with what that usage would cost through the API, and tells you how often you ran into a limit.
+
+![Accounts: plan, limits and value of each one](docs/images/en/accounts.png)
+
+### Each project with its account
+
+Assign an account to each folder or workspace and open it with one click, in VS Code or in a terminal. Group your projects by category, mark your favorites, or add the ones Vértice detects from your activity.
+
+![Projects with their category, usage and account](docs/images/en/projects.png)
+
+From any window, **Ctrl+Alt+P** opens the launcher. You can also open a project from the widget or by right-clicking its folder in File Explorer.
+
+<p align="center"><img src="docs/images/en/launcher.png" alt="Launcher to find a project and open it with its account" width="560"></p>
+
+### Limits, usage and cost
+
+- **Limits** of 5 hours and of the week for each Claude Code and Codex account, with the time left until they reset and, at your current pace, when you would run out.
+- **Usage history** by day, project, conversation, model and hour, with the estimated cost at API prices.
+- **Alerts** when you get close to a limit, when a conversation carries too much context, or when a sign-in may need renewing.
+
+![Activity: daily usage by tool](docs/images/en/activity.png)
+
+### See what your agents do
+
+A live graph of the conversations of Claude Code, Codex and Antigravity: which one gave a task to which, what each one is doing and what it answered. Click a circle to read it step by step.
+
+![Agents: a Claude Code conversation that gave tasks to Codex, Antigravity and its own sub-agents](docs/images/en/agents.png)
+
+Windows also notifies you when Claude Code or Codex finish a long job, ask you something or wait for your permission.
+
+### A chat that knows your projects
+
+Write whatever you need and choose who answers: Claude Code, Codex or Gemini. Ask what was left halfway, what you did this week or which program has a port open.
+
+It can also run commands and change files. You decide how far it goes, from **Read only** to **Automatic**. When it asks for permission, it says in plain words what it is for, and you can see the exact command before allowing it.
+
+| Ask about your projects | Allow each action |
+| --- | --- |
+| ![Chat that says what was left halfway and files a note](docs/images/en/chat.png) | ![Card that explains a command and asks for permission](docs/images/en/chat-permission.png) |
+
+### Notes and reminders
+
+Tell the chat what you want to remember and it files it in its place, in your Obsidian vault or in any folder you choose. You can undo it, and you can read and edit your notes right there.
+
+Ask it to remind you of something, or to check something by itself every Friday. You can also dictate or drop a recording: the audio is turned into text on your computer.
+
+| Your notes, by folder | Reminders and planned tasks |
+| --- | --- |
+| ![List of notes: the latest ones and the folders](docs/images/en/chat-notes.png) | ![Reminders and tasks planned from the chat](docs/images/en/chat-reminders.png) |
+
+**Ctrl+Alt+J** opens a line to write something down without leaving what you are doing:
+
+<p align="center"><img src="docs/images/en/quick-note.png" alt="Quick note" width="560"></p>
+
+### Everything at a glance
+
+The floating widget shows your limits, when they reset and how your usage is going. From it you open your projects and the chat, and you choose what it shows.
+
+<p align="center"><img src="docs/images/en/widget-projects.png" alt="Widget with the limits and the projects" width="700"></p>
+
+### And also
+
+- English and Spanish, with a light and a dark theme.
+- Backup of your settings in OneDrive, Google Drive, Dropbox or iCloud, without sign-ins.
+- A VS Code extension that shows the account of each window and corrects it if it is not the right one.
+- A system check that says what is missing and how to fix it.
+
+## Privacy
+
+- Vértice **never asks for, copies or stores passwords or sign-ins**: you sign in inside Claude Code or Codex. From the sign-in file of Codex it only takes your email and plan, to show them.
+- Limits, usage and the Agents view are read from the files those tools write on your computer.
+- The chat uses the tools you already have. Your message, and what is needed to answer it, goes to the provider of the agent you choose, and counts against your account's limits.
+
+Details in [Data and privacy](docs/en/data-and-privacy.md).
+
+## Install
+
+You need Windows 10 or 11, VS Code, and Claude Code or Codex. Antigravity is optional.
+
+> [!IMPORTANT]
+> The [published version](https://github.com/asanchezx96/vertice-myaa/releases/latest) (2.2.0) is older than what you see here: it does not include the Agents view, the chat, the notes or the reminders. To have them now, build Vértice from the code.
+
+To build it you need Node.js 20 or later, Rust (MSVC) and the Visual Studio Build Tools. In PowerShell:
+
+```powershell
+git clone https://github.com/asanchezx96/vertice-myaa.git
+cd vertice-myaa
+.\install.ps1
+```
+
+It installs for your user, without administrator rights. Then connect an account, add a project and open it: [Getting started](docs/en/getting-started.md) explains it step by step.
 
 ## Documentation
 
-[Getting started](docs/en/getting-started.md) · [Manage accounts](docs/en/user-guide.md#manage-accounts) · [All documentation](docs/en/README.md) · [More screenshots](docs/en/user-guide.md#screenshots)
+[Getting started](docs/en/getting-started.md) · [User guide](docs/en/user-guide.md) · [Data and privacy](docs/en/data-and-privacy.md) · [Troubleshooting](docs/en/troubleshooting.md) · [Development](docs/en/development.md)

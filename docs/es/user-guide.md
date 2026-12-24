@@ -362,14 +362,20 @@ Si falta en algún perfil o es de otra versión (p. ej. instalaste VS Code despu
 
 ## Capturas de pantalla
 
-Las capturas muestran la interfaz en español con cuentas, proyectos y datos de uso ficticios.
+Las capturas usan cuentas, proyectos y datos inventados.
 
-- [Inicio](../images/01-resumen.png)
-- [Actividad](../images/02-uso.png)
-- [Cuentas](../images/03-cuentas.png)
-- [Proyectos](../images/04-proyectos.png)
-- [Alertas](../images/05-alertas.png)
-- [Ajustes](../images/06-ajustes.png)
-- [Lanzador de proyectos](../images/07-lanzador.png)
-- [Widget](../images/08-widget.png)
-- [Widget con proyectos](../images/09-widget-proyectos.png)
+- [Inicio](../images/es/home.png)
+- [Actividad](../images/es/activity.png)
+- [Agentes](../images/es/agents.png)
+- [Cuentas](../images/es/accounts.png)
+- [Proyectos](../images/es/projects.png)
+- [Alertas](../images/es/alerts.png)
+- [Ajustes](../images/es/settings.png)
+- [Lanzador de proyectos](../images/es/launcher.png)
+- [Widget](../images/es/widget.png)
+- [Widget con proyectos](../images/es/widget-projects.png)
+- [Chat](../images/es/chat.png)
+- [Permiso en el chat](../images/es/chat-permission.png)
+- [Notas en el chat](../images/es/chat-notes.png)
+- [Recordatorios y tareas programadas](../images/es/chat-reminders.png)
+- [Nota rápida](../images/es/quick-note.png)
