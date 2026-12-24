@@ -311,7 +311,7 @@ Every folder or workspace you add opens in VS Code with the account you choose.
 
 - **+ Add folder** / **+ Workspace**: choose the account, then the folder or the `.code-workspace` (you can pick several).
 - In each row: change the account from its drop-down list (it applies as soon as you pick it), **Open**, or remove it with **✕** (nothing is deleted from disk).
-- The list is a **tree**: common parent folders are grouped (e.g. `C:\proyectos` › `cicsa` › sam) and each group folds with a click.
+- The list is a **tree**: common parent folders are grouped (e.g. `C:\proyectos` › `acme` › store) and each group folds with a click.
 
 ### How it opens
 
