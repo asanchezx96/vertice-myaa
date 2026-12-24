@@ -28,12 +28,55 @@ describe('markdown', () => {
     expect(markdown('```\nhalf')).toBe('<pre><code>half</code></pre>');
   });
 
+  it('names notes as links to them, and files as what they are', () => {
+    const d = dom('see [[Work/Garden plan|the plan]], [[Shop#Prices]] and ![[photo.png]] `[[no]]`');
+    expect([...d.querySelectorAll<HTMLElement>('.note')].map((b) => [b.dataset.note, b.textContent])).toEqual([
+      ['Work/Garden plan', 'the plan'],
+      ['Shop', 'Shop › Prices'],
+    ]);
+    expect([...d.querySelectorAll('code')].map((c) => c.textContent)).toEqual(['photo.png', '[[no]]']);
+    expect(dom('[["><img src=x>]]').querySelector('img')).toBeNull();
+  });
+
+  it('names the boxes of Obsidian by their title', () => {
+    expect(markdown('> [!info]- How it works\n> - a')).toBe('<blockquote><p><b>How it works</b></p><ul><li>a</li></ul></blockquote>');
+    expect(markdown('> [!note]\n> text')).toBe('<blockquote><p>text</p></blockquote>');
+  });
+
+  it('draws the box of a task', () => {
+    const boxes = [...dom('- [ ] pay\n- [x] ship\n- [link](https://a.b)').querySelectorAll('input')];
+    expect(boxes.map((b) => [b.checked, b.disabled])).toEqual([
+      [false, true],
+      [true, true],
+    ]);
+  });
+
+  it('says of each item its line in the text', () => {
+    const at: [number, string][] = [];
+    markdown('text\n- a\n  more\n\n  1. b\n```\n- no\n```\n- c', { item: (line, text) => (at.push([line, text]), '') });
+    expect(at.sort((a, b) => a[0] - b[0])).toEqual([
+      [1, 'a\nmore'],
+      [4, 'b'],
+      [8, 'c'],
+    ]);
+  });
+
   it('nests lists and numbers them', () => {
     const d = dom('1. one\n   - in\n   - in2\n2. two\n\nafter');
     expect(d.querySelectorAll('ol > li')).toHaveLength(2);
     expect(d.querySelectorAll('ol > li:first-child > ul > li')).toHaveLength(2);
     expect(d.querySelector('p')?.textContent).toBe('after');
     expect(dom('3. three').querySelector('ol')?.getAttribute('start')).toBe('3');
+    // The numbers written are the ones shown, unless they are all the same.
+    const values = (src: string) => [...dom(src).querySelectorAll('li')].map((li) => li.getAttribute('value'));
+    expect(values('11. a\n\n13. b\n14. c\n20. d')).toEqual([null, '13', null, '20']);
+    expect(values('1. a\n1. b\n1. c')).toEqual([null, null, null]);
+    expect(values('1. a\n19. b\n2. c\n3. d')).toEqual([null, '19', '2', null]);
+    expect([...dom('1. a\n- b\n2. c').children].map((x) => x.outerHTML)).toEqual([
+      '<ol><li>a</li></ol>',
+      '<ul><li>b</li></ul>',
+      '<ol start="2"><li>c</li></ol>',
+    ]);
   });
 
   it('draws tables, with escaped bars', () => {
@@ -52,6 +95,16 @@ describe('markdown', () => {
     ]);
   });
 
+  it('formats with the tags of the notes, only bare and in pairs', () => {
+    expect(markdown('<small>From: a/B_c_d.md (line 3)</small>')).toBe('<p><small>From: a/B_c_d.md (line 3)</small></p>');
+    expect(markdown('H<sub>2</sub>O<br/><b><i>x</i></b> <small>**y**</small>')).toBe(
+      '<p>H<sub>2</sub>O<br><b><i>x</i></b> <small><b>y</b></small></p>',
+    );
+    // Left open it would go on in the rest of the note, and in code it is code.
+    for (const src of ['a <small>b', '</small> a', '<small class=x>b</small>', '`<small>b</small>`', '<script>b</script>'])
+      expect(dom(src).querySelector('small, script'), src).toBeNull();
+  });
+
   it('never lets HTML through', () => {
     for (const src of [
       '<img src=x onerror=alert(1)>',
@@ -63,6 +116,8 @@ describe('markdown', () => {
       '- <object data=x>',
       'a \uE0000\uE000 `b`',
       '# <style>*{}</style>',
+      '<small><img src=x></small>',
+      '<b><script>x</script></b>',
     ]) {
       const d = dom(src);
       expect(d.querySelector('img, script, iframe, svg, object, style'), src).toBeNull();

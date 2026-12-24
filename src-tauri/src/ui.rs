@@ -255,12 +255,17 @@ fn dock_chat(app: &AppHandle, chat: &WebviewWindow) -> bool {
 /// when it loses focus, so an answer can be read while working in another window.
 pub fn open_chat(app: &AppHandle, toggle: bool) {
     if let Some(w) = app.get_webview_window(CHAT) {
-        if toggle {
-            close_chat(app);
-        } else {
-            let _ = w.show();
-            let _ = w.set_focus();
+        if toggle && w.is_visible().unwrap_or(false) {
+            minimize_chat(app);
+            return;
         }
+        // The monitor it was on may be gone.
+        let lost = place(&w).is_some_and(|r| matches!(w.monitor_from_point(r.0 + r.2 / 2.0, r.1 + r.3 / 2.0), Ok(None)));
+        if lost {
+            dock_chat(app, &w);
+        }
+        let _ = w.show();
+        let _ = w.set_focus();
         return;
     }
     let near = chat_place(app);
@@ -349,6 +354,20 @@ fn chat_follows(app: &AppHandle) {
     }
     let left = place(&chat);
     lock(&ws.dock).chat = left;
+}
+
+/// Puts the window out of the way as it is, with what was being written: opening the chat brings
+/// it back. Hidden, not minimized: it has no button in the taskbar to come back from.
+pub fn minimize_chat(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(CHAT) {
+        remember_chat_size(app);
+        let _ = w.hide();
+    }
+}
+
+/// Whether the user can see the chat.
+pub fn chat_in_view(app: &AppHandle) -> bool {
+    app.get_webview_window(CHAT).is_some_and(|w| w.is_visible().unwrap_or(false))
 }
 
 /// Closes the window; an answer on its way goes on and is there the next time.

@@ -8,19 +8,41 @@
   <body>
     <header id="bar">
       <b data-i18n="chat.name">Chat</b>
+      <div id="area"></div>
       <span class="grow"></span>
       <button type="button" class="btn small" id="end" data-i18n-title="chat.finishHelp" hidden></button>
+      <button type="button" class="ib" id="notes" data-i18n-title="chat.notes" data-i18n-aria-label="chat.notes">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7" /></svg>
+      </button>
       <button type="button" class="ib" id="new" data-i18n-title="chat.fresh" data-i18n-aria-label="chat.fresh">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+      </button>
+      <button type="button" class="ib" id="min" data-i18n-title="chat.minimize" data-i18n-aria-label="chat.minimize">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18h14" /></svg>
       </button>
       <button type="button" class="ib" id="close" data-i18n-title="chat.close" data-i18n-aria-label="chat.close">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
       </button>
     </header>
+    <section id="pin" data-i18n-aria-label="chat.pinned" hidden></section>
+    <div
+      id="split"
+      role="separator"
+      aria-orientation="horizontal"
+      tabindex="0"
+      data-i18n-title="chat.split"
+      data-i18n-aria-label="chat.split"
+      hidden
+    ></div>
     <main id="log" tabindex="-1" aria-live="polite"></main>
     <div id="notice" role="alert" hidden></div>
     <ul id="mention" role="listbox" hidden></ul>
     <form id="ask">
+      <div id="re" hidden>
+        <span></span>
+        <button type="button" class="btn small ghost" data-i18n="chat.noReply" data-i18n-title="chat.noReplyHelp"></button>
+      </div>
+      <div id="shots" class="shots" hidden></div>
       <textarea
         id="q"
         rows="1"
@@ -31,6 +53,7 @@
       ></textarea>
       <div class="opts">
         <div id="who"></div>
+        <div id="mode"></div>
         <span class="grow"></span>
         <button type="button" class="ib" id="rec" data-i18n-title="chat.record" data-i18n-aria-label="chat.record">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -41,6 +64,27 @@
         <button type="submit" id="send"></button>
       </div>
     </form>
+    <section id="note" hidden>
+      <header>
+        <button type="button" class="ib" data-do="back" data-i18n-title="chat.back" data-i18n-aria-label="chat.back">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
+        </button>
+        <b></b>
+        <span class="grow"></span>
+        <button type="button" class="btn small" data-do="edit" data-i18n="chat.edit"></button>
+        <button type="button" class="btn small ghost" data-do="discard" data-i18n="chat.discard"></button>
+        <button type="button" class="btn small primary" data-do="save" data-i18n="chat.saveNote" data-i18n-title="chat.saveKey"></button>
+        <button type="button" class="ib" data-do="out" data-i18n-title="chat.openOut" data-i18n-aria-label="chat.openOut">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" /></svg>
+        </button>
+      </header>
+      <article class="md" tabindex="-1"></article>
+      <textarea spellcheck="false" data-i18n-aria-label="chat.edit"></textarea>
+      <div class="find">
+        <input type="search" spellcheck="false" data-i18n-placeholder="chat.findNote" data-i18n-aria-label="chat.findNote" />
+        <ul role="listbox"></ul>
+      </div>
+    </section>
     <script type="module" src="/src/chat/main.ts"></script>
   </body>
 </html>

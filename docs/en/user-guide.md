@@ -76,17 +76,26 @@ Use:
 
 ### Chat
 
-The widget's **💬** button opens a small window with a single conversation, where you write whatever you need: a note, a question about a project, about your notes or about anything. There is no project or mode to choose: the agent works out what it is and what you mean. It also opens from the tray menu, and the **💬** of each project in the widget opens it with its name already written.
+The widget's **💬** button opens a small window with a single conversation, where you write whatever you need: a note, a question about a project, about your notes or about anything. There is no project to choose, and no need to say whether it is a note or a question: the agent works out what it is and what you mean. It also opens from the tray menu, and the **💬** of each project in the widget opens it with its name already written.
 
-- **Questions**: the agent reads and searches the files of your projects to answer. It also knows what your notes say ("what do I have for tomorrow?") and what your agents are doing at that moment.
+- **Questions**: the agent reads and searches the files of the projects you added to Vértice to answer. If you ask about the code of one that is not there, it tells you it is not assigned to Vértice. It also knows what your notes say ("what do I have for tomorrow?") and what your agents are doing at that moment.
+- **Which company it is about**: chosen at the top, next to "Chat". It lists the groups of your projects and the main folders of your notes. With one chosen, the agent only gets its projects, its notes and the ones loose in the main folder, and what is new is kept in its folder. It stays that way until you choose another; **Everything** removes the limit.
+- **Replying bit by bit**: click one or several lines of an answer to reply to them; another click takes one out, and **Remove** or **Esc**, all of them. An answer with a list stays **pinned to the top** as soon as you go on writing, with its own scroll, so there is no need to go back up. What you ask for changes right there, without writing the list again: a line can be changed, marked (done, dropped or seen to), **moved** to another section or next to another line ("take it to today", "put it first") and **taken out**. A line that moves keeps its number; one taken out is no longer shown, and the top says how many there are. **Undo**, in the answer, puts it back as it was. Replying by number also works ("the 4 is done"). The numbers of the list are kept: if you choose 11 and 13, the answer talks about **11** and **13**, and what has to be told apart inside one goes as 11.1, 11.2. While it is pinned, any other list goes with letters, so that a number is always one of those at the top. Any long answer can be pinned with the **pin** in its corner or with **Pin to the top**, at its end; **Unpin** puts it back in its place in the conversation, and nothing is deleted. Drag the **bar** between the pinned answer and the conversation to share the height; double click makes it automatic again.
 - **Who answers**: chosen at the bottom, the agent together with its model. Each message can go to a different one, because the conversation is sent with it. Claude Code, Codex and Gemini (Antigravity) can be used if they are installed: Vértice uses each tool's command line or, if there is none, the one inside the Claude Code and Codex extensions for VS Code.
 - **Setup**: the rest is in the app, in **Settings › Chat**: the account that answers, the folder of the notes and the transcription of recordings.
+- **Images**: paste them with **Ctrl+V** (up to 6 per message), with or without text. In the conversation, a click enlarges them. An image is not kept in the notes: what it says is.
 - **Names of projects**: just mention them. **@** looks for them by part of the name.
 - **No waiting**: you can go on writing while it answers; what is new waits its turn.
-- **Window**: it moves together with the widget. If you drag it somewhere else, it follows from there; closing and opening it brings it back next to the widget. If you close it during an answer, the answer goes on. **+** clears the conversation.
-- **Read-only**: the agent cannot change your projects. The only thing written is your notes, and Vértice does it. If you ask for a change in the code, it is noted as a task.
-- **Usage**: each message counts against the account's limits. With Claude Code and Codex no conversation is left in the tool, so it does not show up in Usage or Agents.
-- **Keys**: **Enter** sends, **Shift+Enter** adds a line and **Esc** closes.
+- **Window**: it moves together with the widget. If you drag it somewhere else, it follows from there; closing and opening it brings it back next to the widget. **Minimize** (or **Esc**, or the widget's **💬**) puts it out of the way as it is, with what you were writing, and the **💬** brings it back; **closing** it drops what you have not sent. Either way, an answer on its way goes on. **+** clears the conversation.
+- **What it can do**: besides answering, the agent runs commands and changes the files of your projects when you ask it to. How far it goes without asking you is chosen at the bottom, next to who answers:
+  - **Read only**: it reads and answers. If you ask for a change in a project, it is noted as a task.
+  - **Ask** (the one it starts with): it asks you before running a command or changing a file. Claude Code and Codex do not ask for commands that only read; Gemini asks for all of them.
+  - **Accept edits**: it changes the files of your projects without asking. It still asks for commands, for deleting a file, for files outside your projects and for those that begin with a dot or are in a folder that does (`.env`, `.git`…).
+  - **Automatic**: the agent itself judges what is safe. What looks risky it asks you, or does not do.
+- **When it asks**: a card says in words what it is for. The switch **What it is for | Command** shows the command as it is; for a file, the change line by line. **Allow** is for that one; **Allow all in this answer**, for whatever is left until it finishes answering; with **Don't allow**, it goes on without doing it and tells you what was left undone. The explanation is written by the agent: if something looks odd, look at the command. Nothing is done until you answer, and if the chat is not in view you get a notification.
+- **Usage**: each message counts against the account's limits. What you have spent in the chat is in **Activity › Chat**. With Claude Code and Codex no conversation is left in the tool, so it does not show up in the other tabs of Activity or in Agents.
+- **Format**: what you write and what the agent answers are shown with their Markdown format.
+- **Keys**: **Enter** sends, **Shift+Enter** adds a line and **Esc** minimizes (first, it closes the open note or takes out the lines chosen).
 
 The button can be removed in **Settings › Floating widget**.
 
@@ -95,7 +104,9 @@ The button can be removed in **Settings › Floating widget**.
 What is to be kept goes to its place in your notes, and the answer says which one.
 
 - **Where they are kept**: in the folder you choose in **Settings › Chat**. It can be an Obsidian vault (Vértice finds the ones on the computer), the folder of another app that uses text or Markdown files, or a new one in *Documents*.
+- **Reading and changing them here**: the sheet button, at the top, finds any note and opens it in the same window. So do the links in answers and in other notes. Its tasks can be ticked and, with **Edit**, its text changed (**Ctrl+S** saves). If the note changed somewhere else while you were editing it, it is not saved and you are told. The arrow on the right opens it in its own app.
 - **How they are filed**: following the order your notes already have. What you say wins: "this is urgent", "it goes in that project". If you state a rule for good ("from now on, invoices go in Finance"), it is kept in the note *Rules for my notes*, which you can edit.
+- **Rules to start with**: the chat brings a few (how to number, what to do with what is urgent or was already noted) and follows them from the first message, even with no folder for the notes. When you choose a folder they are written in *Rules for my notes*, for you to see and change: what that note says wins. If you already have a note with that name, it is left as it is.
 - **Dates**: everything is of today unless you say otherwise. If a task is for another day ("tomorrow", "on Friday", "January 5"), it gets that date and the place your notes have for it.
 - **What was already there**: if something is already noted or already done, it says so and does not repeat it. If the note is about one of your projects, **Is it in the code yet?** looks for it in its files.
 - **Doubts**: what cannot be filed with confidence is not guessed and does not interrupt you. It is kept and asked when you press **Finish**, or when you say you are done, with suggested answers. What you leave unanswered stays for the next time.
@@ -160,6 +171,7 @@ Filters: period (**today / 7 / 30 / 90 days**) and **All / No cache**.
 - **Hours**: day-of-week × hour grid with the period's tokens and the peak slot.
 - **By project**: folder where each conversation ran, that folder's account, tokens, Cache %, change (periods up to 30 days) and cost.
 - **Conversations**: title (your first request), project, tool, last activity, main model, tokens and total cost.
+- **Chat**: what has been spent in Vértice's [chat](#chat) by agent, with its total and its daily chart. It counts from when this tab exists. Of an answer you stop, it counts what Claude Code had reported until then; Codex and Gemini only report at the end. Gemini's is in the other tabs too, because Antigravity keeps its history.
 
 ### Agents
 

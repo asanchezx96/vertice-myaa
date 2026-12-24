@@ -277,7 +277,8 @@ pub fn check(app: &AppHandle, s: &Value) {
     }
 }
 
-/// A Windows notification; clicking it (while it is on screen) opens the panel on `view`.
+/// A Windows notification; clicking it (while it is on screen) opens the panel on `view`, or the
+/// chat.
 pub fn show(app: &AppHandle, title: &str, body: &str, view: &str) {
     use tauri_plugin_notification::NotificationExt;
     let _ = app.notification().builder().title(title).body(body).extra("view", view).show();
@@ -293,7 +294,10 @@ pub fn on_click(app: &AppHandle) {
         }
         let view = a.notification().and_then(|n| n.extra().get("view")).and_then(Value::as_str).map(str::to_string);
         let h2 = h.clone();
-        let _ = h.run_on_main_thread(move || crate::ui::open_panel_at(&h2, view.as_deref()));
+        let _ = h.run_on_main_thread(move || match view.as_deref() {
+            Some(crate::ui::CHAT) => crate::ui::open_chat(&h2, false),
+            view => crate::ui::open_panel_at(&h2, view),
+        });
     });
 }
 

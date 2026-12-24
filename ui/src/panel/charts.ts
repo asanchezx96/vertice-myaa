@@ -1,7 +1,7 @@
 // Panel: SVG bar chart of daily usage and the activity heatmap.
 import { cssVar, esc, fmt } from '../lib/format';
 import { t } from '../lib/i18n';
-import { sumRange } from '../lib/usage';
+import { sumRange, type Agg } from '../lib/usage';
 import { $, NAMES, ORDER, data, tokTotal, ui, type Tool } from './state';
 
 function roundTop(x: number, y: number, w: number, h: number, r: number): string {
@@ -27,7 +27,10 @@ interface DayRow {
   total: number;
 }
 
-export function renderBarChart(el: HTMLElement | null, days: string[], compact: boolean): void {
+type Source = (tool: Tool) => Agg | undefined;
+
+/** `of`: where the usage of each tool comes from, its history if it is not said. */
+export function renderBarChart(el: HTMLElement | null, days: string[], compact: boolean, of: Source = (p) => data.S?.usage?.[p]): void {
   const S = data.S;
   if (!el || !S) return;
   const W = el.clientWidth || 800;
@@ -38,7 +41,7 @@ export function renderBarChart(el: HTMLElement | null, days: string[], compact: 
 
   const rows: DayRow[] = days.map((d) => {
     const v = { claude: 0, codex: 0, gemini: 0 };
-    for (const p of ORDER) v[p] = tokTotal(sumRange(S.usage?.[p], [d]));
+    for (const p of ORDER) v[p] = tokTotal(sumRange(of(p), [d]));
     return { d, v, total: ORDER.reduce((s, p) => s + v[p], 0) };
   });
 

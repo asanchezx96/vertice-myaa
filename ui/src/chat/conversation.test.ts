@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ChatDoubt, ChatMessage, ChatView, SpeechOption } from '../lib/api';
+import type { ChatDoubt, ChatMessage, ChatPermit, ChatView, SpeechOption } from '../lib/api';
 
 // The backend: what each command was called with, and the view it gives back.
 const back = vi.hoisted((): { view: unknown; calls: [string, ...unknown[]][]; emit: (v: unknown) => void; live: (v: unknown) => void } => ({
@@ -25,7 +25,7 @@ vi.mock('../lib/api', () => ({
   ),
 }));
 
-import { initConversation, messageHtml, questionsHtml, setupHtml } from './conversation';
+import { answerHtml, initConversation, messageHtml, permitHtml, pinHtml, questionsHtml, setupHtml } from './conversation';
 import page from '../../chat.html?raw';
 
 Element.prototype.scrollIntoView = () => undefined; // jsdom does not have it
@@ -43,12 +43,15 @@ const view = (v: Partial<ChatView> = {}): ChatView => ({
   n: ++n,
   place: { path: 'C:\\notes', name: 'notes', obsidian: false },
   found: [],
+  areas: [],
   messages: [],
+  pin: null,
   doubts: [],
   busy: false,
   ending: false,
   partial: '',
   step: null,
+  permit: null,
   queued: 0,
   waiting: 0,
   open: false,
@@ -74,6 +77,9 @@ const message = (m: Partial<ChatMessage>): ChatMessage => ({
   stopped: false,
   can_retry: false,
   settings: false,
+  quote: '',
+  marks: [],
+  now: null,
   ...m,
 });
 const doubt = (id: number, options: string[] = []): ChatDoubt => ({
@@ -83,6 +89,14 @@ const doubt = (id: number, options: string[] = []): ChatDoubt => ({
   options,
   day: '2026-12-22',
   left: false,
+});
+const permit = (p: Partial<ChatPermit> = {}): ChatPermit => ({
+  id: 1,
+  kind: 'run',
+  why: 'Deletes the compiled files of Shop.',
+  place: 'C:\\shop',
+  what: 'rm -r dist && echo <img src=x>',
+  ...p,
 });
 const flush = () => new Promise((r) => setTimeout(r));
 const click = (sel: string) => document.querySelector<HTMLElement>(sel)?.click();
@@ -107,6 +121,39 @@ describe('what is shown', () => {
     expect(document.querySelector('[data-undo="1"]')).not.toBeNull();
   });
 
+  it('what the user writes has its format, with the line it replies to', () => {
+    document.body.innerHTML = messageHtml(message({ role: 'user', quote: '**Shop:** pay', text: '- **a**\n- <img src=x>' }));
+    expect(document.querySelector('blockquote b')?.textContent).toBe('Shop:');
+    expect(document.querySelectorAll('.user li')).toHaveLength(2);
+    expect(document.querySelector('.user li b')?.textContent).toBe('a');
+    expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('of a line, the last thing said counts, with the last text it had', () => {
+    const mark = (state: 'changed' | 'done' | 'answered', text = '') => ({ line: 0, state, text, by: 1, to: null, first: false });
+    document.body.innerHTML = answerHtml(message({ text: '- pay', marks: [mark('changed', 'pay <b>now'), mark('done')] }));
+    expect(document.querySelector('.line.done > span')?.textContent).toBe('pay <b>now');
+    document.body.innerHTML = answerHtml(message({ text: '- pay', marks: [mark('done'), mark('answered')] }));
+    expect(document.querySelector('.line.done')).toBeNull();
+  });
+
+  it('a line that has moved is still the same one, and what was taken out is only counted', () => {
+    const mark = (line: number, state: 'moved' | 'removed') => ({ line, state, text: '', by: 1, to: null, first: false });
+    const m = message({
+      text: '**A**\n1. pay\n2. ship\n\n**B**\n3. call',
+      marks: [mark(5, 'moved'), mark(2, 'removed')],
+      now: { text: '**A**\n1. pay\n3. call\n', lines: [0, 1, 5, 3] },
+    });
+    document.body.innerHTML = pinHtml(m, [], false);
+    const shown = [...document.querySelectorAll<HTMLElement>('.line')];
+    expect(shown.map((l) => [l.dataset.line, l.textContent])).toEqual([
+      ['1', 'pay'],
+      ['5', 'call Moved'],
+    ]);
+    expect(shown[1]?.closest('li')?.getAttribute('value')).toBe('3');
+    expect(document.querySelector('header small')?.textContent).toBe('1 seen to · 1 taken out');
+  });
+
   it('a chosen option is in its button and a written answer in the box', () => {
     document.body.innerHTML = questionsHtml(
       [doubt(1, ['A', 'B']), doubt(2, ['C'])],
@@ -128,6 +175,26 @@ describe('what is shown', () => {
     expect(document.querySelector('.step')?.textContent).toContain('Downloading…');
   });
 
+  it('what is asked for is told in words, and the command is on the other side', () => {
+    const show = (p: ChatPermit, raw: boolean) => (document.body.innerHTML = permitHtml(p, raw, 'Codex', (x) => x));
+    show(permit(), false);
+    expect(document.querySelector('.permit b')?.textContent).toBe('Codex wants to run a command');
+    expect(document.querySelector('.permit p')?.textContent).toBe('Deletes the compiled files of Shop.');
+    expect(document.querySelector('.permit')?.textContent).not.toContain('rm -r');
+    show(permit(), true);
+    expect(document.querySelector('.permit pre')?.textContent).toBe('rm -r dist && echo <img src=x>');
+    expect(document.querySelector('.permit p, .permit img')).toBeNull();
+    // Without an explanation, it is said: the command still has to be looked for.
+    show(permit({ why: '' }), false);
+    expect(document.querySelector('.permit p')?.textContent).toContain('did not say what it is for');
+    expect(document.querySelector('.permit')?.textContent).not.toContain('rm -r');
+    show(permit({ kind: 'change', why: '', what: '- a\n+ b\n+ c' }), false);
+    expect(document.querySelector('.permit p')?.textContent).toContain('Lines it adds: 2. Lines it takes out: 1.');
+    show(permit({ kind: 'change', what: '- a\n+ b\n  c' }), true);
+    expect([document.querySelector('.gone')?.textContent, document.querySelector('.come')?.textContent]).toEqual(['- a', '+ b']);
+    expect(document.querySelector('.permit pre')?.textContent).toBe('- a\n+ b\n  c');
+  });
+
   it('a README is named with its folder', () => {
     document.body.innerHTML = messageHtml(message({ known: [{ file: 'Work/Shop/README.md', text: 'x', done: false }] }));
     expect(document.querySelector('.note')?.textContent).toBe('Shop/README');
@@ -135,12 +202,20 @@ describe('what is shown', () => {
 });
 
 describe('the conversation', () => {
-  const by = { agent: 'codex' as const, account: '', model: '' };
+  const by = { agent: 'codex' as const, account: '', model: '', mode: 'ask' as const };
   const said: string[] = [];
+  const opened: string[] = [];
   async function start(v: ChatView) {
     document.body.innerHTML = /<body>([\s\S]*)<script/.exec(page)?.[1] ?? '';
     back.view = v;
-    const chat = initConversation({ by: () => by, notice: (x) => said.push(x), shorten: (x) => x, changed: () => undefined });
+    const chat = initConversation({
+      by: () => by,
+      notice: (x) => said.push(x),
+      shorten: (x) => x,
+      changed: () => undefined,
+      note: (x) => opened.push(x),
+      areas: () => undefined,
+    });
     await flush();
     back.calls = [];
     return chat;
@@ -148,7 +223,7 @@ describe('the conversation', () => {
   const end = () => document.querySelector<HTMLButtonElement>('#end');
   beforeEach(() => {
     back.calls = [];
-    said.length = 0;
+    said.length = opened.length = 0;
   });
 
   it('says at the start what can be written, and where to choose the folder of the notes', async () => {
@@ -174,6 +249,34 @@ describe('the conversation', () => {
     back.live({ partial: 'late', step: null });
     expect(document.querySelector<HTMLElement>('#live')?.hidden).toBe(true);
     expect(document.querySelector('#log')?.textContent).not.toContain('late');
+  });
+
+  it('what the agent asks for waits for an answer, and each one starts in words', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    await start(view({ busy: true, permit: permit() }));
+    expect(document.querySelector('.step')).toBeNull();
+    // Meant for what was there before.
+    click('[data-allow="yes"]');
+    expect(back.calls).toEqual([]);
+    clock.mockReturnValue(2000);
+    click('[data-side="what"]');
+    expect(document.querySelector('.permit pre')?.textContent).toContain('rm -r dist');
+    expect((document.activeElement as HTMLElement).dataset.side).toBe('what');
+    back.live({ partial: 'more', step: null });
+    expect(document.querySelector('.permit pre')).not.toBeNull();
+    click('[data-allow="yes"]');
+    back.emit(view({ busy: true, permit: permit({ id: 2 }) }));
+    expect(document.querySelector('.permit pre')).toBeNull();
+    clock.mockReturnValue(3000);
+    click('[data-allow="no"]');
+    expect(back.calls).toEqual([
+      ['chatPermit', 1, 'yes'],
+      ['chatPermit', 2, 'no'],
+    ]);
+    back.emit(view({ busy: true }));
+    expect(document.querySelector('.permit')).toBeNull();
+    expect(document.querySelector('.step')?.textContent).toContain('Thinking…');
+    clock.mockRestore();
   });
 
   it('there is only something to finish when something was filed or left to ask', async () => {
@@ -239,6 +342,157 @@ describe('the conversation', () => {
     click('[data-check]');
     expect(back.calls[0]?.slice(0, 2)).toEqual(['chatSend', by]);
     expect(back.calls[0]?.[2]).toMatch(/Shop[\s\S]*Gift cards/);
+  });
+
+  const LIST = 'To do:\n1. **Shop:** pay\n2. see [[Garden plan]]\n3. ship';
+  const lines = (box: string) => [...document.querySelectorAll<HTMLElement>(`${box} .line`)];
+
+  it('a click on some lines replies to them, and only the next message', async () => {
+    const chat = await start(view({ messages: [message({ id: 5, text: LIST })] }));
+    lines('#log')[0]?.click();
+    expect(document.querySelector<HTMLElement>('#re')?.hidden).toBe(false);
+    expect(document.querySelector('#re span')?.textContent).toBe('Replying to: 1. Shop: pay');
+    expect(lines('#log')[0]?.classList.contains('on')).toBe(true);
+    // Several can be chosen, in any order, and another click takes one out.
+    lines('#log')[2]?.click();
+    lines('#log')[1]?.click();
+    expect(document.querySelector('#re b')?.textContent).toBe('Replying to 3 points:');
+    lines('#log')[1]?.click();
+    expect(lines('#log').map((l) => l.classList.contains('on'))).toEqual([true, false, true]);
+    // They are still chosen when something else arrives.
+    back.emit(view({ busy: true, messages: [message({ id: 5, text: LIST })] }));
+    expect(lines('#log')[0]?.classList.contains('on')).toBe(true);
+    back.view = view({ messages: [message({ id: 5, text: LIST })] });
+    await chat.send('on Friday');
+    await chat.send('and hello');
+    expect(back.calls).toEqual([
+      [
+        'chatSend',
+        by,
+        'on Friday',
+        [
+          { message: 5, line: 1 },
+          { message: 5, line: 3 },
+        ],
+        [],
+      ],
+      ['chatSend', by, 'and hello', [], []],
+    ]);
+    expect(document.querySelector<HTMLElement>('#re')?.hidden).toBe(true);
+    lines('#log')[2]?.click();
+    lines('#log')[2]?.click();
+    expect(document.querySelector<HTMLElement>('#re')?.hidden).toBe(true);
+    lines('#log')[2]?.click();
+    expect([chat.dropReply(), chat.dropReply()]).toEqual([true, false]);
+  });
+
+  it('a link to a note opens it, without replying to its line', async () => {
+    await start(view({ messages: [message({ id: 5, text: LIST })] }));
+    click('.line [data-note]');
+    expect(opened).toEqual(['Garden plan']);
+    expect(document.querySelector<HTMLElement>('#re')?.hidden).toBe(true);
+  });
+
+  it('the answer in view stays above and its lines change there', async () => {
+    const m = message({ id: 5, text: LIST });
+    await start(view({ messages: [m], pin: { id: 5, waiting: [1] } }));
+    expect(document.querySelector('#log')?.textContent).toContain('pinned to the top');
+    expect(lines('#log')).toHaveLength(0);
+    expect(lines('#pin').map((l) => !!l.querySelector('.pulse'))).toEqual([true, false, false]);
+    const marks = [
+      { line: 1, state: 'changed' as const, text: '**Shop:** pay on Friday', by: 7, to: null, first: false },
+      { line: 3, state: 'done' as const, text: '', by: 7, to: null, first: false },
+    ];
+    back.emit(view({ messages: [{ ...m, marks }, message({ id: 7, text: 'Done.' })], pin: { id: 5, waiting: [] } }));
+    expect(lines('#pin').map((l) => l.textContent)).toEqual(['Shop: pay on Friday Changed', 'see Garden plan', 'ship Done']);
+    expect(document.querySelector('#pin header')?.textContent).toContain('2 seen to');
+    click('#pin [data-fold]');
+    expect(document.querySelector<HTMLElement>('#pin .md')?.hidden).toBe(true);
+    click('#pin [data-unpin]');
+    expect(back.calls).toEqual([['chatPin', null]]);
+    back.emit(view({ messages: [{ ...m, marks }] }));
+    expect(document.querySelector<HTMLElement>('#pin')?.hidden).toBe(true);
+    expect(lines('#log')).toHaveLength(3);
+  });
+
+  it('goes to the line that has just changed when it is out of sight', async () => {
+    // Ten lines of 20 px, of which 60 px are seen.
+    const text = Array.from({ length: 10 }, (_, i) => `- line ${i}`).join('\n');
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const box = this.closest('#pin .md');
+      const top = this.matches('.line') && box ? Number((this as HTMLElement).dataset.line) * 20 - box.scrollTop : 0;
+      return { top, bottom: top + (this.matches('.line') ? 20 : 60) } as DOMRect;
+    });
+    const at = () => document.querySelector('#pin .md')?.scrollTop;
+    const mark = (line: number, by: number) => ({ line, state: 'done' as const, text: '', by, to: null, first: false });
+    const show = (...marks: ReturnType<typeof mark>[]) =>
+      back.emit(view({ messages: [message({ id: 5, text, marks })], pin: { id: 5, waiting: [] } }));
+    await start(view({ messages: [message({ id: 5, text })], pin: { id: 5, waiting: [] } }));
+    show(mark(1, 7));
+    expect(at()).toBe(0);
+    show(mark(1, 7), mark(6, 8));
+    expect(at()).toBe(6 * 20 - 8);
+    rect.mockRestore();
+  });
+
+  it('a long answer can be put above by hand', async () => {
+    await start(view({ messages: [message({ id: 5, text: 'x'.repeat(300) }), message({ id: 6, text: 'short' })] }));
+    // At its start and at its end; a short one has nothing to keep in view.
+    expect([...document.querySelectorAll<HTMLElement>('[data-pin]')].map((b) => b.dataset.pin)).toEqual(['5', '5']);
+    click('[data-pin="5"]');
+    expect(back.calls).toEqual([['chatPin', 5]]);
+  });
+
+  it('images go with the message, and each one is asked for once', async () => {
+    const chat = await start(view());
+    const shown = view({ messages: [message({ id: 5, role: 'user', images: ['a.png'] })] });
+    back.view = shown;
+    await chat.send('', ['data:image/png;base64,AA']);
+    expect(back.calls).toEqual([
+      ['chatSend', by, '', [], ['data:image/png;base64,AA']],
+      ['chatImage', 'a.png'],
+    ]);
+    back.emit(view({ messages: [...shown.messages, message({ id: 6, text: 'A cat.' })] }));
+    await flush();
+    expect(back.calls).toHaveLength(2);
+    expect(document.querySelector('.user [data-image="a.png"]')?.hasAttribute('src')).toBe(true);
+    click('.user [data-zoom]');
+    expect(document.querySelector('.user .shot')?.classList.contains('big')).toBe(true);
+  });
+
+  it('the bar shares the height with the answer above, and only while it is unfolded', async () => {
+    localStorage.clear();
+    await start(view({ messages: [message({ id: 5, text: LIST })] }));
+    const bar = document.querySelector<HTMLElement>('#split');
+    const pin = document.querySelector<HTMLElement>('#pin');
+    if (!bar || !pin) throw new Error('no bar');
+    expect(bar.hidden).toBe(true);
+    back.emit(view({ messages: [message({ id: 5, text: LIST })], pin: { id: 5, waiting: [] } }));
+    expect(bar.hidden).toBe(false);
+    // The window is 768 px tall; the answer takes 300 and has 200 more out of sight.
+    Object.defineProperty(pin, 'offsetHeight', { value: 300 });
+    Object.defineProperty(pin.querySelector('.md'), 'scrollHeight', { value: 200 });
+    bar.setPointerCapture = () => undefined;
+    const mouse = (type: string, clientY: number) => bar.dispatchEvent(new MouseEvent(type, { clientY, button: 0, bubbles: true }));
+    const share = () => pin.style.getPropertyValue('--share');
+    mouse('pointermove', 100);
+    expect(share()).toBe('');
+    mouse('pointerdown', 0);
+    mouse('pointermove', 384);
+    expect(share()).toBe('50.0vh');
+    // Never past what the answer needs, nor so small that it is not seen.
+    mouse('pointermove', 700);
+    expect(share()).toBe('65.1vh');
+    mouse('pointermove', 5);
+    expect(share()).toBe('12.0vh');
+    mouse('pointermove', 384);
+    mouse('lostpointercapture', 384);
+    mouse('pointermove', 100);
+    expect([share(), localStorage.getItem('vertice:chat-split')]).toEqual(['50.0vh', '0.500']);
+    mouse('dblclick', 0);
+    expect([share(), localStorage.getItem('vertice:chat-split')]).toEqual(['', null]);
+    click('#pin [data-fold]');
+    expect(bar.hidden).toBe(true);
   });
 
   it('a recording with nothing to transcribe it says what to install and where', async () => {

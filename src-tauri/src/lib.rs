@@ -8,7 +8,7 @@
 //! `agents` stands apart: the live view of the conversations, read only while it is open.
 //! So does `chat`: the conversation of the widget's chat window with the installed agents (`cli`),
 //! about the projects (`context`) and the user's notes: `notebook` is their folder, `filing` what
-//! is written there and `speech` turns recordings into text.
+//! is written there, `pinned` the answer kept in view and `speech` turns recordings into text.
 mod accounts;
 mod agents;
 mod autostart;
@@ -26,8 +26,11 @@ mod limits;
 mod notebook;
 mod notify;
 mod paths;
+mod permit;
+mod pinned;
 mod pricing;
 mod providers;
+mod rpc;
 mod setup;
 mod shell;
 mod speech;
@@ -129,11 +132,14 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             agents_stop,
             chat_open,
             chat_close,
+            chat_minimize,
             chat_settings,
             chat_agents,
             chat_models,
             chat_get,
             chat_send,
+            chat_image,
+            chat_pin,
             chat_audio,
             chat_pick_audio,
             chat_drop_waiting,
@@ -141,12 +147,16 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             chat_answer,
             chat_retry,
             chat_stop,
+            chat_permit,
             chat_undo,
             chat_clear,
             link_open,
             notes_place,
             notes_pick_place,
             notes_new_place,
+            note_list,
+            note_read,
+            note_save,
             note_open,
             speech_install,
             speech_cancel,

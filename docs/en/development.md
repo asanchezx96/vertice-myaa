@@ -64,7 +64,7 @@ vertice-myaa/
 │     │  ├─ pricing.ts     estimated cost
 │     │  ├─ picker.ts      custom pickers (also inside dialogs)
 │     │  ├─ agents.ts      data and graph of the Agents view
-│     │  ├─ chatPrefs.ts   agent, account and model that answer in the chat
+│     │  ├─ chatPrefs.ts   agent, account and model that answer in the chat, which company or group it is about and in which mode
 │     │  ├─ markdown.ts    the answers' Markdown to safe HTML
 │     │  └─ fuzzy.ts       launcher search
 │     ├─ panel/
@@ -74,7 +74,7 @@ vertice-myaa/
 │     │  └─ views/         summary, usage, agents, accounts, folders, alerts, settings, chat (Settings › Chat)
 │     ├─ widget/main.ts    floating widget
 │     ├─ launcher/main.ts  project launcher
-│     ├─ chat/             chat window (main.ts) and its conversation (conversation.ts)
+│     ├─ chat/             chat window (main.ts), its conversation (conversation.ts), pasted images (images.ts), the bar under the pinned answer (split.ts) and the notes in it (notes.ts)
 │     └─ **/*.test.ts      Vitest tests
 ├─ src-tauri/
 │  ├─ open.ps1             opens VS Code with an account (embedded in the .exe)
@@ -91,8 +91,11 @@ vertice-myaa/
 │     ├─ usage.rs          incremental readers of the three histories (+ protobuf/SQLite)
 │     ├─ agents.rs         Agents view: reads the conversations live, only while it is open
 │     ├─ chat.rs           the conversation of the chat: queue, what is sent to the agent, doubts and undo; the "chat" and "chat-live" events
-│     ├─ cli.rs            runs Claude Code, Codex or Antigravity read-only and follows the answer
+│     ├─ cli.rs            runs Claude Code, Codex or Antigravity and follows the answer
+│     ├─ permit.rs         what the agent may do (the modes), how what it asks for is shown and what it is told
+│     ├─ rpc.rs            the conversation with Codex (app-server) and Antigravity (acp) when they can act
 │     ├─ context.rs        what the chat tells the agent beforehand: map of the project you name and running agents
+│     ├─ pinned.rs         the answer that stays pinned: its lines and what is said of each one
 │     ├─ filing.rs         making, recording and undoing the changes to the notes that the agent asks for
 │     ├─ notebook.rs       the folder of the notes: reading it, choosing what to send and changing a file
 │     ├─ speech.rs         recordings to text: what suits the computer, installing it and using it

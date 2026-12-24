@@ -1,10 +1,10 @@
-// Panel: Activity (overview, by project, conversations, hours, by model).
+// Panel: Activity (overview, by project, conversations, chat, hours, by model).
 import type { Counts } from '../../lib/api';
 import { categoryIn, loadCats, loadProjCats } from '../../lib/categories';
 import { baseName, cssVar, esc, fmt, lastDays, num, prevDays } from '../../lib/format';
 import { locale, t } from '../../lib/i18n';
 import { aggCost, cost, fmtUsd, modelsCost } from '../../lib/pricing';
-import { addCounts, sumRange, zero } from '../../lib/usage';
+import { addCounts, sumRange, zero, type Agg } from '../../lib/usage';
 import { legendHtml, renderBarChart, renderHeat } from '../charts';
 import {
   $,
@@ -24,14 +24,14 @@ import {
 } from '../state';
 import { sessionTitle } from './summary';
 
-function totalsHtml(days: string[]): string {
-  const usage = data.S?.usage;
+/** One card per tool. `history`: what its history says, not what the chat has counted. */
+function totalsHtml(days: string[], of: (tool: Tool) => Agg | undefined, history = true): string {
   return CARD_ORDER.map((tool) => {
-    const agg = usage?.[tool];
+    const agg = of(tool);
     const tot = sumRange(agg, days);
     const prev = tokTotal(sumRange(agg, prevDays(days.length)));
     return `<div class="total">
-        <div class="th"><span class="dot" style="background:${cssVar(tool)}"></span>${NAMES[tool]}${tool === 'gemini' ? ` <span class="muted">(${t.usage.approx})</span>` : ''}</div>
+        <div class="th"><span class="dot" style="background:${cssVar(tool)}"></span>${NAMES[tool]}${history && tool === 'gemini' ? ` <span class="muted">(${t.usage.approx})</span>` : ''}</div>
         <div class="num">${fmt(tokTotal(tot))} <small>${usdHtml(aggCost(agg, days))}</small> ${deltaHtml(tokTotal(tot), prev, days.length)}</div>
         <div class="sub">tokens ${help(`${t.help.tokens} ${t.usage.compareHelp(days.length)}`)} · <b>${num(tot.n)}</b> ${t.usage.answers(tot.n)}</div>
         <div class="split muted tech-only">
@@ -40,7 +40,7 @@ function totalsHtml(days: string[]): string {
           <span>${t.common.cache} <b>${fmt(tot.cr)}</b> (${cacheHtml(tot)})</span>
           <span>${t.common.calls} <b>${fmt(tot.n)}</b></span>
         </div>
-        ${formatWarn(tool)}
+        ${history ? formatWarn(tool) : ''}
       </div>`;
   }).join('');
 }
@@ -234,11 +234,28 @@ function renderModels(days: string[]): void {
   $('#tableNote').textContent = ui.metric === 'io' ? t.usage.totalIo : t.usage.totalAll;
 }
 
+/** What the chat has spent: Claude Code and Codex leave no history of it. */
+function renderChat(days: string[]): void {
+  const of = (tool: Tool): Agg | undefined => data.S?.chatUsage[tool];
+  $('#chatTotals').innerHTML = totalsHtml(days, of, false);
+  const all = zero();
+  const usd = { usd: 0, unpriced: 0 };
+  for (const tool of CARD_ORDER) {
+    addCounts(all, sumRange(of(tool), days));
+    const c = aggCost(of(tool), days);
+    usd.usd += c.usd;
+    usd.unpriced += c.unpriced;
+  }
+  $('#chatTotal').innerHTML = `${esc(t.usage.chatTotal(fmt(tokTotal(all)), all.n))} · ${usdHtml(usd)}`;
+  $('#chatLegend').innerHTML = legendHtml();
+  requestAnimationFrame(() => renderBarChart($('#chatChart'), lastDays(Math.max(7, ui.range)), false, of));
+}
+
 export function render(): void {
   const days = lastDays(ui.range);
   switch (ui.subtabs.usage ?? 'overview') {
     case 'overview':
-      $('#totals').innerHTML = totalsHtml(days);
+      $('#totals').innerHTML = totalsHtml(days, (tool) => data.S?.usage?.[tool]);
       $('#legend').innerHTML = legendHtml();
       requestAnimationFrame(() => renderBarChart($('#chart'), lastDays(Math.max(7, ui.range)), false));
       break;
@@ -247,6 +264,9 @@ export function render(): void {
       break;
     case 'sessions':
       renderSessions(days);
+      break;
+    case 'chat':
+      renderChat(days);
       break;
     case 'hours':
       renderHeat(days);

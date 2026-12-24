@@ -1,6 +1,22 @@
 /* ==========================================================================
    Vértice — Chat window (opens from the widget). Colours: styles/tokens.css
    ========================================================================== */
+/* Lighter than the panel in the dark theme: it is read over other windows, for a while. The light
+   theme keeps its own colours (its selectors in tokens.css weigh more). */
+:root {
+  --bg-page: #20262f;
+  --bg-sidebar: #2a313d;
+  --bg-surface: #2b333f;
+  --bg-surface-2: #353e4d;
+  --bg-surface-hover: #3f4a5b;
+  --bg-elevated: #323b49;
+  --ink-2: #b6bfcd;
+  --ink-3: #97a1b2;
+  --border: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.2);
+  --info: #74b0ff;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -82,15 +98,182 @@ svg {
   stroke-linejoin: round;
 }
 .ib:focus-visible,
-#send:focus-visible {
+#send:focus-visible,
+.re:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
+/* What it is about: it says more than the name of the window. */
+#area {
+  min-width: 0;
+}
+#area .pick-btn {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+#area .dot {
+  display: none;
+}
+#area.some .pick-btn {
+  border-color: var(--accent);
+}
+
+/* ---------- the answer that stays in view ---------- */
+#pin {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 34px;
+  max-height: var(--share, 46vh);
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-strong);
+}
+/* Shares the height with the conversation (chat/split.ts). */
+#split {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 10px;
+  background: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border);
+  cursor: row-resize;
+  touch-action: none;
+  outline: none;
+}
+#split::before {
+  content: '';
+  width: 38px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--ink-3);
+}
+#split:hover::before,
+#split:focus-visible::before,
+#split.on::before {
+  width: 60px;
+  background: var(--accent);
+}
+#pin header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+  user-select: none;
+}
+#pin header small {
+  color: var(--ink-3);
+}
+#pin [data-fold][aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+#pin > .md {
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 2px 12px 10px;
+  overflow-wrap: anywhere;
+}
+.above {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+/* A line of an answer: a click replies to it, and it says what became of it. */
+.line {
+  position: relative;
+  margin-left: -4px;
+  padding: 1px 26px 1px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.line:hover {
+  background: var(--bg-surface-hover);
+}
+.line.on {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.line > small {
+  color: var(--ink-3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.line > small::before {
+  content: '· ';
+}
+.line.changed > small,
+.line.moved > small {
+  color: var(--info);
+}
+.line.done > small {
+  color: var(--good);
+}
+.line.done > span:first-child,
+.line.dropped > span:first-child {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+.line .pulse {
+  display: inline-block;
+  margin-left: 4px;
+}
+.re {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+  opacity: 0;
+}
+.re svg {
+  width: 14px;
+  height: 14px;
+}
+.line:hover .re,
+.line.on .re,
+.re:focus-visible {
+  opacity: 1;
+}
+#re {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding-left: 9px;
+  border-left: 3px solid var(--accent);
+  color: var(--ink-2);
+  font-size: 12px;
+}
+#re b {
+  color: var(--ink);
+  font-weight: 600;
+}
+#pin header .btn svg,
+.foot .btn svg {
+  width: 13px;
+  height: 13px;
+}
+#re span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ---------- conversation ---------- */
 #log {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 0;
+  min-height: 80px;
   overflow: hidden auto;
   padding: 14px 12px;
   display: flex;
@@ -107,9 +290,13 @@ svg {
   max-width: 86%;
   padding: 7px 11px;
   border-radius: 12px 12px 3px 12px;
-  background: var(--bg-surface-2);
-  border: 1px solid var(--border);
-  white-space: pre-wrap;
+  background: color-mix(in srgb, var(--accent) 13%, var(--bg-surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+/* Pins an answer from where it starts to be read. */
+.ib.pin {
+  float: right;
+  margin: -4px -4px 0 6px;
 }
 .msg.error {
   padding: 8px 11px;
@@ -185,6 +372,25 @@ svg {
 }
 .md li {
   margin: 2px 0;
+}
+/* A task has its box instead of the bullet. */
+.md li:has(> input),
+.md li:has(> .line > span > input) {
+  list-style: none;
+}
+.md li input[type='checkbox'] {
+  margin: 0 4px 0 -18px;
+  vertical-align: -2px;
+  accent-color: var(--accent);
+}
+.md small {
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+.md mark {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--warning) 35%, transparent);
+  color: inherit;
 }
 .md code {
   padding: 1px 4px;
@@ -308,23 +514,86 @@ svg {
 #q::placeholder {
   color: var(--ink-3);
 }
+/* ---------- pasted images (chat/images.ts) ---------- */
+.shots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#shots {
+  margin-bottom: 6px;
+}
+.shot {
+  position: relative;
+  max-width: 100%;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  background: var(--bg-surface-2);
+}
+/* The height is there before the image: what is being read does not jump. */
+.shot img {
+  display: block;
+  height: 110px;
+  min-width: 60px;
+  max-width: 100%;
+  object-fit: contain;
+}
+#shots .shot img {
+  height: 56px;
+}
+.msg .shot {
+  cursor: zoom-in;
+}
+.shot.big {
+  cursor: zoom-out;
+}
+.shot.big img {
+  height: auto;
+}
+#shots .shot button {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  line-height: 1;
+  cursor: pointer;
+}
+.shot:focus-visible,
+.shot button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 .opts {
   display: flex;
   align-items: center;
   gap: 6px;
   margin-top: 7px;
 }
-#who {
+#who,
+#mode {
   flex: 0 1 auto;
   min-width: 0;
 }
-#who .pick-btn {
+#who .pick-btn,
+#mode .pick-btn {
   padding-top: 4px;
   padding-bottom: 4px;
   font-size: 12px;
 }
 .pick-list {
   max-width: calc(100vw - 16px);
+}
+/* What a mode does has to be read whole to choose it. */
+.pick-hint {
+  white-space: normal;
 }
 #send {
   flex: none;
@@ -351,6 +620,83 @@ svg {
   fill: currentColor;
 }
 
+/* ---------- what the agent asks to do (chat/conversation.ts) ---------- */
+.permit {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--warning);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+}
+.permit header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.permit p {
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.permit pre {
+  max-height: 40vh;
+  margin: 0;
+  padding: 9px 11px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-page);
+  font: 11.5px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.permit .come {
+  color: var(--good);
+}
+.permit .gone {
+  color: var(--critical);
+}
+.permit > small {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+/* The two sides of what is asked: what it is for and the command as it is. */
+.sides {
+  flex: none;
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--bg-page);
+}
+.sides button {
+  padding: 2px 10px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sides button:hover {
+  color: var(--ink);
+}
+.sides button[aria-pressed='true'] {
+  background: var(--bg-surface-hover);
+  color: var(--ink);
+  font-weight: 600;
+}
+.sides button:focus-visible,
+.permit pre:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 /* ---------- what was filed and what is asked (chat/conversation.ts) ---------- */
 .filed {
   display: grid;
@@ -362,7 +708,7 @@ svg {
 .md + .filed {
   margin-top: 8px;
 }
-.filed li {
+.filed > li {
   padding-left: 10px;
   border-left: 3px solid var(--good);
 }
@@ -399,7 +745,9 @@ svg {
 }
 .foot {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
   margin-top: 6px;
 }
 .msg.error .row {
@@ -503,6 +851,123 @@ svg {
 }
 .setup .bad {
   color: var(--warning);
+}
+/* ---------- a note, over the conversation (chat/notes.ts) ---------- */
+#note {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-page);
+}
+#note header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  background: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+}
+#note header b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#note article {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 14px 16px 24px;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+#note article .h1 {
+  font-size: 18px;
+}
+#note article .h2 {
+  margin-top: 14px;
+  font-size: 15.5px;
+}
+#note article input[type='checkbox'] {
+  cursor: pointer;
+}
+#note textarea {
+  flex: 1;
+  min-height: 0;
+  padding: 14px 16px;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: var(--bg-page);
+  color: var(--ink);
+  font: 12.5px/1.55 var(--font-mono);
+}
+.none {
+  color: var(--ink-3);
+}
+.find {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 10px 8px 0;
+}
+.find input {
+  flex: none;
+  padding: 7px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg-surface);
+  color: var(--ink);
+  font: inherit;
+}
+.find input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.find ul {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 8px 0 0;
+  padding: 0 0 8px;
+  list-style: none;
+}
+.find li {
+  padding: 5px 9px;
+  border-radius: var(--r-sm);
+}
+.find li[data-note] {
+  cursor: pointer;
+}
+.find li b,
+.find li small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.find li b {
+  font-weight: 500;
+}
+.find li small {
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+.find li[data-note]:hover,
+.find li[aria-selected='true'] {
+  background: var(--bg-surface-hover);
+}
+/* What went wrong is said over the note too. */
+.reading #notice {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 6;
+  background: var(--bg-elevated);
 }
 body.over #log {
   outline: 2px dashed var(--accent);
