@@ -21,6 +21,7 @@ use crate::i18n::tr;
 use crate::permit::PermitAnswer;
 use crate::pinned::ChatLine;
 use crate::speech::Speech;
+use crate::update::Updates;
 use crate::util::{AppError, Result};
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
@@ -40,7 +41,11 @@ pub async fn set_widget(app: AppHandle, on: bool) -> Result<AppState> {
 
 #[tauri::command]
 pub async fn refresh(app: AppHandle) -> Result<AppState> {
-    blocking(move || Ok(refresh_all(&app))).await
+    blocking(move || {
+        crate::signin::forget();
+        Ok(refresh_all(&app))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -93,6 +98,23 @@ pub async fn set_notify_projects(app: AppHandle, on: bool) -> Result<AppState> {
         n.set_projects(on);
     }
     Ok(push_state(&app))
+}
+
+/// Whether it looks for new versions of Vértice.
+#[tauri::command]
+pub async fn set_updates(app: AppHandle, on: bool) -> Result<AppState> {
+    app.state::<Updates>().set_enabled(on);
+    Ok(push_state(&app))
+}
+
+/// Looks for a new version now.
+#[tauri::command]
+pub async fn update_look(app: AppHandle) -> Result<AppState> {
+    blocking(move || {
+        app.state::<Updates>().look()?;
+        Ok(push_state(&app))
+    })
+    .await
 }
 
 // ---------------- log ----------------
@@ -772,6 +794,36 @@ pub async fn speech_remove(app: AppHandle) -> Result<ChatView> {
 #[tauri::command]
 pub async fn diagnose(app: AppHandle) -> Result<Vec<DiagItem>> {
     blocking(move || Ok(crate::diag::run(&app))).await
+}
+
+/// The programs Vértice works with, for the start guide.
+#[tauri::command]
+pub async fn programs_check() -> Result<Vec<DiagItem>> {
+    blocking(|| Ok(crate::diag::programs())).await
+}
+
+/// Opens the page to get a program: "vscode", "claude" or "codex".
+#[tauri::command]
+pub async fn program_get(id: String) -> Result<()> {
+    blocking(move || crate::diag::get(&id)).await
+}
+
+/// Opens the Windows variables of the user, to remove a key from them.
+#[tauri::command]
+pub async fn windows_vars_open() -> Result<()> {
+    std::process::Command::new("rundll32.exe").args(["sysdm.cpl,EditEnvironmentVariables"]).spawn()?;
+    Ok(())
+}
+
+/// Opens the settings file of the account's Claude Code, for the user to write an API key in it.
+#[tauri::command]
+pub async fn account_key_file(app: AppHandle, id: String) -> Result<()> {
+    blocking(move || {
+        let places = lock(&app.state::<Arc<Core>>().folders).places();
+        let place = places.iter().find(|p| p.id == id && p.own_claude).ok_or(tr("That account does not exist", "Esa cuenta no existe"))?;
+        crate::signin::open_key_file(&place.claude_dir)
+    })
+    .await
 }
 
 /// Installs the VS Code extension this build carries, in every profile (System check).

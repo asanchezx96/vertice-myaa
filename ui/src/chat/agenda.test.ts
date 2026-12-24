@@ -30,7 +30,8 @@ describe('the agenda', () => {
     expect(whenText('2027-01-15T09:00', now)).toMatch(/viernes.*15.*enero.*2027 a las 09:00/);
     expect(whenText('soon', now)).toBe('soon');
     setLang('en');
-    expect(whenText('2026-12-24T09:00', now)).toMatch(/^tomorrow, .*24.*, at 09:00$/);
+    expect(whenText('2026-12-24T09:00', now)).toBe('tomorrow, Thursday, December 24, at 09:00');
+    expect(whenText('2026-12-28T09:00', now)).toContain('Monday, December 28');
   });
 
   it('says how often', () => {

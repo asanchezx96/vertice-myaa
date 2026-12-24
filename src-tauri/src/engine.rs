@@ -1,7 +1,7 @@
 //! Application state and the operations shared by the UI commands, the tray and the
 //! background poller. Each lock is taken on its own (never two at once), except
 //! `folders` → `local` and `usage` → `chat_usage` in `state()`.
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
@@ -16,6 +16,8 @@ use crate::i18n::{es, tr};
 use crate::limits::LimitStat;
 use crate::pricing::PriceTable;
 use crate::providers::{gemini, LimitWindow, Live};
+use crate::signin::SignIn;
+use crate::update::Update;
 use crate::usage::{Agg, ChatUsage, Counts, Summary, UsageScanner};
 use crate::util::{log, now_ms, Result};
 
@@ -100,6 +102,14 @@ pub struct AppState {
     pub stale_days: i64,
     /// Last projects opened that still exist, newest first.
     pub recent: Vec<Recent>,
+    /// The version running, whether it looks for new ones, and the newer one there is.
+    pub version: String,
+    pub updates: bool,
+    pub update: Option<Update>,
+    /// The last look for a new version went well: without it, that there is none is not known.
+    pub update_checked: bool,
+    /// The Windows variable with a key that Claude Code uses in every account, if there is one.
+    pub windows_key: Option<String>,
 }
 
 #[derive(Serialize, specta::Type, Clone)]
@@ -147,6 +157,7 @@ pub struct ProviderProfile {
     pub email: Option<String>,
     pub plan: Option<String>,
     pub signed_in: bool,
+    pub sign_in: SignIn,
     pub active: bool,
     pub live: ProfileLive,
 }
@@ -214,6 +225,7 @@ impl Core {
                     email: Some(info.email.clone()),
                     plan: Some(info.plan.clone()),
                     signed_in: info.signed_in,
+                    sign_in: info.sign_in,
                     active: false,
                     live: ProfileLive { windows: info.windows.clone(), extra: Vec::new(), fetched_at: info.fetched_at },
                 });
@@ -229,6 +241,7 @@ impl Core {
                 email: l.email.clone(),
                 plan: l.plan.clone(),
                 signed_in: true,
+                sign_in: SignIn::Plan,
                 active: true,
                 live: ProfileLive { windows: l.windows.clone(), extra: l.extra.clone(), fetched_at: Some(*at) },
             })
@@ -254,6 +267,8 @@ impl Core {
             quick_hotkey: QUICK_HOTKEY_LABEL.into(),
             prices: crate::pricing::table().clone(),
             stale_days: STALE_DAYS,
+            version: crate::update::CURRENT.into(),
+            windows_key: crate::signin::windows_key().map(Into::into),
             ..AppState::default()
         }
     }
@@ -341,12 +356,14 @@ impl Core {
     /// Re-reads what Claude Code and Codex wrote in every sign-in place (local files only).
     pub fn refresh_local(&self) {
         let places = lock(&self.folders).places();
-        let mut claude = HashMap::new();
-        let mut codex = HashMap::new();
-        for pl in &places {
-            claude.insert(pl.id.clone(), claude_info(&pl.claude_dir));
-            codex.insert(pl.id.clone(), codex_info(&pl.codex_dir));
-        }
+        let codex = places.iter().map(|pl| (pl.id.clone(), codex_info(&pl.codex_dir))).collect();
+        // All at once: Claude Code may have to be asked how it is signed in (signin.rs).
+        let dirs: BTreeSet<&PathBuf> = places.iter().map(|pl| &pl.claude_dir).collect();
+        let read: HashMap<&PathBuf, ToolInfo> = std::thread::scope(|s| {
+            let jobs: Vec<_> = dirs.into_iter().map(|d| (d, s.spawn(|| claude_info(d)))).collect();
+            jobs.into_iter().map(|(d, j)| (d, j.join().unwrap_or_default())).collect()
+        });
+        let claude = places.iter().map(|pl| (pl.id.clone(), read.get(&pl.claude_dir).cloned().unwrap_or_default())).collect();
         let mut l = lock(&self.local);
         l.claude = claude;
         l.codex = codex;
@@ -397,6 +414,7 @@ pub fn state_for(app: &AppHandle) -> AppState {
     let mut s = core.state();
     let notifier = app.try_state::<crate::notify::Notifier>();
     s.widget = crate::ui::widget_visible(app);
+    (s.updates, s.update, s.update_checked) = crate::update::state(app);
     s.notify = notifier.as_ref().is_some_and(|n| n.enabled());
     s.weekly = notifier.as_ref().is_some_and(|n| n.weekly_enabled());
     s.notify_agents = notifier.as_ref().is_some_and(|n| n.agents_enabled());

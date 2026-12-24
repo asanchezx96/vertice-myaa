@@ -860,6 +860,9 @@ impl Folders {
     }
 
     fn launch(&self, target: &Path, args: &[String]) -> Result<()> {
+        if crate::diag::code_cmd().is_none() {
+            crate::bail!("{}", tr("VS Code is not installed: Home says how to get it", "No está instalado VS Code: en Inicio se dice cómo obtenerlo"));
+        }
         self.command(target, args)?.spawn().map_err(|e| format!("{}: {e}", tr("Could not open VS Code", "No se pudo abrir VS Code")))?;
         Ok(())
     }

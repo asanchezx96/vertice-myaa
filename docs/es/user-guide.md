@@ -212,6 +212,7 @@ El menú lateral recuerda la última sección abierta. El panel está pensado pa
 ### Inicio
 
 - **Una tarjeta por herramienta**: límites de **cada cuenta** y su reinicio, tokens y costo estimado de hoy y de 7 días, y la gráfica de 14 días.
+- **Guía de inicio**, mientras falte algo: qué instalar, conectar una cuenta, agregar un proyecto y empezar a trabajar (ver [Primeros pasos](getting-started.md#conectar-tu-primera-cuenta)).
 - **Proyección**: bajo un límite sale «Al ritmo actual alcanzarás el 100 % en …» cuando, al ritmo medio desde que empezó ese periodo, se llegaría al 100 % antes del reinicio.
 
 ### Actividad
@@ -244,6 +245,7 @@ Tus cuentas (la de tu VS Code normal y las que crees), quién está conectado en
 - **Topes**: cuántas veces llegó al 100 % (5 h o semanal) en 30 días, cuánto tiempo quedó parada, y el pico semanal de las últimas 4 semanas.
   - 3 topes o más → «tu plan se queda corto».
   - Sin topes y 3 semanas por debajo del 50 % → «un plan inferior podría bastar».
+- **Clave de API** o **Proveedor de nube** en lugar de los límites, cuando esa cuenta no usa un plan (ver [Usar una clave de API](#usar-una-clave-de-api)).
 - **Sesión sin renovar**: si el archivo de sesión no cambia desde hace 30 días o más (solo se mira su fecha), avisa de que puede pedir entrar de nuevo.
 
 ### Proyectos
@@ -275,6 +277,7 @@ Entre las conversaciones de Claude Code y Codex activas en las últimas seis hor
 - Menú del Explorador, accesos del menú Inicio, atajos de teclado.
 - Copia en la nube.
 - **Comprobación del sistema** («Comprobar ahora»): VS Code, Claude Code y Codex instalados, PowerShell, la instalación de Vértice y su extensión de VS Code (con botón **Instalar** / **Actualizar**), carpeta de datos, historiales, Antigravity, sesión de cada cuenta, inicio con Windows, menú del Explorador, atajos y antigüedad de la tabla de precios, con cómo arreglar lo que falle.
+- **Versión**: cuál tienes, un botón para buscar una nueva y si Vértice te avisa de ellas.
 - **Mostrar detalles técnicos**, registro y carpeta de datos.
 
 ## Gestionar cuentas
@@ -293,6 +296,16 @@ Para cada herramienta de una cuenta nueva eliges **Sesión independiente** o **C
 1. **+ Nueva cuenta** → nombre y qué herramientas tienen sesión propia.
 2. **Conectar ↗** → se abre una ventana vacía de VS Code con esa cuenta. Entra una vez en Claude Code (y en Codex si es propia) con su inicio de sesión normal.
 3. Listo: Claude Code y Codex guardan y renuevan esa sesión en su carpeta. No hay que volver a iniciarla.
+
+### Usar una clave de API
+
+Con una clave de API se cobra cada uso y no hay límites de 5 horas ni semanales. Vértice muestra **Clave de API** en esa cuenta y lo que ha costado en los últimos 30 días a precios de API, que es una estimación: lo real está en la consola de tu proveedor.
+
+- **Claude Code**: pulsa **Tengo una clave de API** en la cuenta, abre su archivo de ajustes, escribe la clave entre las comillas y pulsa **Actualizar**. La clave queda en el `settings.json` de esa cuenta, de donde la toma Claude Code.
+- **Codex**: pulsa **Conectar ↗** y elige **Use API Key** en el panel de Codex de esa ventana.
+- **Amazon Bedrock, Google Vertex AI o Microsoft Foundry**: configúralos en Claude Code como siempre. La cuenta muestra **Proveedor de nube**.
+
+**Si pagas un plan y además tienes una clave**, Claude Code usa la clave. Si está en las variables de Windows (`ANTHROPIC_API_KEY`), lo hace en todas las cuentas. Vértice te lo advierte en Cuentas, en Alertas y en la Comprobación del sistema. Para usar tu plan, quita esa variable y vuelve a abrir Vértice.
 
 ### Quitar una cuenta
 

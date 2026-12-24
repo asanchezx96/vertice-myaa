@@ -5,9 +5,8 @@
 //! the user types in a terminal is kept nowhere with its hour. All of it is read here, so it can
 //! be answered in any mode, and passwords are left out before it goes to the agent.
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -19,7 +18,6 @@ use serde_json::Value;
 use crate::activity::{self, local};
 use crate::agents::{self, between, one_line, AgentTool};
 use crate::chat::ChatArea;
-use crate::cli::hidden;
 use crate::context::{group_of, project_of};
 use crate::engine::lock;
 use crate::folders::{folder_name, within, Project};
@@ -297,27 +295,7 @@ fn ports(ask: &Ask, all: &HashMap<u32, Process>, known: &Known) -> (String, Vec<
 
 /// What a program says, if it ends well and in time.
 fn output(cmd: &mut Command, time: Duration) -> Option<String> {
-    let mut child = hidden(cmd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-    let mut out = child.stdout.take()?;
-    let reading = std::thread::spawn(move || {
-        let mut s = Vec::new();
-        out.read_to_end(&mut s).map(|_| s)
-    });
-    let begun = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let s = reading.join().ok()?.ok()?;
-                return status.success().then(|| String::from_utf8_lossy(&s).into_owned());
-            }
-            Ok(None) if begun.elapsed() < time => std::thread::sleep(Duration::from_millis(30)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
+    crate::util::output(cmd, time).and_then(|(ok, s)| ok.then_some(s))
 }
 
 /// What is asked of `docker ps` of each one, with tabs in between.

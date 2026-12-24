@@ -4,7 +4,7 @@ import { durTxt, esc, lastDays, pct } from '../../lib/format';
 import { locale, t } from '../../lib/i18n';
 import { aggCost, fmtUsd, type Cost } from '../../lib/pricing';
 import { pickerHtml, type PickOption } from '../../lib/picker';
-import { $, NAMES, data, needsLogin, ownerOf, stale, ui, usdHtml } from '../state';
+import { $, NAMES, data, needsLogin, ownerOf, paysPerUse, stale, ui, usdHtml } from '../state';
 import { isWeekly } from './summary';
 
 type SignInTool = 'claude' | 'codex';
@@ -72,6 +72,26 @@ function planLine(acc: Account, tool: SignInTool): string {
   return `<div class="pline">${parts.map((p) => `<span>${p}</span>`).join('')}${verdict ? `<span class="verdict">${verdict}</span>` : ''}</div>`;
 }
 
+/** With an API key or a cloud provider: no limits and no plan, only what it has spent. */
+export function perUse(acc: Account, tool: SignInTool): string {
+  const a = t.accounts;
+  const info = acc[tool];
+  const cost = usdHtml(costs.get(`${acc.id}|${tool}`) ?? { usd: 0, unpriced: 0 });
+  const note = info.signIn === 'key' ? a.keyNote : info.signIn === 'cloud' ? a.cloudNote : a.otherNote;
+  const cloud = info.signIn === 'cloud';
+  const key = tool === 'claude' && info.signIn === 'key' ? data.S?.windowsKey : null;
+  const file = tool === 'claude' && info.signIn === 'key' && !key;
+  const inWindows = key ? a.keyInWindows(esc(key)) : '';
+  const howTo = cloud ? '' : inWindows || a.keyInFile;
+  const unused = info.planUnused
+    ? `<div class="callout warn-box compact-callout"><span>⚠</span><span>${esc(a.planUnused(info.plan, cloud))} ${howTo}</span></div>`
+    : '';
+  return `${unused}<div class="tb-limits"><span class="subtle">${note}${info.planUnused || !inWindows ? '' : ` ${inWindows}`}</span></div>
+      <div class="pline"><span>${cost} ${a.last30}</span>${key ? `<span><button class="linkbtn" data-fix="windows-vars">${a.openVars}</button></span>` : ''}${
+        file ? `<span><button class="linkbtn" data-a-key-file="${esc(acc.id)}">${a.openKeyFile}</button></span>` : ''
+      }</div>`;
+}
+
 /** Options of the per-tool sign-in picker (also used by the "New account" dialog). */
 export const signInOptions = (normalName: string): PickOption[] => [
   { v: 'own', label: t.accounts.ownSignIn, hint: t.accounts.ownSignInHint },
@@ -88,14 +108,16 @@ function toolAccountCard(acc: Account, tool: SignInTool, normalName: string): st
   const statusPill = !info.own
     ? `<span class="pill neutral">${esc(a.sharesSignIn(normalName))}</span>`
     : info.signedIn
-      ? `<span class="pill ok">${a.connected}</span>`
+      ? `<span class="pill ok">${info.signIn === 'key' ? t.common.apiKey : info.signIn === 'cloud' ? t.common.cloud : a.connected}</span>`
       : `<span class="pill bad">${t.common.notConnected}</span>`;
 
-  const loginBtn = info.own
-    ? needs
-      ? `<button class="btn small primary" data-a-login="${id}" title="${esc(a.loginTitle)}">${a.connect}</button>`
-      : `<button class="btn small" data-a-login="${id}" title="${esc(a.renewTitle)}">${a.renew}</button>`
-    : '';
+  const loginBtn =
+    // A key of Claude Code is changed in its file or in Windows; the one of Codex, in its panel.
+    info.own && (tool === 'codex' || !paysPerUse(info))
+      ? needs
+        ? `<button class="btn small primary" data-a-login="${id}" title="${esc(a.loginTitle)}">${a.connect}</button>`
+        : `<button class="btn small" data-a-login="${id}" title="${esc(a.renewTitle)}">${a.renew}</button>`
+      : '';
 
   const modePicker = acc.normal
     ? ''
@@ -110,7 +132,10 @@ function toolAccountCard(acc: Account, tool: SignInTool, normalName: string): st
   if (!info.own) {
     body = `<div class="tb-meta">${esc(a.sharesSignIn(normalName))}</div>`;
   } else if (!info.signedIn) {
-    body = `<div class="tb-meta">${a.pressConnect(NAMES[tool])}</div>`;
+    body = `<div class="tb-meta">${a.pressConnect(NAMES[tool])}</div>
+      <div class="tb-limits">${tool === 'claude' ? `<button class="linkbtn" data-a-key="${id}">${a.useKey}</button>` : `<span class="subtle">${a.useKeyCodex}</span>`}</div>`;
+  } else if (info.signIn !== 'plan') {
+    body = perUse(acc, tool);
   } else {
     const staleAuth =
       info.authAgeDays != null && info.authAgeDays >= (data.S?.staleDays ?? 30)

@@ -31,6 +31,9 @@ export const es: Messages = {
     notConnected: 'Sin conectar',
     noReadingsYet: 'Sin lecturas aún',
     highUsage: 'Uso alto',
+    apiKey: 'Clave de API',
+    cloud: 'Proveedor de nube',
+    payPerUse: 'Pago por uso',
     codexReview: 'Revisión automática de Codex',
     addProject: 'Agregar proyecto',
     projectAdded: 'Proyecto agregado',
@@ -201,6 +204,7 @@ export const es: Messages = {
     used: 'usado',
     resets: (when: string) => `Se renueva ${when}`,
     notSignedIn: 'Sesión no conectada. Puedes configurarla en <button class="linkbtn" data-view="accounts">Cuentas</button>.',
+    noPlanLimits: 'Sin límites de 5 h ni semanales: se cobra cada uso.',
     noRecentReadings: 'Sin lecturas recientes. Los límites aparecerán en cuanto utilices esta herramienta.',
     showMore: (n: number) => `Ver ${n} más`,
     noActiveSignIn: 'Sin sesión activa',
@@ -209,16 +213,18 @@ export const es: Messages = {
     sevenDays: '7 días',
     start: {
       title: 'Guía de inicio',
-      done: (n: number) => `${n} de 3 completados`,
       hide: 'Ocultar',
+      programs: 'Instala lo necesario',
+      checkAgain: 'Comprobar otra vez',
       connect: 'Conecta una cuenta',
-      connectText: 'Inicia sesión una vez en Claude Code o Codex desde VS Code.',
+      connectText: 'Inicia sesión una vez en Claude Code o Codex desde VS Code. También sirve una clave de API.',
       goAccounts: 'Ir a Cuentas',
       add: 'Agrega un proyecto',
       addText: 'Elige una carpeta y asigna con qué cuenta debe abrirse.',
       goProjects: 'Ir a Proyectos',
       work: 'Empieza a trabajar',
-      workText: 'Abre tu proyecto con la IA: aquí verás tu consumo y límites al instante.',
+      workText: 'Abre tu proyecto y pídele algo a la IA: aquí verás tu consumo y tus límites.',
+      openProject: 'Abrir un proyecto',
     },
     kpi: {
       today: 'Actividad de hoy',
@@ -293,6 +299,23 @@ export const es: Messages = {
     neverBlocked: 'sin bloqueos por límite en 30 días',
     peaksTitle: 'Pico semanal más alto de las últimas semanas',
     peaks: 'picos semanales',
+    keyNote: 'Con una clave de API no hay límites de 5 h ni semanales: tu proveedor cobra cada uso.',
+    cloudNote: 'Claude Code pasa por tu proveedor de nube, que cobra cada uso.',
+    otherNote: 'Conectada sin un plan con límites.',
+    last30: 'últimos 30 días, a precios de API',
+    planUnused: (plan: string, cloud: boolean) =>
+      `No se está usando ${plan ? `el plan ${plan}` : 'el plan'} de esta cuenta, sino ${cloud ? 'tu proveedor de nube' : 'una clave de API'}, que se cobra aparte.`,
+    keyInWindows: (name: string) =>
+      `La clave está en la variable de Windows <code>${name}</code>, que gana en todas las cuentas. Para usar tu plan, quítala y vuelve a abrir Vértice.`,
+    keyInFile: 'Para usar tu plan, quita la clave del archivo de ajustes de esta cuenta.',
+    openVars: 'Abrir las variables de Windows',
+    openKeyFile: 'Abrir el archivo de ajustes',
+    useKey: 'Tengo una clave de API',
+    useKeyCodex: 'Si tienes una clave de API, elige <b>Use API Key</b> en el panel de Codex de esa ventana.',
+    keyTitle: (name: string) => `Clave de API para «${name}»`,
+    keySteps: `<ol class="dsteps"><li>Abre el archivo de ajustes de esta cuenta.</li><li>Escribe tu clave entre las comillas y guarda. Si el archivo ya tenía otras cosas, agrega esta parte:<pre class="logbox">"env": {\n  "ANTHROPIC_API_KEY": "tu clave"\n}</pre></li><li>Pulsa <b>Actualizar</b> aquí.</li></ol>`,
+    keyPrivacy:
+      'Claude Code toma la clave de ese archivo. Vértice solo mira si hay una: no la copia, no la muestra ni la pone en la copia de seguridad.',
     tipShort: 'Sugerencia: tu plan actual se queda corto para tu ritmo habitual; considera subir de nivel para evitar pausas.',
     tipLower: 'Sugerencia: tu uso se ha mantenido por debajo del 50 % semanal; un plan inferior podría ser suficiente.',
     sharesSignIn: (name: string) => `Comparte la sesión de «${name}»`,
@@ -395,6 +418,9 @@ export const es: Messages = {
     install: 'Instalar',
     update: 'Actualizar',
     installing: 'Instalando…',
+    get: 'Obtener',
+    openVars: 'Abrir las variables',
+    getting: 'Instálalo en la ventana que se abre y vuelve a comprobar aquí.',
     extensionInstalled: 'Extensión de Vértice instalada en VS Code',
     subscription: (tool: string) => `Suscripción de ${tool}`,
     planHelp: 'Indica el costo mensual de tu plan para compararlo con el valor estimado de tu uso en los últimos 30 días.',
@@ -442,6 +468,18 @@ export const es: Messages = {
     chooseFolder: 'Elegir carpeta…',
     nothingSelected: 'No se seleccionó ningún elemento',
     projectsAdded: (n: number) => (n === 1 ? 'Proyecto agregado' : `${n} proyectos agregados`),
+  },
+
+  update: {
+    available: (v: string) => `Vértice ${v} está disponible`,
+    have: (v: string) => `Tienes la ${v}. Se conservan tus cuentas, proyectos y notas.`,
+    see: 'Ver qué trae',
+    later: 'Más tarde',
+    version: (v: string) => `<b>Versión ${v}</b>`,
+    latest: 'No hay ninguna más nueva.',
+    newer: (v: string) => `Está disponible la ${v}.`,
+    look: 'Buscar una nueva',
+    looking: 'Buscando…',
   },
 
   widget: {
@@ -829,6 +867,8 @@ export const es: Messages = {
       '<b>Buscador rápido de proyectos</b><span class="muted">Escribe parte del nombre y pulsa Enter para abrirlo con su cuenta.</span>',
     quickHotkey:
       '<b>Nota rápida</b><span class="muted">Anota, pide un recordatorio o pregunta sin salir de lo que haces. El resultado llega con un aviso.</span>',
+    updates:
+      '<b>Avisarme de versiones nuevas</b><span class="muted">Una vez al día mira la página pública de Vértice en GitHub. No envía nada tuyo.</span>',
     advanced: 'Diagnóstico y opciones avanzadas',
     check:
       '<b>Comprobación del sistema</b><span class="muted">Verifica que VS Code, tus cuentas y el historial estén configurados correctamente.</span>',
@@ -838,7 +878,8 @@ export const es: Messages = {
     viewLog: 'Ver registro',
     dataDir: 'Abrir carpeta de datos',
     privacyTitle: 'Privacidad y origen de datos',
-    privacy1: 'Vértice <b>no lee, copia ni almacena contraseñas</b>, y no envía datos a servidores de Anthropic, OpenAI ni Google.',
+    privacy1:
+      'Vértice <b>no pide, copia ni guarda contraseñas ni claves</b>, y no envía datos a servidores de Anthropic, OpenAI ni Google.',
     privacy2: 'Toda la información se obtiene localmente de los archivos que Claude Code, Codex y Antigravity generan en tu equipo.',
     privacy3:
       '<b>Claude:</b> <code>~/.claude/projects</code> y <code>.claude.json</code>. <b>Codex:</b> <code>~/.codex/sessions</code>. <b>Gemini:</b> base local de Antigravity (valores aproximados) y cuota en vivo cuando Antigravity está abierto.',

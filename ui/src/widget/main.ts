@@ -122,7 +122,7 @@ function toolHtml(S: AppState, tool: Tool): string {
       : `<div class="lim">${
           rows.length
             ? rows.map((r) => limit(r, color, P.limits === 'bars')).join('')
-            : `<span class="empty">${act ? t.common.noReadingsYet : t.common.notConnected}</span>`
+            : `<span class="empty">${!act ? t.common.notConnected : act.signIn === 'key' || act.signIn === 'cloud' ? t.common.payPerUse : t.common.noReadingsYet}</span>`
         }</div>`;
   const chart = P.chart ? `<div class="spark">${spark(vals, color)}</div>` : '';
 

@@ -186,3 +186,31 @@ pub fn str_at<'a>(v: &'a Value, path: &[&str]) -> Option<&'a str> {
     }
     cur.as_str()
 }
+
+/// Runs a program with no window and returns whether it ended well and what it said; None if it
+/// could not start or did not end in time.
+pub fn output(cmd: &mut std::process::Command, time: std::time::Duration) -> Option<(bool, String)> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut child = crate::cli::hidden(cmd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let reading = std::thread::spawn(move || {
+        let mut s = Vec::new();
+        out.read_to_end(&mut s).map(|_| s)
+    });
+    let begun = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let s = reading.join().ok()?.ok()?;
+                return Some((status.success(), String::from_utf8_lossy(&s).into_owned()));
+            }
+            Ok(None) if begun.elapsed() < time => std::thread::sleep(std::time::Duration::from_millis(30)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}

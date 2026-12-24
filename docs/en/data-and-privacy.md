@@ -4,11 +4,12 @@
 
 ## Privacy: what it does and does not do
 
-**It never asks for, copies or stores passwords or sign-ins.** From the sign-in file of Codex (`auth.json`) it only takes the email and the plan, to show them; the one of Claude is never opened.
+**It never asks for, copies or stores passwords, keys or sign-ins.** From the sign-in file of Codex (`auth.json`) it only takes the email, the plan and whether there is an API key, to show them; the one of Claude is never opened.
 
 - Each account signs in **inside Claude Code or Codex**, with their own flow, and the tool keeps the sign-in.
 - Vértice only **reads** what those tools write to show themselves: who is signed in, the limits and the usage history.
-- **It calls no server** of Anthropic, OpenAI or Google. The only HTTP request goes to Antigravity, on your own computer.
+- **It calls no server** of Anthropic, OpenAI or Google. It only makes two requests of its own: to Antigravity, on your own computer, and to GitHub, for new versions.
+- **New versions**: once a day it asks GitHub which is the latest version of Vértice (`api.github.com/repos/asanchezx96/vertice-myaa/releases/latest`). It sends nothing about you, your accounts or your projects; GitHub sees your IP address, as when you open any of its pages. It downloads and installs nothing. It is turned off in **Settings › System and privacy**.
 - The **chat** runs Claude Code, Codex or Antigravity as they are installed, with the sign-in they already have: it is the tool that sends your message, and what it reads from your projects, to its provider, just as when you use it in a terminal. It only runs when you send a message and at the time of what you have planned.
 - **Each message goes with what is needed to understand it**: the last messages, the answer you have pinned to the top, the names and folders of your projects, the list of your notes and the text of the ones that have to do with it, and what the computer is like (processor, memory and graphics card). If you name a project, also the list of its files and its latest commits; if you ask about the agents, what they are doing in all your projects; if you ask what was left halfway, the git status of each one; if you ask what you did, your commits of those days and what you asked the agents for, in short; and if you ask about the computer (a port, Docker, who used a program), the programs that have ports open with their folder and command, the containers and the commands of your agents that used it, of all your projects. Your agenda goes too: the reminders and the planned tasks. **All of that reaches the provider of the agent you chose**; in the notes, in what you asked the agents for and in the commands, values that look like passwords or keys are masked first, though one written in an unusual way may not be recognized. With a company or group chosen at the top, only its projects, its notes and the ones loose in the main folder go, except what you ask about the computer. Without a folder of notes chosen, none are sent. Opening or editing a note in the window sends nothing.
 - **What the agent can do from the chat is up to you**, with the mode, and that does not depend on the model obeying but on the permissions of each tool:
@@ -25,6 +26,7 @@
 - For the **alerts about agents**, Vértice reads in the background the end of the recent conversations of Claude Code and Codex: it only looks at whether the turn ended or waits for something, stores and sends nothing, and is turned off in **Settings**.
 - For the **alerts about projects** it uses `git` in the folders you added, without changing anything. If you have just pushed something to GitHub and its program `gh` is installed, it asks it about the checks of that commit: it is `gh` that connects, with the sign-in it already has, and Vértice does not see it. It is turned off in **Settings** too.
 - To know whether a Claude account is signed in, it only checks that `.credentials.json` exists; **it never opens it**.
+- **API keys**: Vértice only looks at whether there is one, in the Windows variables, in the account's `settings.json` or in Codex's `auth.json`. It does not keep it, show it or put it in the backup. If something points to a key, or there is no plan, it asks Claude Code itself how it is signed in (`claude auth status`). **I have an API key** opens the `settings.json` of that account in Notepad: you write the key there and Claude Code takes it from that file.
 - The cloud backup **contains no sign-ins**.
 - The **Agents** section shows the **content of the conversations** (what was asked, the answers, the commands and their output, the images). It reads it from the histories on the computer **only while that section is open** (besides the alerts and what you ask in the chat, explained above), keeps it in memory to draw it and drops it when closed: **it is not stored, not sent anywhere and not part of the cloud backup**. It opens no credentials and does not connect to the tools: it reads the same files the usage already comes from.
 
@@ -99,6 +101,7 @@ Data folder: `%APPDATA%\com.faro.ai-tokens\`
 | `chat-usage.json` | Tokens spent in the chat, by day and model. It cannot be rebuilt: if you delete it, that total starts from zero. |
 | `widget.json` | Widget position and state. |
 | `alerts.json` | Which alerts are on, and which were already shown. |
+| `updates.json` | When it last looked for a new version, which one there is and whether that is turned off. |
 | `backup.json` | Cloud backup folder and whether it is automatic. |
 | `limit-hits.json` | Times each limit reached 100% and the weekly peak (90 days). |
 | `recent.json` | Last projects opened (tray menu). |

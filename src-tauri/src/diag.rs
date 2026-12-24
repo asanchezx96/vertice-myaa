@@ -5,9 +5,13 @@ use std::sync::{Arc, Mutex};
 
 use tauri::{AppHandle, Manager};
 
+use crate::cli::ChatAgent;
 use crate::engine::{lock, Core, STALE_DAYS};
+use crate::folders::in_path;
 use crate::i18n::{es, tr};
 use crate::paths;
+use crate::signin::SignIn;
+use crate::util::Result;
 
 /// Hotkeys that could not be registered at start (another program owns them).
 pub static HOTKEY_ERRORS: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -31,18 +35,13 @@ pub struct DiagItem {
     pub name: String,
     pub detail: String,
     pub fix: String,
-    /// A fix the page offers as a button: "extension-install", "extension-update", or "" for none.
+    /// A fix the page offers as a button: "extension-install", "extension-update", "get-vscode",
+    /// "get-claude", "get-codex", "windows-vars", or "" for none.
     pub action: String,
 }
 
 fn item(level: Level, name: &str, detail: impl Into<String>, fix: &str) -> DiagItem {
     DiagItem { level, name: name.into(), detail: detail.into(), fix: fix.into(), action: String::new() }
-}
-
-/// First file called `name` in a folder of the PATH.
-fn in_path(names: &[&str]) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path).flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
 }
 
 /// Newest VS Code extension whose folder starts with `prefix` (e.g. "anthropic.claude-code-").
@@ -88,46 +87,92 @@ fn writable(dir: &Path) -> bool {
     ok
 }
 
+/// VS Code's command, as open.ps1 looks for it: in the PATH, or where its installers leave it (just
+/// installed, it is not in the PATH of this process yet).
+pub fn code_cmd() -> Option<PathBuf> {
+    let at = |var: &str, sub: &str| std::env::var_os(var).map(|d| PathBuf::from(d).join(sub)).filter(|p| p.is_file());
+    in_path(&["code.cmd"]).or_else(|| at("LOCALAPPDATA", r"Programs\Microsoft VS Code\bin\code.cmd")).or_else(|| at("ProgramFiles", r"Microsoft VS Code\bin\code.cmd"))
+}
+
+/// VS Code and the tools: the VS Code extension or the command line. One tool is enough.
+fn program_items(code: Option<&Path>) -> Vec<DiagItem> {
+    let mut out = vec![match code {
+        Some(p) => item(Level::Ok, "VS Code", p.display().to_string(), ""),
+        None => with(
+            item(
+                Level::Error,
+                "VS Code",
+                tr("Not found", "No está instalado"),
+                tr(
+                    "Vértice opens your projects in it. Download it and install it with the options it brings.",
+                    "Vértice abre en él tus proyectos. Descárgalo e instálalo con las opciones que trae.",
+                ),
+            ),
+            "get-vscode",
+        ),
+    }];
+    let tools =
+        [("Claude Code", "anthropic.claude-code-", ChatAgent::Claude, "get-claude"), ("Codex", "openai.chatgpt-", ChatAgent::Codex, "get-codex")].map(|(name, ext, agent, get)| {
+            (
+                name,
+                get,
+                extension(ext)
+                    .map(|v| format!("{} {v}", tr("VS Code extension", "Extensión de VS Code")))
+                    .or_else(|| agent.exe().map(|p| format!("{}: {}", tr("Command line", "Línea de comandos"), p.display()))),
+            )
+        });
+    let none = tools.iter().all(|t| t.2.is_none());
+    for (name, get, found) in tools {
+        out.push(match found {
+            Some(how) => item(Level::Ok, name, how, ""),
+            None if none => with(
+                item(Level::Error, name, tr("Not found", "No está instalado"), tr("Install Claude Code or Codex: one is enough.", "Instala Claude Code o Codex: con uno basta.")),
+                get,
+            ),
+            None => with(item(Level::Info, name, tr("Not installed", "No está instalado"), tr("Only needed if you want to use it.", "Solo hace falta si quieres usarlo.")), get),
+        });
+    }
+    out
+}
+
+fn with(mut it: DiagItem, action: &str) -> DiagItem {
+    it.action = action.into();
+    it
+}
+
+/// What the start guide looks at: the programs and, with VS Code, the Vértice extension in it
+/// (missing if VS Code was installed after Vértice).
+pub fn programs() -> Vec<DiagItem> {
+    let code = code_cmd();
+    let mut out = program_items(code.as_deref());
+    if code.is_some() {
+        out.push(extension_item());
+    }
+    out
+}
+
+/// Where a program is got from. The tools, from inside VS Code if it is there: its page of the
+/// extension, with the button to install it.
+pub fn get(id: &str) -> Result<()> {
+    let (web, extension) = match id {
+        "vscode" => ("https://code.visualstudio.com/download", ""),
+        "claude" => ("https://code.claude.com/docs/en/setup", "vscode:extension/anthropic.claude-code"),
+        "codex" => ("https://developers.openai.com/codex/ide", "vscode:extension/openai.chatgpt"),
+        _ => crate::bail!("{}", tr("Unknown program", "Programa desconocido")),
+    };
+    if extension.is_empty() || code_cmd().is_none() {
+        return crate::chat::open_link(web);
+    }
+    crate::cli::hidden(std::process::Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", extension])).spawn()?;
+    Ok(())
+}
+
 pub fn run(app: &AppHandle) -> Vec<DiagItem> {
     let core: Arc<Core> = app.state::<Arc<Core>>().inner().clone();
     let mut out = Vec::new();
 
-    // VS Code, as open.ps1 looks for it.
-    let code = in_path(&["code.cmd"]).or_else(|| {
-        let p = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(r"Programs\Microsoft VS Code\bin\code.cmd");
-        p.is_file().then_some(p)
-    });
-    out.push(match &code {
-        Some(p) => item(Level::Ok, "VS Code", p.display().to_string(), ""),
-        None => item(
-            Level::Error,
-            "VS Code",
-            tr("code.cmd not found", "No encontré code.cmd"),
-            tr(
-                "Install VS Code (with the \"Add to PATH\" option) or reinstall it for the current user.",
-                "Instala VS Code (con la opción «Agregar a PATH») o reinstálalo para el usuario actual.",
-            ),
-        ),
-    });
-
-    // The tools: the VS Code extension or the command line.
-    for (name, ext, bins, needed) in
-        [("Claude Code", "anthropic.claude-code-", ["claude.exe", "claude.cmd"], true), ("Codex", "openai.chatgpt-", ["codex.exe", "codex.cmd"], false)]
-    {
-        let e = extension(ext);
-        let b = in_path(&bins);
-        out.push(match (e, b) {
-            (Some(v), _) => item(Level::Ok, name, format!("{} {v}", tr("VS Code extension", "Extensión de VS Code")), ""),
-            (None, Some(p)) => item(Level::Ok, name, format!("{}: {}", tr("Command line", "Línea de comandos"), p.display()), ""),
-            (None, None) if needed => item(
-                Level::Error,
-                name,
-                tr("Neither the extension nor the command was found", "No encontré la extensión ni el comando"),
-                tr("Install the Claude Code extension in VS Code.", "Instala la extensión de Claude Code en VS Code."),
-            ),
-            (None, None) => item(Level::Info, name, tr("Not installed", "No está instalado"), tr("Only needed if you use Codex.", "Solo hace falta si usas Codex.")),
-        });
-    }
+    let code = code_cmd();
+    out.extend(program_items(code.as_deref()));
 
     let ps = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
     out.push(if ps.is_file() {
@@ -215,8 +260,9 @@ pub fn run(app: &AppHandle) -> Vec<DiagItem> {
         for pl in &places {
             for (tool, own, info) in [("Claude", pl.own_claude, local.claude.get(&pl.id)), ("Codex", pl.own_codex, local.codex.get(&pl.id))] {
                 let Some(i) = info.filter(|_| own) else { continue };
-                // The normal account without Codex is fine: many never use it.
-                if tool == "Codex" && pl.id.is_empty() && !i.signed_in {
+                // The normal account with only one of the two is fine: many never use the other.
+                let other = if tool == "Codex" { local.claude.get(&pl.id) } else { local.codex.get(&pl.id) };
+                if pl.id.is_empty() && !i.signed_in && (tool == "Codex" || other.is_some_and(|o| o.signed_in)) {
                     continue;
                 }
                 let name = if es() { format!("Sesión de {tool} · {}", pl.name) } else { format!("{tool} sign-in · {}", pl.name) };
@@ -227,7 +273,50 @@ pub fn run(app: &AppHandle) -> Vec<DiagItem> {
                         tr("Not signed in", "Sin sesión"),
                         tr("In Accounts, press \"Connect\" and sign in once in that window.", "En Cuentas, pulsa «Conectar» y entra una vez en esa ventana."),
                     )
-                } else if let Some(d) = i.auth_age_days.filter(|&d| d >= STALE_DAYS) {
+                } else if i.plan_unused && i.sign_in == SignIn::Cloud {
+                    item(
+                        Level::Warn,
+                        &name,
+                        if es() {
+                            format!("Hay un plan ({}), pero se usa tu proveedor de nube, que se cobra aparte", i.plan)
+                        } else {
+                            format!("There is a plan ({}), but your cloud provider is used, which is charged apart", i.plan)
+                        },
+                        tr(
+                            "If you want to use your plan, remove CLAUDE_CODE_USE_… from the Windows variables or from the settings.json of that account.",
+                            "Si quieres usar tu plan, quita CLAUDE_CODE_USE_… de las variables de Windows o del settings.json de esa cuenta.",
+                        ),
+                    )
+                } else if i.plan_unused {
+                    let why = if es() {
+                        format!("Hay un plan ({}), pero se usa una clave de API, que se cobra aparte", i.plan)
+                    } else {
+                        format!("There is a plan ({}), but an API key is used, which is charged apart", i.plan)
+                    };
+                    match crate::signin::windows_key() {
+                        Some(var) => with(
+                            item(
+                                Level::Warn,
+                                &name,
+                                format!("{why}: {var}"),
+                                tr(
+                                    "The key is in the Windows variables and wins in every account. If you want to use your plan, remove it from there and open Vértice again.",
+                                    "La clave está en las variables de Windows y gana en todas las cuentas. Si quieres usar tu plan, quítala de ahí y vuelve a abrir Vértice.",
+                                ),
+                            ),
+                            "windows-vars",
+                        ),
+                        None => item(
+                            Level::Warn,
+                            &name,
+                            why,
+                            tr(
+                                "If you want to use your plan, remove the key from the settings.json of that account.",
+                                "Si quieres usar tu plan, quita la clave del settings.json de esa cuenta.",
+                            ),
+                        ),
+                    }
+                } else if let Some(d) = i.auth_age_days.filter(|&d| d >= STALE_DAYS && i.sign_in == SignIn::Plan) {
                     item(
                         Level::Warn,
                         &name,
@@ -238,7 +327,17 @@ pub fn run(app: &AppHandle) -> Vec<DiagItem> {
                         ),
                     )
                 } else {
-                    item(Level::Ok, &name, if i.email.is_empty() { tr("Signed in", "Iniciada").to_string() } else { i.email.clone() }, "")
+                    item(
+                        Level::Ok,
+                        &name,
+                        match i.sign_in {
+                            SignIn::Key => tr("API key: each use is charged", "Clave de API: se cobra cada uso").to_string(),
+                            SignIn::Cloud => tr("Through a cloud provider", "A través de un proveedor de nube").to_string(),
+                            _ if i.email.is_empty() => tr("Signed in", "Iniciada").to_string(),
+                            _ => i.email.clone(),
+                        },
+                        "",
+                    )
                 });
             }
         }

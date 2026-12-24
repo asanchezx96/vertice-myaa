@@ -123,6 +123,8 @@
         </div>
       </header>
 
+      <div id="update" class="update" hidden></div>
+
       <main>
         <!-- ==================== HOME ==================== -->
         <section data-view="summary" class="view on">
@@ -457,6 +459,18 @@
 
           <div class="subpane" data-subpane="settings:system">
             <div class="settings-grid scroll-y">
+              <div class="panel settings">
+                <h2 class="sh">Vértice</h2>
+                <div class="row">
+                  <span id="version"></span>
+                  <span class="rowbtns"><button class="btn small" id="updateLook" data-i18n="update.look"></button></span>
+                </div>
+                <label class="row">
+                  <span data-i18n="page.updates"></span>
+                  <input type="checkbox" class="sw" id="updates" />
+                </label>
+              </div>
+
               <div class="panel settings">
                 <h2 class="sh" data-i18n="page.advanced"></h2>
                 <div class="row">

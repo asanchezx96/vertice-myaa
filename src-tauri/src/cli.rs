@@ -123,11 +123,15 @@ impl ChatAgent {
 
     /// The tool's program: the command line if there is one, otherwise the one its VS Code
     /// extension carries.
-    fn exe(self) -> Option<PathBuf> {
+    pub fn exe(self) -> Option<PathBuf> {
+        let home = paths::get().claude_dir.parent();
         match self {
-            ChatAgent::Claude => in_path(&["claude.exe", "claude.cmd"]).or_else(|| in_extension("anthropic.claude-code-", r"resources\native-binary\claude.exe")),
+            // Its installer puts it in the PATH, which this process may have read before.
+            ChatAgent::Claude => in_path(&["claude.exe", "claude.cmd"])
+                .or_else(|| home.map(|h| h.join(r".local\bin\claude.exe")).filter(|p| p.is_file()))
+                .or_else(|| in_extension("anthropic.claude-code-", r"resources\native-binary\claude.exe")),
             ChatAgent::Codex => in_path(&["codex.exe", "codex.cmd"]).or_else(|| in_extension("openai.chatgpt-", r"bin\windows-x86_64\codex.exe")),
-            ChatAgent::Gemini => in_path(&["agy.exe"]).or_else(|| paths::get().claude_dir.parent().map(|h| h.join(r".gemini\bin\agy.exe")).filter(|p| p.is_file())),
+            ChatAgent::Gemini => in_path(&["agy.exe"]).or_else(|| home.map(|h| h.join(r".gemini\bin\agy.exe")).filter(|p| p.is_file())),
         }
     }
 

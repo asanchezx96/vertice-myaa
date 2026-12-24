@@ -58,7 +58,7 @@ fn same_content(a: &Path, b: &Path) -> bool {
 }
 
 /// "2.10.0" → [2, 10, 0], so versions compare as numbers.
-fn version(v: &str) -> [u32; 3] {
+pub fn version(v: &str) -> [u32; 3] {
     let mut out = [0; 3];
     for (slot, part) in out.iter_mut().zip(v.trim().split('.')) {
         *slot = part.parse().unwrap_or(0);

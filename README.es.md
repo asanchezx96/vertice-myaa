@@ -16,7 +16,9 @@ Vértice es una aplicación para la bandeja de Windows, hecha para quienes progr
 
 Mantén abiertas tus sesiones de trabajo y personal en ventanas distintas, sin volver a iniciar sesión al pasar de un proyecto a otro. En cada cuenta eliges si Claude Code y Codex tienen su propia sesión o comparten la de siempre.
 
-También compara lo que pagas al mes con lo que costaría ese uso por API y te dice cuántas veces llegaste a un límite.
+También funciona con una **clave de API**: en ese caso no hay límites de plan, así que muestra lo que gastas. Y te advierte si se está cobrando una clave en vez de usar el plan que pagas.
+
+Además, compara lo que pagas al mes con lo que costaría ese uso por API y te dice cuántas veces llegaste a un límite.
 
 ![Cuentas: plan, límites y aprovechamiento de cada una](docs/images/es/accounts.png)
 
@@ -81,13 +83,15 @@ El widget flotante muestra tus límites, cuándo se reinician y cómo va tu uso.
 - Español e inglés, con tema claro y oscuro.
 - Copia de tu configuración en OneDrive, Google Drive, Dropbox o iCloud, sin incluir sesiones.
 - Una extensión de VS Code que muestra la cuenta de cada ventana y la corrige si no es la que toca.
-- Una comprobación del sistema que dice qué falta y cómo arreglarlo.
+- Una guía de inicio y una comprobación del sistema que dicen qué falta y cómo obtenerlo.
+- Un aviso cuando hay una versión nueva.
 
 ## Privacidad
 
-- Vértice **no pide, copia ni guarda contraseñas ni sesiones**: inicias sesión dentro de Claude Code o Codex. Del archivo de sesión de Codex solo toma tu correo y tu plan, para mostrarlos.
+- Vértice **no pide, copia ni guarda contraseñas, claves ni sesiones**: inicias sesión dentro de Claude Code o Codex. Del archivo de sesión de Codex solo toma tu correo y tu plan, para mostrarlos.
 - Los límites, el uso y la vista Agentes se leen de los archivos que esas herramientas escriben en tu equipo.
 - El chat usa las herramientas que ya tienes. Tu mensaje, y lo que haga falta para responderlo, llega al proveedor del agente que elijas y gasta de los límites de tu cuenta.
+- Una vez al día mira en GitHub si hay una versión nueva. No envía nada tuyo y lo puedes apagar.
 
 Más detalles en [Datos y privacidad](docs/es/data-and-privacy.md).
 
@@ -95,18 +99,24 @@ Más detalles en [Datos y privacidad](docs/es/data-and-privacy.md).
 
 Necesitas Windows 10 u 11, VS Code, y Claude Code o Codex. Antigravity es opcional.
 
-> [!IMPORTANT]
-> La [versión publicada](https://github.com/asanchezx96/vertice-myaa/releases/latest) (2.2.0) es anterior a lo que ves aquí: no incluye la vista Agentes, el chat, las notas ni los recordatorios. Para tenerlos ya, compila Vértice desde el código.
+1. Descarga **`vertice.exe`** de la [última versión](https://github.com/asanchezx96/vertice-myaa/releases/latest).
+2. Ábrelo. Se instala solo para tu usuario, sin permisos de administrador.
+3. Sigue la guía de inicio: dice qué falta en tu equipo y te ayuda a conectar una cuenta y agregar un proyecto.
 
-Para compilarlo necesitas Node.js 20 o posterior, Rust (MSVC) y las Build Tools de Visual Studio. En PowerShell:
+> [!NOTE]
+> El archivo no está firmado, así que Windows puede avisar «Windows protegió tu PC»: elige **Más información › Ejecutar de todas formas**. GitHub compila cada versión a partir de este código y la revisa con Microsoft Defender, y en su página está el SHA-256 para [comprobar tu descarga](docs/es/getting-started.md#comprobar-la-descarga).
+
+[Primeros pasos](docs/es/getting-started.md) lo explica paso a paso.
+
+### Compilarlo tú
+
+Necesitas Node.js 20 o posterior, Rust (MSVC) y las Build Tools de Visual Studio. En PowerShell:
 
 ```powershell
 git clone https://github.com/asanchezx96/vertice-myaa.git
 cd vertice-myaa
 .\install.ps1
 ```
-
-Se instala para tu usuario, sin permisos de administrador. Después conecta una cuenta, agrega un proyecto y ábrelo: [Primeros pasos](docs/es/getting-started.md) lo explica paso a paso.
 
 ## Documentación
 
