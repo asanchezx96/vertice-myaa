@@ -1,6 +1,7 @@
 {
   "name": "vertice",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "version": "2.2.0",
   "type": "module",
   "scripts": {

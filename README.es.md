@@ -111,3 +111,7 @@ Se instala para tu usuario, sin permisos de administrador. Después conecta una 
 ## Documentación
 
 [Primeros pasos](docs/es/getting-started.md) · [Guía de uso](docs/es/user-guide.md) · [Datos y privacidad](docs/es/data-and-privacy.md) · [Solución de problemas](docs/es/troubleshooting.md) · [Desarrollo](docs/es/development.md)
+
+## Licencia
+
+Puedes usar, modificar y compartir Vértice gratis, también en el trabajo, pero no venderlo ni vender un servicio basado principalmente en él: [Apache License 2.0 con la Commons Clause](LICENSE).

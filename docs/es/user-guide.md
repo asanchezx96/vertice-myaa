@@ -311,7 +311,7 @@ Cada carpeta o workspace que agregues se abre en VS Code con la cuenta que elija
 
 - **+ Agregar carpeta** / **+ Workspace**: eliges la cuenta y luego la carpeta o el `.code-workspace` (puedes marcar varios).
 - En cada fila: cambiar la cuenta desde su lista desplegable (se aplica al elegirla), **Abrir**, o quitarla con **✕** (no borra nada del disco).
-- La lista es un **árbol**: las carpetas padre comunes se agrupan (p. ej. `C:\proyectos` › `cicsa` › sam) y cada grupo se pliega con un clic.
+- La lista es un **árbol**: las carpetas padre comunes se agrupan (p. ej. `C:\proyectos` › `acme` › tienda) y cada grupo se pliega con un clic.
 
 ### Cómo se abre
 

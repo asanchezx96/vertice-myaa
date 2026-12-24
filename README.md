@@ -111,3 +111,7 @@ It installs for your user, without administrator rights. Then connect an account
 ## Documentation
 
 [Getting started](docs/en/getting-started.md) · [User guide](docs/en/user-guide.md) · [Data and privacy](docs/en/data-and-privacy.md) · [Troubleshooting](docs/en/troubleshooting.md) · [Development](docs/en/development.md)
+
+## License
+
+You can use, change and share Vértice for free, also at work, but not sell it or a service based mainly on it: [Apache License 2.0 with the Commons Clause](LICENSE).

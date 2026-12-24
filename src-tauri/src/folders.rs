@@ -1028,7 +1028,7 @@ mod tests {
     fn slug_and_color_match_the_powershell_script() {
         // Values produced by the previous (JS) implementation and open.ps1.
         assert_eq!(slug_of("bbb:o"), "ca128750d88");
-        assert_eq!(color_of("cicsa"), "#7a2e2e");
+        assert_eq!(color_of("acme"), "#2f6f6a");
     }
 
     #[test]
@@ -1045,9 +1045,9 @@ mod tests {
 
     #[test]
     fn inside_an_added_folder() {
-        assert!(within(Path::new("C:\\p\\cicsa\\sam\\api"), Path::new("C:\\P\\Cicsa")));
-        assert!(within(Path::new("C:\\p\\cicsa"), Path::new("C:\\p\\cicsa\\")));
-        assert!(!within(Path::new("C:\\p\\cicsa2"), Path::new("C:\\p\\cicsa")));
+        assert!(within(Path::new("C:\\p\\acme\\store\\api"), Path::new("C:\\P\\Acme")));
+        assert!(within(Path::new("C:\\p\\acme"), Path::new("C:\\p\\acme\\")));
+        assert!(!within(Path::new("C:\\p\\acme2"), Path::new("C:\\p\\acme")));
     }
 
     #[test]
