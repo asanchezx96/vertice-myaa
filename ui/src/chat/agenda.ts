@@ -3,7 +3,7 @@
 // (src-tauri/src/agenda.rs).
 import type { AgendaChange, AgendaDue, AgendaItem } from '../lib/api';
 import { esc } from '../lib/format';
-import { locale, t } from '../lib/i18n';
+import { lang, locale, t } from '../lib/i18n';
 
 const CLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
 /** The snoozes of a reminder, in minutes; 0 is tomorrow at the same time. */
@@ -11,14 +11,15 @@ const SNOOZES = [10, 60, 0] as const;
 
 const dayOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
-/** "2026-12-24T15:00" as it is said: "tomorrow, Thursday 24, at 15:00". */
+/** "2026-12-24T15:00" as it is said: "tomorrow, Thursday, December 24, at 15:00". */
 export function whenText(at: string, now = new Date()): string {
   const d = new Date(at);
   if (Number.isNaN(d.getTime())) return at;
   const w = t.agenda;
   const hour = d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', hour12: false });
   const days = Math.round((dayOf(d) - dayOf(now)) / 86_400_000);
-  const near = Math.abs(days) < 7;
+  // Without the month, English says "23 Wednesday".
+  const near = Math.abs(days) < 7 && lang() === 'es';
   const day = d.toLocaleDateString(locale(), {
     weekday: 'long',
     day: 'numeric',

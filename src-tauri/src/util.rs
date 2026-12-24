@@ -186,6 +186,7 @@ pub fn str_at<'a>(v: &'a Value, path: &[&str]) -> Option<&'a str> {
     }
     cur.as_str()
 }
+
 /// Runs a program with no window and returns whether it ended well and what it said; None if it
 /// could not start or did not end in time.
 pub fn output(cmd: &mut std::process::Command, time: std::time::Duration) -> Option<(bool, String)> {
