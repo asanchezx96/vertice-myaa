@@ -78,7 +78,14 @@ fn build_menu(app: &AppHandle, s: &Value) -> tauri::Result<Menu<tauri::Wry>> {
                 (l, "") => l.to_string(),
                 (l, e) => format!("{l} ({e})"),
             };
-            let line = if a["signedIn"] == false { format!("{who} · {}", tr("not signed in", "sin sesión")) } else { format!("{who} · {}", pct_txt(pct_of(key, a))) };
+            let how = if a["signedIn"] == false {
+                tr("not signed in", "sin sesión").into()
+            } else if a["signIn"] == "key" {
+                tr("API key", "clave de API").into()
+            } else {
+                pct_txt(pct_of(key, a))
+            };
+            let line = format!("{who} · {how}");
             sub.append(&MenuItem::new(app, line, false, None::<&str>)?)?;
         }
         menu.append(&sub)?;

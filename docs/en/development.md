@@ -22,7 +22,21 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs all of them on every push to `main` and on pull requests, checks that `ui/src/bindings.ts` is up to date and builds the release.
+GitHub Actions (`.github/workflows/ci.yml`) runs all of them on every push to `main` and on pull requests, checks that `ui/src/bindings.ts` is up to date, builds the release and scans it with Microsoft Defender.
+
+## Publish a version
+
+1. Put the new number in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, and update both lock files (`npm install --package-lock-only`, `cargo check`).
+2. Write `docs/releases/<version>.md`: what is new, in English and Spanish. It becomes the text of the release.
+3. `npm run release:check` says whether something is missing. CI runs it too.
+4. With all of that in `main` and CI green, push the tag:
+
+```powershell
+git tag v2.3.0
+git push origin v2.3.0
+```
+
+GitHub Actions checks the tag, builds the `.exe`, scans it and publishes the release with its SHA-256. From then on, every Vértice from 2.3.0 tells its user within a day.
 
 ## The page ↔ Rust contract
 
@@ -45,7 +59,9 @@ vertice-myaa/
 ├─ vite.config.ts          one entry per window; build → dist/ (embedded in the .exe)
 ├─ tsconfig.json           strict TypeScript for ui/src
 ├─ eslint.config.js        typed ESLint rules
-├─ .github/workflows/      CI: pages and app checks
+├─ .github/workflows/      CI: pages and app checks, and publishing on a tag
+├─ scripts/release.mjs     checks that a version is ready to publish
+├─ docs/releases/          notes of each version
 ├─ ui/                     the five windows
 │  ├─ index.html           panel        ┐ static texts are data-i18n keys
 │  ├─ widget.html          widget       │ filled from the catalogs
@@ -89,6 +105,7 @@ vertice-myaa/
 │     ├─ commands.rs       commands the pages call (slow work off the main thread)
 │     ├─ i18n.rs           interface language for the Rust side
 │     ├─ accounts.rs       who is signed in and Claude/Codex limits
+│     ├─ signin.rs         who pays: a plan, an API key or a cloud provider
 │     ├─ providers/        limit types and Gemini quota (Antigravity's local server)
 │     ├─ usage.rs          incremental readers of the three histories (+ protobuf/SQLite)
 │     ├─ agents.rs         Agents view: reads the conversations live, only while it is open
@@ -115,6 +132,7 @@ vertice-myaa/
 │     ├─ backup.rs         settings backup to a cloud folder
 │     ├─ limits.rs         history of limit hits and weekly peaks
 │     ├─ diag.rs           system check in Settings
+│     ├─ update.rs         notice of new versions (GitHub releases)
 │     ├─ setup.rs          the .exe installs itself (setup.ps1); state and install of the VS Code extension
 │     ├─ win.rs            the only unsafe code: processes, open ports and Windows registry
 │     └─ autostart.rs, paths.rs, util.rs
@@ -148,4 +166,4 @@ How:
 - the engine is Rust (13 MB against 80 MB for Electron's main process);
 - the panel only exists while it is open;
 - WebView2 runs without GPU (two static pages do not need it);
-- the only HTTP request (to Antigravity, on your computer) uses the Windows TLS stack.
+- the two HTTP requests (to Antigravity, on your computer, and to GitHub, once a day) use the Windows TLS stack.

@@ -41,8 +41,8 @@ foreach ($f in 'package.json', 'package.nls.json', 'package.nls.es.json', 'exten
 $zip.Dispose(); $fs.Dispose()
 
 $code = (Get-Command code.cmd -ErrorAction SilentlyContinue).Source
-if (-not $code) { $code = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\bin\code.cmd' }
-if (-not (Test-Path $code)) { "VS Code not found: extension not installed ($vsix)"; return }
+if (-not $code) { $code = @((Join-Path $env:LOCALAPPDATA 'Programs'), $env:ProgramFiles) | ForEach-Object { Join-Path $_ 'Microsoft VS Code\bin\code.cmd' } | Where-Object { Test-Path $_ } | Select-Object -First 1 }
+if (-not $code) { "VS Code not found: extension not installed ($vsix)"; return }
 
 $vsProfiles = @()
 try {

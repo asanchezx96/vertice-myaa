@@ -29,6 +29,7 @@ import {
   data,
   dialog,
   field,
+  fixLabel,
   isView,
   toast,
   ui,
@@ -101,6 +102,7 @@ function render(): void {
   if (!S) return;
   $('#updated').textContent = S.lastScanAt ? t.top.updated(time(S.lastScanAt)) : t.top.readingHistory;
   $$('#langSeg button').forEach((x) => x.classList.toggle('on', x.dataset.v === lang()));
+  renderUpdate();
   summary.updateSidebarStatus();
   alerts.updateBadge();
   VIEW_RENDER[ui.view]();
@@ -154,11 +156,43 @@ const closeOnly = () => buttons(`<button class="btn primary" value="cancel">${t.
 
 const DIAG_ICON: Record<DiagItem['level'], string> = { ok: '✓', info: 'ℹ', warn: '⚠', error: '✕' };
 
-/** Label of the button a row of the check offers (`DiagItem.action`), if any. */
-function diagActionLabel(action: string): string | undefined {
-  if (action === 'extension-install') return t.dialogs.install;
-  if (action === 'extension-update') return t.dialogs.update;
-  return undefined;
+/** Reads again which programs are there, for the start guide. */
+async function loadPrograms(): Promise<void> {
+  data.P = await commands.programsCheck().catch(() => []);
+  if (ui.view === 'summary') render();
+}
+
+/** Does what a "fix" button says: true if it is done, false if it goes on in another window. */
+async function fix(action: string): Promise<boolean> {
+  const d = t.dialogs;
+  try {
+    if (action.startsWith('extension-')) {
+      await commands.extensionInstall();
+      toast(d.extensionInstalled);
+      return true;
+    }
+    if (action === 'windows-vars') await commands.windowsVarsOpen();
+    else {
+      await commands.programGet(action.replace('get-', ''));
+      toast(d.getting);
+    }
+  } catch (err) {
+    toast(t.common.error(errorText(err)));
+  }
+  return false;
+}
+
+/** The notice of a newer version, until it is put off. */
+function renderUpdate(): void {
+  const S = data.S;
+  const el = $('#update');
+  const u = S?.updates ? S.update : null;
+  el.hidden = !u || localStorage.getItem('updateLater') === u.version;
+  if (!S || !u || el.hidden) return;
+  const w = t.update;
+  el.innerHTML = `<b>${esc(w.available(u.version))}</b><span class="muted">${esc(w.have(S.version))}</span>
+    <button class="btn small primary" data-update-see="${esc(u.url)}">${w.see} ↗</button>
+    <button class="btn small ghost" data-update-later="${esc(u.version)}">${w.later}</button>`;
 }
 
 async function runDiagnostics(b: HTMLButtonElement): Promise<void> {
@@ -179,7 +213,7 @@ async function showDiagnostics(): Promise<void> {
   const bad = list.filter((x) => x.level === 'warn' || x.level === 'error').length;
   const rows = list
     .map((x) => {
-      const label = x.level === 'ok' ? undefined : diagActionLabel(x.action);
+      const label = x.level === 'ok' ? '' : fixLabel(x.action);
       const fix = x.fix && x.level !== 'ok' ? `<span class="dfix">${esc(x.fix)}</span>` : '';
       const act = label ? `<button type="button" class="btn small dact" data-diag-action="${esc(x.action)}">${label}</button>` : '';
       return `<div class="drow ${x.level}"><span class="dico">${DIAG_ICON[x.level]}</span><span><b>${esc(x.name)}</b> <span class="muted">${esc(x.detail)}</span>${fix}${act}</span></div>`;
@@ -191,17 +225,14 @@ async function showDiagnostics(): Promise<void> {
   for (const btn of $$<HTMLButtonElement>('#dlgForm [data-diag-action]')) btn.addEventListener('click', () => void diagAction(btn));
 }
 
-/** A row's button: installs (or updates) the Vértice extension in VS Code, then checks again. */
+/** A row's button: does what it says, then checks again. */
 async function diagAction(btn: HTMLButtonElement): Promise<void> {
-  const d = t.dialogs;
-  for (const x of $$<HTMLButtonElement>('#dlgForm [data-diag-action]')) x.disabled = true;
-  btn.textContent = d.installing;
-  try {
-    await commands.extensionInstall();
-    toast(d.extensionInstalled);
-  } catch (err) {
-    toast(t.common.error(errorText(err)));
-  }
+  const action = btn.dataset.diagAction ?? '';
+  const inside = action.startsWith('extension-');
+  for (const x of $$<HTMLButtonElement>('#dlgForm [data-diag-action]')) x.disabled = inside;
+  if (inside) btn.textContent = t.dialogs.installing;
+  // In another window it takes a while: the user checks again when it is done.
+  if (!(await fix(action)) && !inside) return;
   // Closed meanwhile: the toast is enough.
   if ($<HTMLDialogElement>('#dlg').open) await showDiagnostics();
 }
@@ -299,6 +330,38 @@ async function onClick(e: MouseEvent): Promise<void> {
     return render();
   }
 
+  if (ds.fix) {
+    b.disabled = true;
+    if (ds.fix.startsWith('extension-')) b.textContent = d.installing;
+    await fix(ds.fix);
+    b.disabled = false;
+    return loadPrograms();
+  }
+  if (ds.programsCheck !== undefined) {
+    b.disabled = true;
+    b.textContent = d.checking;
+    return loadPrograms();
+  }
+  if (ds.updateSee) return void commands.linkOpen(ds.updateSee).catch((err: unknown) => toast(t.common.error(errorText(err))));
+  if (ds.updateLater) {
+    localStorage.setItem('updateLater', ds.updateLater);
+    return renderUpdate();
+  }
+  if (b.id === 'updateLook') {
+    b.disabled = true;
+    b.textContent = t.update.looking;
+    try {
+      data.S = await commands.updateLook();
+      // Asked for: it is shown even if it was put off.
+      localStorage.removeItem('updateLater');
+      toast(data.S.update ? t.update.available(data.S.update.version) : t.update.latest);
+    } catch (err) {
+      toast(t.common.error(errorText(err)));
+    }
+    b.disabled = false;
+    b.textContent = t.update.look;
+    return render();
+  }
   if (ds.startHide !== undefined) {
     localStorage.setItem('startHidden', '1');
     return render();
@@ -404,6 +467,20 @@ async function onClick(e: MouseEvent): Promise<void> {
     toast(r.ok ? d.openingSignIn : t.common.error(r.error));
     setTimeout(() => (b.disabled = false), 3000);
     return;
+  }
+  if (ds.aKeyFile !== undefined) {
+    return void commands.accountKeyFile(ds.aKeyFile).catch((err: unknown) => toast(t.common.error(errorText(err))));
+  }
+  if (ds.aKey !== undefined) {
+    const id = ds.aKey;
+    const w = t.accounts;
+    return dialog(
+      `<h3>${esc(w.keyTitle(data.S?.accounts.find((a) => a.id === id)?.name ?? ''))}</h3>
+        ${w.keySteps}
+        <p class="muted">${w.keyPrivacy}</p>
+        ${buttons(cancelBtn(), okBtn(w.openKeyFile))}`,
+      () => commands.accountKeyFile(id).catch((err: unknown) => toast(t.common.error(errorText(err)))),
+    );
   }
   if (ds.aRename !== undefined) {
     const id = ds.aRename;
@@ -586,6 +663,7 @@ const SWITCHES: Record<string, (on: boolean) => Promise<AppState>> = {
   weekly: commands.setWeekly,
   nagents: commands.setNotifyAgents,
   nprojects: commands.setNotifyProjects,
+  updates: commands.setUpdates,
 };
 document.addEventListener('change', (e) => {
   const el = e.target as HTMLInputElement;
@@ -639,6 +717,8 @@ window.addEventListener('resize', () => {
   resizeTimer = setTimeout(render, 120);
 });
 window.addEventListener('focus', () => {
+  // Back from installing something the start guide asked for.
+  if (ui.view === 'summary' && data.P?.some((x) => x.level === 'error')) void loadPrograms();
   if (ui.view === 'folders') {
     void reloadFolders();
     void loadFolderExtras();
@@ -697,4 +777,5 @@ if (isView(fromHash)) ui.view = fromHash;
 void commands.stateGet().then((s) => {
   onState(s);
   showView(ui.view, hashSub);
+  void loadPrograms();
 });

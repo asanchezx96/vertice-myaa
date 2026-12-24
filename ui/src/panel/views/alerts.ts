@@ -81,6 +81,8 @@ function collect() {
           sessions.push({ tool, account: acc.name, text: info.warning, severity: 'bad' });
         } else if (info.own && !info.signedIn) {
           sessions.push({ tool, account: acc.name, text: t.common.notConnected, severity: 'warn' });
+        } else if (info.own && info.planUnused) {
+          sessions.push({ tool, account: acc.name, text: t.accounts.planUnused(info.plan, info.signIn === 'cloud'), severity: 'bad' });
         } else if (info.own && info.signedIn && info.authAgeDays != null && info.authAgeDays >= (S.staleDays || 30)) {
           sessions.push({ tool, account: acc.name, text: t.accounts.authAge(info.authAgeDays), severity: 'warn' });
         }

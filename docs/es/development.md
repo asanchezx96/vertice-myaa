@@ -22,7 +22,21 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) los ejecuta todos en cada push a `main` y en cada pull request, comprueba que `ui/src/bindings.ts` esté al día y compila la versión release.
+GitHub Actions (`.github/workflows/ci.yml`) los ejecuta todos en cada push a `main` y en cada pull request, comprueba que `ui/src/bindings.ts` esté al día, compila la versión release y la revisa con Microsoft Defender.
+
+## Publicar una versión
+
+1. Pon el número nuevo en `package.json`, `src-tauri/Cargo.toml` y `src-tauri/tauri.conf.json`, y actualiza los dos archivos lock (`npm install --package-lock-only`, `cargo check`).
+2. Escribe `docs/releases/<versión>.md`: qué trae, en inglés y en español. Será el texto de la publicación.
+3. `npm run release:check` dice si falta algo. El CI también lo ejecuta.
+4. Con todo eso en `main` y el CI en verde, sube la etiqueta:
+
+```powershell
+git tag v2.3.0
+git push origin v2.3.0
+```
+
+GitHub Actions comprueba la etiqueta, compila el `.exe`, lo revisa y publica la versión con su SHA-256. Desde ese momento, cada Vértice a partir de la 2.3.0 avisa a su usuario en menos de un día.
 
 ## El contrato entre páginas y Rust
 
@@ -45,7 +59,9 @@ vertice-myaa/
 ├─ vite.config.ts          una entrada por ventana; compila a dist/ (va dentro del .exe)
 ├─ tsconfig.json           TypeScript estricto para ui/src
 ├─ eslint.config.js        reglas de ESLint con tipos
-├─ .github/workflows/      CI: comprobaciones de páginas y app
+├─ .github/workflows/      CI: comprobaciones de páginas y app, y publicación al subir una etiqueta
+├─ scripts/release.mjs     comprueba que una versión está lista para publicar
+├─ docs/releases/          notas de cada versión
 ├─ ui/                     las cinco ventanas
 │  ├─ index.html           panel        ┐ los textos fijos son claves data-i18n
 │  ├─ widget.html          widget       │ que se llenan desde los catálogos
@@ -89,6 +105,7 @@ vertice-myaa/
 │     ├─ commands.rs       comandos que llaman las páginas (lo lento fuera del hilo principal)
 │     ├─ i18n.rs           idioma de la interfaz en el lado de Rust
 │     ├─ accounts.rs       quién tiene sesión y límites de Claude/Codex
+│     ├─ signin.rs         quién paga: un plan, una clave de API o un proveedor de nube
 │     ├─ providers/        tipos de límite y cuota de Gemini (servidor local de Antigravity)
 │     ├─ usage.rs          lectores incrementales de los tres historiales (+ protobuf/SQLite)
 │     ├─ agents.rs         vista Agentes: lee las conversaciones en vivo, solo mientras está abierta
@@ -115,6 +132,7 @@ vertice-myaa/
 │     ├─ backup.rs         copia de la configuración a una carpeta en la nube
 │     ├─ limits.rs         historial de topes y picos semanales
 │     ├─ diag.rs           comprobación del sistema en Ajustes
+│     ├─ update.rs         aviso de versiones nuevas (publicaciones de GitHub)
 │     ├─ setup.rs          el .exe se instala solo (setup.ps1); estado e instalación de la extensión de VS Code
 │     ├─ win.rs            el único código unsafe: procesos, puertos abiertos y registro de Windows
 │     └─ autostart.rs, paths.rs, util.rs
@@ -148,4 +166,4 @@ Cómo se consigue:
 - el motor es Rust (13 MB frente a 80 MB del proceso principal de Electron);
 - el panel solo existe mientras está abierto;
 - WebView2 va sin GPU (dos páginas estáticas no la necesitan);
-- la única petición HTTP (a Antigravity, en tu equipo) usa el TLS de Windows.
+- las dos peticiones HTTP (a Antigravity, en tu equipo, y a GitHub, una vez al día) usan el TLS de Windows.

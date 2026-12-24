@@ -7,7 +7,8 @@
 **Para usarla**
 
 - Windows 10 u 11 (WebView2 ya viene con Windows 11).
-- VS Code, y Claude Code y/o Codex instalados.
+- VS Code, y Claude Code y/o Codex. Si falta algo, la [guía de inicio](#conectar-tu-primera-cuenta) te ayuda a obtenerlo.
+- Una cuenta de Claude o de ChatGPT, o una clave de API.
 - Opcional: Antigravity, para ver los datos de Gemini.
 
 **Para compilarla**
@@ -18,19 +19,31 @@
 
 ## Instalar con solo el `.exe`
 
-Si te pasaron `vertice.exe` (o lo descargaste), **ábrelo**: se instala solo para tu usuario, sin pedir permisos de administrador ni hacer preguntas:
+Descarga `vertice.exe` de la [última versión](https://github.com/asanchezx96/vertice-myaa/releases/latest) (o usa una copia que te pasaron) y **ábrelo**: se instala solo para tu usuario, sin pedir permisos de administrador ni hacer preguntas:
 
 1. Se copia a `%LOCALAPPDATA%\Programs\Vertice\vertice.exe` y aparece en *Configuración › Aplicaciones instaladas* (desde ahí se desinstala).
 2. Crea los accesos **Vértice** y **Vértice widget** en el escritorio y el menú Inicio.
 3. Abre la copia instalada. El archivo que abriste ya no hace falta: puedes borrarlo.
 4. Instala la [extensión de VS Code](user-guide.md#extensión-de-vs-code) en cada perfil. Tarda unos segundos más, con la app ya abierta.
 
-Si ya había una versión instalada, la cierra y la reemplaza. Si la instalada es esa misma o una más nueva, solo la abre.
+Si ya había una versión instalada, la cierra y la reemplaza, y conserva tus cuentas, proyectos y ajustes. Si la instalada es esa misma o una más nueva, solo la abre.
 
 - Como el `.exe` no está firmado, Windows puede avisar «Windows protegió tu PC»: **Más información › Ejecutar de todas formas**. La copia instalada ya no vuelve a avisar.
 - Si algo falla, un mensaje lo dice y la app se abre igualmente sin instalar. El detalle queda en `%TEMP%\vertice-setup.log`.
 - `vertice.exe --no-install` la abre donde está, sin instalarla. La extensión de VS Code no la encontrará ahí.
 - Después, **Ajustes › Comprobación del sistema** dice qué falta (VS Code, Claude Code, la extensión…).
+
+### Comprobar la descarga
+
+GitHub compila cada versión a partir del código de su etiqueta y la revisa con Microsoft Defender. En su página está el SHA-256 del archivo. Para ver que el tuyo es el mismo, en PowerShell, desde la carpeta donde lo descargaste:
+
+```powershell
+(Get-FileHash .\vertice.exe).Hash
+```
+
+### Versiones nuevas
+
+Vértice te avisa cuando hay una, con una notificación y un aviso arriba en el panel. **Ver qué trae** abre su página: descarga `vertice.exe` y ábrelo como la primera vez. Se apaga en **Ajustes › Sistema y privacidad**.
 
 ## Compilar e instalar
 
@@ -106,8 +119,9 @@ Solo hay **una instancia**: si ya está en la bandeja, la nueva le pasa los argu
 
 Mientras falte algo por configurar, **Inicio** muestra la **Guía de inicio** (se puede ocultar):
 
-1. **Conectar una cuenta** → *Cuentas* › **+ Nueva cuenta** › **Conectar ↗** (ver [Cuentas](user-guide.md#gestionar-cuentas)).
-2. **Agregar un proyecto** → *Proyectos* › **+ Agregar carpeta** o **+ Workspace**, y elegir su cuenta.
-3. **Usarlo** → **Abrir**, o **Ctrl+Alt+P** y escribir su nombre.
+1. **Instala lo necesario** → muestra lo que falta (VS Code, Claude Code o Codex, la extensión de Vértice) con un botón para obtener cada cosa. Al terminar, pulsa **Comprobar otra vez**.
+2. **Conecta una cuenta** → *Cuentas* › **Conectar ↗** en la de siempre, o **+ Nueva cuenta** para tener otra (ver [Cuentas](user-guide.md#gestionar-cuentas)). Si pagas con una clave de API, ver [Usar una clave de API](user-guide.md#usar-una-clave-de-api).
+3. **Agrega un proyecto** → *Proyectos* › **+ Agregar carpeta** o **+ Workspace**, y elige su cuenta.
+4. **Empieza a trabajar** → **Abrir**, o **Ctrl+Alt+P** y escribe su nombre, y pídele algo a la IA.
 
 Para cambiar el idioma: *Ajustes* › *General y avisos* › **Idioma** (English / Español). Si no has elegido ninguno, Vértice sigue el idioma de Windows.

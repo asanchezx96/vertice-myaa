@@ -1,6 +1,6 @@
 [package]
 name = "vertice"
-version = "2.2.0"
+version = "2.3.0"
 description = "Token usage and plan limits of Claude Code, Codex and Gemini (Antigravity), and projects opened with their account"
 edition = "2021"
 license-file = "../LICENSE"

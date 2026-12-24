@@ -1,5 +1,18 @@
 // Panel: shared state, constants and the HTML helpers the views use.
-import type { Account, AppState, BackupView, Counts, EntryView, GitInfo, ProfileLive, ProjectMemory, Suggestion, View } from '../lib/api';
+import type {
+  Account,
+  AppState,
+  BackupView,
+  Counts,
+  DiagItem,
+  EntryView,
+  GitInfo,
+  ProfileLive,
+  ProjectMemory,
+  SignIn,
+  Suggestion,
+  View,
+} from '../lib/api';
 import { baseName, esc, fmt, pct, prevDays, rel } from '../lib/format';
 import { t } from '../lib/i18n';
 import { aggCost, fmtUsd, type Cost } from '../lib/pricing';
@@ -46,6 +59,8 @@ export const data = {
   /** Git status by folder path. */
   GIT: {} as Partial<Record<string, GitInfo>>,
   B: null as BackupView | null,
+  /** The programs Vértice works with, for the start guide. */
+  P: null as DiagItem[] | null,
   /** Context files by folder path. */
   MEM: {} as Partial<Record<string, ProjectMemory>>,
 };
@@ -161,6 +176,18 @@ export function projectRows(days: string[]): ProjectRow[] {
     if (r.tok) rows.push(r);
   }
   return rows.sort((a, b) => b.usd - a.usd || b.tok - a.tok);
+}
+
+/** Signed in with an API key or through a cloud provider: no plan limits, each use is charged. */
+export const paysPerUse = (a: { signIn: SignIn }): boolean => a.signIn === 'key' || a.signIn === 'cloud';
+
+/** Label of the button that fixes a row of the system check or of the start guide (`DiagItem.action`). */
+export function fixLabel(action: string): string {
+  const d = t.dialogs;
+  if (action === 'extension-install') return d.install;
+  if (action === 'extension-update') return d.update;
+  if (action === 'windows-vars') return d.openVars;
+  return action.startsWith('get-') ? d.get : '';
 }
 
 /** An account with its own Claude or Codex sign-in place that is not signed in. */

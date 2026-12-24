@@ -5,7 +5,7 @@ import { locale, t } from '../../lib/i18n';
 import { aggCost, fmtUsd } from '../../lib/pricing';
 import { sumRange } from '../../lib/usage';
 import { legendHtml, renderBarChart } from '../charts';
-import { $, CARD_ORDER, NAMES, data, formatWarn, help, stale, tokTotal, ui, usdHtml, type Tool } from '../state';
+import { $, CARD_ORDER, NAMES, data, fixLabel, formatWarn, help, paysPerUse, stale, tokTotal, ui, usdHtml, type Tool } from '../state';
 
 /** Is this the weekly window of Claude ("seven_day") or Codex ("secondary")? */
 export const isWeekly = (w: LimitWindow): boolean => w.minutes === 10080 && ['seven_day', 'secondary'].includes(w.key);
@@ -14,7 +14,7 @@ const pctOf = (w: LimitWindow): number => w.pct;
 
 function statusPill(list: ProviderProfile[]): string {
   const ws = list.flatMap((a) => a.live.windows);
-  if (!ws.length) return `<span class="pill neutral">${t.summary.noData}</span>`;
+  if (!ws.length) return `<span class="pill neutral">${list.some(paysPerUse) ? t.common.payPerUse : t.summary.noData}</span>`;
   const top = Math.max(...ws.map(pctOf));
   const [cls, txt] = top >= 90 ? ['bad', t.summary.nearLimit] : top >= 70 ? ['mid', t.common.highUsage] : ['ok', t.summary.available];
   return `<span class="pill ${cls}" title="${esc(t.summary.highestNow)}: ${pct(Math.round(top))}">${txt}</span>`;
@@ -51,7 +51,13 @@ function profileBlock(tool: Tool, a: ProviderProfile, color: string, many: boole
   let body: string;
   if (!ws.length) {
     body = `<div class="note">${
-      warning ? `<span class="warn">${esc(warning)}</span>` : !a.signedIn ? t.summary.notSignedIn : t.summary.noRecentReadings
+      warning
+        ? `<span class="warn">${esc(warning)}</span>`
+        : !a.signedIn
+          ? t.summary.notSignedIn
+          : paysPerUse(a)
+            ? t.summary.noPlanLimits
+            : t.summary.noRecentReadings
     }</div>`;
   } else {
     const slice = ws.slice(0, limit);
@@ -59,7 +65,11 @@ function profileBlock(tool: Tool, a: ProviderProfile, color: string, many: boole
     if (ws.length > limit) body += `<button class="more" data-expand="${esc(key)}">${t.summary.showMore(ws.length - limit)}</button>`;
   }
   const who = tool === 'gemini' ? a.email : a.label;
-  const plan = a.plan ? `<span class="chip" title="${esc(a.plan)}">${esc(a.plan.split(' · ')[0])}</span>` : '';
+  const plan = paysPerUse(a)
+    ? `<span class="chip">${a.signIn === 'cloud' ? t.common.cloud : t.common.apiKey}</span>`
+    : a.plan
+      ? `<span class="chip" title="${esc(a.plan)}">${esc(a.plan.split(' · ')[0])}</span>`
+      : '';
   return `<div class="pblock">
       <div class="phead">${many || tool === 'gemini' ? `<b title="${esc(a.email)}">${esc(who)}</b>` : ''}${plan}${stale(a.live)}</div>
       ${body}
@@ -106,7 +116,20 @@ function summaryCard(tool: Tool): string {
     </article>`;
 }
 
-function renderStart(): void {
+/** What is still missing of the programs, with a button to get each one. */
+function programsHtml(): string {
+  const st = t.summary.start;
+  const rows = (data.P ?? [])
+    .filter((x) => x.level === 'error' || x.level === 'warn')
+    .map(
+      (x) =>
+        `<li><b>${esc(x.name)}</b> <span class="muted">${esc(x.fix)}</span>${x.action ? `<button class="btn small" data-fix="${esc(x.action)}">${fixLabel(x.action)}</button>` : ''}</li>`,
+    )
+    .join('');
+  return `<ul class="start-programs">${rows}</ul><button class="btn small primary" data-programs-check>${st.checkAgain}</button>`;
+}
+
+export function renderStart(): void {
   const S = data.S;
   const F = data.F;
   const el = $('#start');
@@ -115,31 +138,32 @@ function renderStart(): void {
   const hasProject = !!F?.entries.length;
   const used = !!S.lastScanAt && (['claude', 'codex'] as const).some((k) => tokTotal(sumRange(S.usage?.[k], lastDays(30))) > 0);
   const st = t.summary.start;
+  const go = (text: string, view: string, btn: string) =>
+    `<span class="muted">${text}</span><button class="btn small primary" data-view="${view}">${btn} ›</button>`;
   const steps = [
-    { done: connected, t: st.connect, view: 'accounts', btn: st.goAccounts },
-    { done: hasProject, t: st.add, view: 'folders', btn: st.goProjects },
-    { done: used, t: st.work, view: '', btn: '' },
+    { done: !data.P?.some((x) => x.level === 'error'), t: st.programs, now: programsHtml },
+    { done: connected, t: st.connect, now: () => go(st.connectText, 'accounts', st.goAccounts) },
+    { done: hasProject, t: st.add, now: () => go(st.addText, 'folders', st.goProjects) },
+    { done: used, t: st.work, now: () => go(st.workText, 'folders', st.openProject) },
   ];
-  const left = steps.filter((x) => !x.done).length;
-  if (!left || F === null || localStorage.getItem('startHidden') === '1') {
+  const next = steps.find((x) => !x.done);
+  if (!next || F === null || data.P === null || localStorage.getItem('startHidden') === '1') {
     el.innerHTML = '';
     return;
   }
-  const next = steps.findIndex((x) => !x.done);
-  const nextStep = steps[next];
   el.innerHTML = `<div class="start-strip">
-      <span class="start-head">${st.title} (${3 - left}/3)</span>
+      <span class="start-head">${st.title} (${steps.filter((x) => x.done).length}/${steps.length})</span>
       <div class="start-items">${steps
         .map(
           (x, i) => `
-        <span class="start-chip${x.done ? ' done' : ''}${i === next ? ' next' : ''}">
+        <span class="start-chip${x.done ? ' done' : ''}${x === next ? ' next' : ''}">
           <span class="n">${x.done ? '✓' : i + 1}</span><span>${x.t}</span>
         </span>`,
         )
         .join('')}
       </div>
-      ${nextStep?.view ? `<button class="btn small primary" data-view="${nextStep.view}">${nextStep.btn} ›</button>` : ''}
       <button class="btn small ghost" data-start-hide>${st.hide}</button>
+      <div class="start-now">${next.now()}</div>
     </div>`;
 }
 

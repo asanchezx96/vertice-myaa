@@ -16,6 +16,8 @@ Vértice is a Windows tray app for people who code with AI. It keeps **several C
 
 Keep your work and personal sign-ins open in different windows, without signing in again when you go from one project to another. For each account you choose whether Claude Code and Codex have their own sign-in or share your usual one.
 
+It works with an **API key** too: there are no plan limits then, so it shows what you spend. And it warns you if a key is being charged instead of the plan you pay for.
+
 It also compares what you pay each month with what that usage would cost through the API, and tells you how often you ran into a limit.
 
 ![Accounts: plan, limits and value of each one](docs/images/en/accounts.png)
@@ -81,13 +83,15 @@ The floating widget shows your limits, when they reset and how your usage is goi
 - English and Spanish, with a light and a dark theme.
 - Backup of your settings in OneDrive, Google Drive, Dropbox or iCloud, without sign-ins.
 - A VS Code extension that shows the account of each window and corrects it if it is not the right one.
-- A system check that says what is missing and how to fix it.
+- A start guide and a system check that say what is missing and how to get it.
+- A notice when there is a new version.
 
 ## Privacy
 
-- Vértice **never asks for, copies or stores passwords or sign-ins**: you sign in inside Claude Code or Codex. From the sign-in file of Codex it only takes your email and plan, to show them.
+- Vértice **never asks for, copies or stores passwords, keys or sign-ins**: you sign in inside Claude Code or Codex. From the sign-in file of Codex it only takes your email and plan, to show them.
 - Limits, usage and the Agents view are read from the files those tools write on your computer.
 - The chat uses the tools you already have. Your message, and what is needed to answer it, goes to the provider of the agent you choose, and counts against your account's limits.
+- Once a day it looks on GitHub for a new version. It sends nothing about you, and you can turn it off.
 
 Details in [Data and privacy](docs/en/data-and-privacy.md).
 
@@ -95,18 +99,24 @@ Details in [Data and privacy](docs/en/data-and-privacy.md).
 
 You need Windows 10 or 11, VS Code, and Claude Code or Codex. Antigravity is optional.
 
-> [!IMPORTANT]
-> The [published version](https://github.com/asanchezx96/vertice-myaa/releases/latest) (2.2.0) is older than what you see here: it does not include the Agents view, the chat, the notes or the reminders. To have them now, build Vértice from the code.
+1. Download **`vertice.exe`** from the [latest version](https://github.com/asanchezx96/vertice-myaa/releases/latest).
+2. Open it. It installs itself for your user, without administrator rights.
+3. Follow the start guide: it says what is missing on your computer and helps you connect an account and add a project.
 
-To build it you need Node.js 20 or later, Rust (MSVC) and the Visual Studio Build Tools. In PowerShell:
+> [!NOTE]
+> The file is not signed, so Windows may say "Windows protected your PC": choose **More info › Run anyway**. GitHub builds each version from this code and scans it with Microsoft Defender, and its page has the SHA-256 to [check your download](docs/en/getting-started.md#check-the-download).
+
+[Getting started](docs/en/getting-started.md) explains it step by step.
+
+### Build it yourself
+
+You need Node.js 20 or later, Rust (MSVC) and the Visual Studio Build Tools. In PowerShell:
 
 ```powershell
 git clone https://github.com/asanchezx96/vertice-myaa.git
 cd vertice-myaa
 .\install.ps1
 ```
-
-It installs for your user, without administrator rights. Then connect an account, add a project and open it: [Getting started](docs/en/getting-started.md) explains it step by step.
 
 ## Documentation
 

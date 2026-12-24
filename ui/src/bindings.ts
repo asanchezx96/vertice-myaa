@@ -20,6 +20,10 @@ export const commands = {
 	setNotifyAgents: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<AppState>("set_notify_agents", { on }, options),
 	/** The notices of the projects left halfway or whose checks fail. */
 	setNotifyProjects: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<AppState>("set_notify_projects", { on }, options),
+	/** Whether it looks for new versions of Vértice. */
+	setUpdates: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<AppState>("set_updates", { on }, options),
+	/** Looks for a new version now. */
+	updateLook: (options?: InvokeOptions) => __TAURI_INVOKE<AppState>("update_look", undefined, options),
 	/**
 	 * Interface language ("en" or "es"): the tray, notifications and messages follow it, and the
 	 * pages get it in the state as `lang`.
@@ -77,6 +81,14 @@ export const commands = {
 	planSet: (id: string, tool: string, usd: number | null, options?: InvokeOptions) => __TAURI_INVOKE<FolderReply<null>>("plan_set", { id, tool, usd }, options),
 	/** Checks that what Vértice depends on is in place. */
 	diagnose: (options?: InvokeOptions) => __TAURI_INVOKE<DiagItem[]>("diagnose", undefined, options),
+	/** The programs Vértice works with, for the start guide. */
+	programsCheck: (options?: InvokeOptions) => __TAURI_INVOKE<DiagItem[]>("programs_check", undefined, options),
+	/** Opens the page to get a program: "vscode", "claude" or "codex". */
+	programGet: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("program_get", { id }, options),
+	/** Opens the Windows variables of the user, to remove a key from them. */
+	windowsVarsOpen: (options?: InvokeOptions) => __TAURI_INVOKE<null>("windows_vars_open", undefined, options),
+	/** Opens the settings file of the account's Claude Code, for the user to write an API key in it. */
+	accountKeyFile: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("account_key_file", { id }, options),
 	/** Installs the VS Code extension this build carries, in every profile (System check). */
 	extensionInstall: (options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_install", undefined, options),
 	/**
@@ -399,6 +411,12 @@ export type AppState = {
 	staleDays: number,
 	/**  Last projects opened that still exist, newest first. */
 	recent: Recent[],
+	/**  The version running, whether it looks for new ones, and the newer one there is. */
+	version: string,
+	updates: boolean,
+	update?: Update | null,
+	/**  The Windows variable with a key that Claude Code uses in every account, if there is one. */
+	windowsKey?: string | null,
 };
 
 /**  An answer some of whose lines have gone to another place or out of it. */
@@ -607,7 +625,10 @@ export type DiagItem = {
 	name: string,
 	detail: string,
 	fix: string,
-	/**  A fix the page offers as a button: "extension-install", "extension-update", or "" for none. */
+	/**
+	 *  A fix the page offers as a button: "extension-install", "extension-update", "get-vscode",
+	 *  "get-claude", "get-codex", "windows-vars", or "" for none.
+	 */
 	action: string,
 };
 
@@ -841,6 +862,7 @@ export type ProviderProfile = {
 	email?: string | null,
 	plan?: string | null,
 	signedIn: boolean,
+	signIn: SignIn,
 	active: boolean,
 	live: ProfileLive,
 };
@@ -875,6 +897,19 @@ export type SessionView = {
 	/**  Last model call (model, counts): how much context each new message carries. */
 	turn?: [string, Counts] | null,
 };
+
+/**  How a tool is signed in, which is who pays for it. */
+export type SignIn = 
+/**  Not signed in. */
+"none" | 
+/**  A subscription, with its limits. */
+"plan" | 
+/**  An API key: no plan limits, each use is charged. */
+"key" | 
+/**  Amazon Bedrock, Google Vertex AI or Microsoft Foundry: charged there. */
+"cloud" | 
+/**  Signed in in a way this version does not know. */
+"other";
 
 export type SpeechOption = {
 	id: string,
@@ -929,6 +964,10 @@ export type Summary = {
 
 export type ToolInfo = {
 	signedIn: boolean,
+	/**  Who pays for what it uses. */
+	signIn: SignIn,
+	/**  There is a plan here too, but a key or a cloud provider is used instead of it. */
+	planUnused: boolean,
 	email: string,
 	plan: string,
 	windows: LimitWindow[],
@@ -945,6 +984,13 @@ export type ToolView = {
 	/**  The account has its own sign-in place for this tool (otherwise it uses the normal one). */
 	own: boolean,
 } & ToolInfo;
+
+/**  A newer version than this one. */
+export type Update = {
+	version: string,
+	/**  Its page: what is new and the download. */
+	url: string,
+};
 
 export type View = {
 	profiles: ProfileView[],

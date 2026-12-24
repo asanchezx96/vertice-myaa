@@ -70,6 +70,56 @@
   text-decoration: line-through;
 }
 
+.start-now {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-basis: 100%;
+  font-size: 12.5px;
+}
+.start-programs {
+  display: grid;
+  gap: 6px;
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.start-programs li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---------- Newer version (above every view) ---------- */
+.update {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  margin: 10px 16px 0;
+  padding: 8px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-surface));
+  font-size: 12.5px;
+}
+.update[hidden] {
+  display: none;
+}
+.update .muted {
+  flex: 1;
+}
+
+/* Steps inside a dialog */
+.dsteps {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13px;
+}
+
 /* Full 3-step cards (used in Cuentas › Cómo funciona) */
 .steps {
   display: grid;

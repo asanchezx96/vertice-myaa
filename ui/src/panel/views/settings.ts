@@ -95,6 +95,9 @@ export function render(): void {
   check('#nagents', S.notifyAgents);
   check('#nprojects', S.notifyProjects);
   check('#tech', ui.tech);
+  check('#updates', S.updates);
+  $('#version').innerHTML =
+    `${t.update.version(esc(S.version))}<span class="muted">${S.update ? t.update.newer(esc(S.update.version)) : t.update.latest}</span>`;
   $('#qhotkey').textContent = S.quickHotkey.replace('Control', 'Ctrl');
   $('#lhotkey').textContent = S.launcherHotkey.replace('Control', 'Ctrl');
   $('#hotkey').textContent = S.hotkey.replace('Control', 'Ctrl');

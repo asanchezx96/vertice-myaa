@@ -45,7 +45,8 @@ if ($Account -notmatch '^[A-Za-z0-9_-]+$') { throw "Invalid account: '$Account'"
 function T([string]$en, [string]$es) { if ($Lang -eq 'es') { $es } else { $en } }
 
 $code = (Get-Command code.cmd -ErrorAction SilentlyContinue).Source
-if (-not $code) { $code = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\bin\code.cmd' }
+# Just installed, it may not be in the PATH yet.
+if (-not $code) { $code = @((Join-Path $env:LOCALAPPDATA 'Programs'), $env:ProgramFiles) | ForEach-Object { Join-Path $_ 'Microsoft VS Code\bin\code.cmd' } | Where-Object { Test-Path $_ } | Select-Object -First 1 }
 
 # VS Code profile (extensions, settings). A folder opened before has its profile associated
 # and VS Code uses it. A new one, or an empty window, would open with the default profile

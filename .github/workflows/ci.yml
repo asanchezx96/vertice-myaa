@@ -24,6 +24,8 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm test
+      # On a tag, before building anything: the version and its notes must be there.
+      - run: node scripts/release.mjs ${{ github.ref_type == 'tag' && github.ref_name || '' }}
       - run: npx vite build
 
   app:
@@ -55,6 +57,13 @@ jobs:
         run: git diff --exit-code -- ui/src/bindings.ts || { echo "::error::Run 'npm run bindings' and commit ui/src/bindings.ts"; exit 1; }
       - name: Release build
         run: npx tauri build --no-bundle
+      - name: Microsoft Defender scan
+        shell: pwsh
+        run: |
+          $mp = @(Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending) + @(Get-Item "$env:ProgramFiles\Windows Defender\MpCmdRun.exe") | Select-Object -First 1
+          & $mp.FullName -SignatureUpdate
+          & $mp.FullName -Scan -ScanType 3 -DisableRemediation -File (Resolve-Path src-tauri/target/release/vertice.exe).Path
+          if ($LASTEXITCODE) { throw "Microsoft Defender ended with code $LASTEXITCODE" }
       - name: Upload Windows executable
         if: github.event_name == 'push' && github.ref_type == 'tag'
         uses: actions/upload-artifact@v7
@@ -71,10 +80,20 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v7
         with:
           name: vertice-windows
+          path: out
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Vértice $GITHUB_REF_NAME" "$GITHUB_REF_NAME" vertice.exe
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          (cd out && sha256sum vertice.exe > vertice.exe.sha256)
+          {
+            cat "docs/releases/${GITHUB_REF_NAME#v}.md"
+            printf '\n---\n\nSHA-256 of `vertice.exe`: `%s`\n\n' "$(cut -d' ' -f1 out/vertice.exe.sha256)"
+            printf 'Built by [this run](%s) from the code of this tag and scanned with Microsoft Defender. / Compilado por [esta ejecución](%s) con el código de esta etiqueta y revisado con Microsoft Defender.\n' "$RUN" "$RUN"
+          } > notes.md
+          gh release create --verify-tag --generate-notes --notes-file notes.md --title "Vértice $GITHUB_REF_NAME" "$GITHUB_REF_NAME" out/vertice.exe out/vertice.exe.sha256

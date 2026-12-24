@@ -2,7 +2,7 @@
   "name": "vertice",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,6 +12,7 @@
     "format": "prettier --write \"ui/**/*.{ts,html,css}\" \"*.{ts,js,json}\" \"scripts/*.mjs\"",
     "format:check": "prettier --check \"ui/**/*.{ts,html,css}\" \"*.{ts,js,json}\" \"scripts/*.mjs\"",
     "test": "node scripts/vitest.mjs run",
+    "release:check": "node scripts/release.mjs",
     "bindings": "cargo test --manifest-path src-tauri/Cargo.toml export_bindings",
     "tauri": "tauri"
   },

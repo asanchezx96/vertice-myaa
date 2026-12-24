@@ -39,10 +39,12 @@ mod repos;
 mod rpc;
 mod setup;
 mod shell;
+mod signin;
 mod speech;
 mod tray;
 mod turns;
 mod ui;
+mod update;
 mod usage;
 mod util;
 mod watch;
@@ -82,6 +84,7 @@ fn poll(app: AppHandle) {
         }
         engine::push_if_changed(&app, &mut last);
         app.state::<backup::Backup>().tick();
+        app.state::<update::Updates>().tick(&app);
         app.state::<agents::Agents>().gc();
     }
 }
@@ -102,6 +105,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             set_weekly,
             set_notify_agents,
             set_notify_projects,
+            set_updates,
+            update_look,
             set_language,
             log_get,
             data_dir_open,
@@ -137,6 +142,10 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             profile_open,
             plan_set,
             diagnose,
+            programs_check,
+            program_get,
+            windows_vars_open,
+            account_key_file,
             extension_install,
             agents_poll,
             agents_image,
@@ -260,6 +269,7 @@ pub fn run() {
             app.manage(notify::Notifier::load(&data_dir));
             app.manage(backup::Backup::load(&data_dir));
             app.manage(limits::Limits::load(&data_dir));
+            app.manage(update::Updates::load(&data_dir));
             app.manage(agents::Agents::default());
             app.manage(chat::Chat::load(&data_dir));
             app.manage(agenda::Agenda::load(&data_dir));

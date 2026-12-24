@@ -19,12 +19,17 @@ use serde_json::Value;
 use crate::i18n::tr;
 use crate::paths;
 use crate::providers::LimitWindow;
+use crate::signin::{self, SignIn};
 use crate::util::{decode_jwt, iso_to_ms, mtime_ms, now_ms, read_json, str_at};
 
 #[derive(Serialize, Clone, Default, Debug, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolInfo {
     pub signed_in: bool,
+    /// Who pays for what it uses.
+    pub sign_in: SignIn,
+    /// There is a plan here too, but a key or a cloud provider is used instead of it.
+    pub plan_unused: bool,
     pub email: String,
     pub plan: String,
     pub windows: Vec<LimitWindow>,
@@ -74,16 +79,32 @@ fn claude_global(dir: &Path) -> PathBuf {
 }
 
 pub fn claude_info(dir: &Path) -> ToolInfo {
-    let Some(g) = read_json(&claude_global(dir)) else { return ToolInfo::default() };
+    read_claude(dir, |plan| signin::claude(dir, plan))
+}
+
+/// `sign_in`: how it is signed in, given whether the files have a plan (see signin.rs).
+fn read_claude(dir: &Path, sign_in: impl Fn(bool) -> (SignIn, bool)) -> ToolInfo {
+    let g = read_json(&claude_global(dir)).unwrap_or_default();
     let acc = g.get("oauthAccount").filter(|a| a.is_object());
+    // Only whether the login file exists: it is never opened.
+    let (sign_in, plan_unused) = sign_in(acc.is_some() && dir.join(".credentials.json").exists());
+    if !plan_unused && !matches!(sign_in, SignIn::Plan | SignIn::None) {
+        // The files may still name a plan that was left.
+        return ToolInfo { signed_in: true, sign_in, ..Default::default() };
+    }
     let mut info = ToolInfo {
-        // Only whether the login file exists: it is never opened.
-        signed_in: acc.is_some() && dir.join(".credentials.json").exists(),
+        signed_in: sign_in != SignIn::None,
+        sign_in,
+        plan_unused,
         email: acc.and_then(|a| str_at(a, &["emailAddress"])).unwrap_or("").to_string(),
         plan: acc.and_then(|a| str_at(a, &["organizationType"])).map(plan_name).unwrap_or_default(),
         auth_age_days: age_days(&dir.join(".credentials.json")),
         ..Default::default()
     };
+    if plan_unused {
+        // Its limits do not move: what is used is charged to the key.
+        return info;
+    }
     let Some(u) = g.get("cachedUsageUtilization") else { return info };
     // A reading left by an account that is no longer the one signed in here is ignored.
     if str_at(u, &["accountUuid"]) != acc.and_then(|a| str_at(a, &["accountUuid"])) {
@@ -117,12 +138,17 @@ pub fn codex_info(dir: &Path) -> ToolInfo {
     if let Some(a) = read_json(&dir.join("auth.json")) {
         if let Some(claims) = str_at(&a, &["tokens", "id_token"]).and_then(decode_jwt) {
             info.signed_in = true;
+            info.sign_in = SignIn::Plan;
             info.email = str_at(&claims, &["email"]).unwrap_or("").to_string();
             info.plan = str_at(&claims, &["https://api.openai.com/auth", "chatgpt_plan_type"]).map(plan_name).unwrap_or_default();
         } else if a.get("OPENAI_API_KEY").is_some_and(|k| !k.is_null()) {
             info.signed_in = true;
-            info.email = "API key".into();
+            info.sign_in = SignIn::Key;
         }
+    }
+    if info.sign_in == SignIn::Key {
+        // The limits in its logs are the ones of a plan it had before.
+        return info;
     }
     match latest_rate_limits(&dir.join("sessions")) {
         Some(Ok((windows, at))) => {
@@ -248,7 +274,8 @@ mod tests {
               "five_hour":{"utilization":12,"resets_at":"2100-01-01T00:00:00Z"},
               "seven_day":{"utilization_precise":55.5,"resets_at":"2100-01-01T00:00:00Z"}}}}"#;
         fs::write(dir.join(".claude.json"), g).unwrap();
-        let i = claude_info(&dir);
+        let files = |plan: bool| (if plan { SignIn::Plan } else { SignIn::None }, false);
+        let i = read_claude(&dir, files);
         assert_eq!(i.email, "a@b.c");
         assert_eq!(i.plan, "Max");
         assert!(!i.signed_in); // no .credentials.json
@@ -258,10 +285,30 @@ mod tests {
 
         // Another account's reading is ignored; a reading in a new shape is flagged.
         fs::write(dir.join(".claude.json"), g.replace(r#""accountUuid":"u1","fetchedAtMs""#, r#""accountUuid":"u2","fetchedAtMs""#)).unwrap();
-        assert!(claude_info(&dir).windows.is_empty());
+        assert!(read_claude(&dir, files).windows.is_empty());
         let odd = r#"{"oauthAccount":{"accountUuid":"u1"},"cachedUsageUtilization":{"accountUuid":"u1","utilization":{"session":{"used":0.4}}}}"#;
         fs::write(dir.join(".claude.json"), odd).unwrap();
-        assert!(claude_info(&dir).warning.is_some());
+        assert!(read_claude(&dir, files).warning.is_some());
+
+        // With a key there are no limits, and the plan of before is not named...
+        fs::write(dir.join(".claude.json"), g).unwrap();
+        let i = read_claude(&dir, |_| (SignIn::Key, false));
+        assert!(i.signed_in && i.windows.is_empty() && i.email.is_empty());
+        // ...unless it is still there, without being used.
+        fs::write(dir.join(".credentials.json"), "{}").unwrap();
+        assert_eq!(read_claude(&dir, files).sign_in, SignIn::Plan);
+        let i = read_claude(&dir, |plan| (SignIn::Key, plan));
+        assert!(i.plan_unused && i.plan == "Max" && i.windows.is_empty());
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn codex_with_a_key() {
+        let dir = std::env::temp_dir().join(format!("vertice-test-ck-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("auth.json"), r#"{"OPENAI_API_KEY":"example","tokens":null}"#).unwrap();
+        let i = codex_info(&dir);
+        fs::remove_dir_all(&dir).ok();
+        assert!(i.signed_in && i.sign_in == SignIn::Key && i.email.is_empty());
     }
 }

@@ -212,6 +212,7 @@ The side menu remembers the last section. The panel is meant for non-technical u
 ### Home
 
 - **One card per tool**: the limits of **each account** and their reset, tokens and estimated cost of today and 7 days, and the 14-day chart.
+- **Start guide**, while something is missing: what to install, connecting an account, adding a project and starting to work (see [Getting started](getting-started.md#connect-your-first-account)).
 - **Projection**: under a limit, "At this pace you reach 100% in …" when, at the average pace since the window started, it would hit 100% before the reset.
 
 ### Activity
@@ -244,6 +245,7 @@ Your accounts (your normal VS Code one and the ones you create), who is signed i
 - **Limit hits**: how many times it reached 100% (5 h or weekly) in 30 days, how long it was blocked, and the weekly peak of the last 4 weeks.
   - 3 hits or more → "your plan falls short".
   - No hits and 3 weeks under 50% → "a lower plan might be enough".
+- **API key** or **Cloud provider** instead of the limits, when that account does not use a plan (see [Use an API key](#use-an-api-key)).
 - **Sign-in not renewed**: if the sign-in file has not changed for 30 days or more (only its date is checked), it warns that it may ask you to sign in again.
 
 ### Projects
@@ -275,6 +277,7 @@ For Claude Code and Codex conversations active in the last six hours, Alerts fla
 - Explorer menu, Start-menu shortcuts, keyboard shortcuts.
 - Cloud backup.
 - **System check** ("Check now"): VS Code, Claude Code and Codex installed, PowerShell, Vértice's installation and its VS Code extension (with an **Install** / **Update** button), data folder, histories, Antigravity, each account's sign-in, start with Windows, Explorer menu, shortcuts and age of the price table, with how to fix what fails.
+- **Version**: which one you have, a button to look for a new one, and whether Vértice tells you about them.
 - **Show technical details**, log and data folder.
 
 ## Manage accounts
@@ -293,6 +296,16 @@ For each tool of a new account you choose **Own sign-in** or **Share with your n
 1. **+ New account** → name and which tools get their own sign-in.
 2. **Connect ↗** → an empty VS Code window opens with that account. Sign in once to Claude Code (and Codex if it is its own) with their normal sign-in.
 3. Done: Claude Code and Codex keep and renew that sign-in in its folder. No need to sign in again.
+
+### Use an API key
+
+With an API key each use is charged and there are no 5-hour or weekly limits. Vértice shows **API key** in that account and its cost of the last 30 days at API prices, which is an estimate: the real one is in your provider's console.
+
+- **Claude Code**: press **I have an API key** in the account, open its settings file, write the key between the quotes and press **Refresh**. The key stays in that account's `settings.json`, where Claude Code takes it from.
+- **Codex**: press **Connect ↗** and choose **Use API Key** in the Codex panel of that window.
+- **Amazon Bedrock, Google Vertex AI or Microsoft Foundry**: set them up in Claude Code as always. The account shows **Cloud provider**.
+
+**If you pay for a plan and also have a key**, Claude Code uses the key. When it is in the Windows variables (`ANTHROPIC_API_KEY`), it does so in every account. Vértice warns you in Accounts, in Alerts and in the System check. To use your plan, remove that variable and open Vértice again.
 
 ### Remove an account
 

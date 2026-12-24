@@ -7,7 +7,8 @@
 **To use it**
 
 - Windows 10 or 11 (WebView2 ships with Windows 11).
-- VS Code, and Claude Code and/or Codex installed.
+- VS Code, and Claude Code and/or Codex. If something is missing, the [start guide](#connect-your-first-account) helps you get it.
+- A Claude or ChatGPT account, or an API key.
 - Optional: Antigravity, for the Gemini data.
 
 **To build it**
@@ -18,19 +19,31 @@
 
 ## Install from the `.exe` alone
 
-If someone passed you `vertice.exe` (or you downloaded it), **open it**: it installs itself for your user, with no administrator rights and no questions:
+Download `vertice.exe` from the [latest version](https://github.com/asanchezx96/vertice-myaa/releases/latest) (or use a copy someone passed you) and **open it**: it installs itself for your user, with no administrator rights and no questions:
 
 1. It copies itself to `%LOCALAPPDATA%\Programs\Vertice\vertice.exe` and shows up in *Settings › Installed apps* (uninstall it from there).
 2. Creates the **Vértice** and **Vértice widget** shortcuts on the desktop and in the Start menu.
 3. Opens the installed copy. The file you opened is no longer needed: you can delete it.
 4. Installs the [VS Code extension](user-guide.md#vs-code-extension) in every profile. That takes a few more seconds, with the app already open.
 
-If a version was already installed, it closes and replaces it. If the installed one is that same version or a newer one, it only opens it.
+If a version was already installed, it closes and replaces it, and keeps your accounts, projects and settings. If the installed one is that same version or a newer one, it only opens it.
 
 - The `.exe` is not signed, so Windows may say "Windows protected your PC": **More info › Run anyway**. The installed copy does not ask again.
 - If something fails, a message says so and the app opens anyway, without installing. The details go to `%TEMP%\vertice-setup.log`.
 - `vertice.exe --no-install` opens it where it is, without installing it. The VS Code extension will not find it there.
 - Afterwards, **Settings › System check** says what is missing (VS Code, Claude Code, the extension…).
+
+### Check the download
+
+GitHub builds each version from the code of its tag and scans it with Microsoft Defender. Its page shows the SHA-256 of the file. To see that yours is the same, in PowerShell, from the folder where you downloaded it:
+
+```powershell
+(Get-FileHash .\vertice.exe).Hash
+```
+
+### New versions
+
+Vértice tells you when there is a new one, with a notification and a notice at the top of the panel. **See what is new** opens its page: download `vertice.exe` and open it as the first time. It is turned off in **Settings › System and privacy**.
 
 ## Build and install
 
@@ -106,8 +119,9 @@ Only **one instance** runs: a second launch hands its arguments to the one in th
 
 While something is missing, **Home** shows a **Getting started** guide (it can be hidden):
 
-1. **Connect an account** → *Accounts* › **+ New account** › **Connect ↗** (see [Accounts](user-guide.md#manage-accounts)).
-2. **Add a project** → *Projects* › **+ Add folder** or **+ Workspace**, and choose its account.
-3. **Use it** → **Open**, or **Ctrl+Alt+P** and type its name.
+1. **Install what is needed** → it lists what is missing (VS Code, Claude Code or Codex, the Vértice extension) with a button to get each one. When you are done, press **Check again**.
+2. **Connect an account** → *Accounts* › **Connect ↗** in your usual one, or **+ New account** to have another (see [Accounts](user-guide.md#manage-accounts)). If you pay with an API key, see [Use an API key](user-guide.md#use-an-api-key).
+3. **Add a project** → *Projects* › **+ Add folder** or **+ Workspace**, and choose its account.
+4. **Start working** → **Open**, or **Ctrl+Alt+P** and type its name, and ask the AI for something.
 
 To change the language: *Settings* › *General and alerts* › **Language** (English / Español). With no choice saved, Vértice follows the Windows display language.
