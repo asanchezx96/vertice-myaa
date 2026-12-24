@@ -362,14 +362,20 @@ If it is missing from a profile or is another version (e.g. VS Code was installe
 
 ## Screenshots
 
-The screenshots show the Spanish interface with demo accounts, projects, and usage data.
+The screenshots use invented accounts, projects and data.
 
-- [Dashboard](../images/01-resumen.png)
-- [Activity](../images/02-uso.png)
-- [Accounts](../images/03-cuentas.png)
-- [Projects](../images/04-proyectos.png)
-- [Alerts](../images/05-alertas.png)
-- [Settings](../images/06-ajustes.png)
-- [Project launcher](../images/07-lanzador.png)
-- [Widget](../images/08-widget.png)
-- [Widget with projects](../images/09-widget-proyectos.png)
+- [Home](../images/en/home.png)
+- [Activity](../images/en/activity.png)
+- [Agents](../images/en/agents.png)
+- [Accounts](../images/en/accounts.png)
+- [Projects](../images/en/projects.png)
+- [Alerts](../images/en/alerts.png)
+- [Settings](../images/en/settings.png)
+- [Project launcher](../images/en/launcher.png)
+- [Widget](../images/en/widget.png)
+- [Widget with projects](../images/en/widget-projects.png)
+- [Chat](../images/en/chat.png)
+- [Permission in the chat](../images/en/chat-permission.png)
+- [Notes in the chat](../images/en/chat-notes.png)
+- [Reminders and planned tasks](../images/en/chat-reminders.png)
+- [Quick note](../images/en/quick-note.png)

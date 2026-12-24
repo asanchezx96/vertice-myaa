@@ -4,7 +4,7 @@
 
 ## Privacy: what it does and does not do
 
-**It does not read, copy or store passwords or sign-ins.**
+**It never asks for, copies or stores passwords or sign-ins.** From the sign-in file of Codex (`auth.json`) it only takes the email and the plan, to show them; the one of Claude is never opened.
 
 - Each account signs in **inside Claude Code or Codex**, with their own flow, and the tool keeps the sign-in.
 - Vértice only **reads** what those tools write to show themselves: who is signed in, the limits and the usage history.

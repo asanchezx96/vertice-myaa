@@ -4,7 +4,7 @@
 
 ## Privacidad: qué hace y qué no hace
 
-**No lee, copia ni guarda contraseñas ni sesiones.**
+**No pide, copia ni guarda contraseñas ni sesiones.** Del archivo de sesión de Codex (`auth.json`) solo toma el correo y el plan, para mostrarlos; el de Claude nunca se abre.
 
 - Cada cuenta inicia sesión **dentro de Claude Code o Codex**, con su flujo oficial, y la sesión la guarda la propia herramienta.
 - Vértice solo **lee** lo que esas herramientas escriben para mostrarse: quién está conectado, los límites y el historial de consumo.
