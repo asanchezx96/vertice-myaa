@@ -16,6 +16,10 @@ export const commands = {
 	setWidget: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<AppState>("set_widget", { on }, options),
 	setNotify: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<AppState>("set_notify", { on }, options),
 	setWeekly: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<AppState>("set_weekly", { on }, options),
+	/** The notices of the agents that end or wait for the user. */
+	setNotifyAgents: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<AppState>("set_notify_agents", { on }, options),
+	/** The notices of the projects left halfway or whose checks fail. */
+	setNotifyProjects: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<AppState>("set_notify_projects", { on }, options),
 	/**
 	 * Interface language ("en" or "es"): the tray, notifications and messages follow it, and the
 	 * pages get it in the state as `lang`.
@@ -25,6 +29,8 @@ export const commands = {
 	/** Opens the app's data folder (vertice.log, folders.json…) in the Explorer. */
 	dataDirOpen: (options?: InvokeOptions) => __TAURI_INVOKE<null>("data_dir_open", undefined, options),
 	launcherClose: (options?: InvokeOptions) => __TAURI_INVOKE<null>("launcher_close", undefined, options),
+	/** Closes the box to write something down quickly. */
+	quickClose: (options?: InvokeOptions) => __TAURI_INVOKE<null>("quick_close", undefined, options),
 	backupGet: (options?: InvokeOptions) => __TAURI_INVOKE<BackupView>("backup_get", undefined, options),
 	backupSet: (dir: string | null, auto: boolean, options?: InvokeOptions) => __TAURI_INVOKE<BackupView>("backup_set", { dir, auto }, options),
 	backupPickDir: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("backup_pick_dir", undefined, options),
@@ -120,6 +126,20 @@ export const commands = {
 	chatUndo: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_undo", { id }, options),
 	/** Empties the conversation; the notes stay. */
 	chatClear: (options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("chat_clear", undefined, options),
+	/**
+	 * Turns into text what the user has just said to the microphone, for the box. `audio`: a
+	 * recording in base64.
+	 */
+	chatDictate: (audio: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("chat_dictate", { audio }, options),
+	/** The user begins to dictate (`on`), so what listens gets ready, or drops it. */
+	chatListen: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_listen", { on }, options),
+	/** A reminder that has rung is done or, with `minutes`, rings again later (0: tomorrow). */
+	agendaSeen: (id: number, minutes: number | null, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("agenda_seen", { id, minutes }, options),
+	agendaRemove: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("agenda_remove", { id }, options),
+	/** Turns the summary of the morning or of the week on or off. `by`: who answers it. */
+	agendaAuto: (by: ChatBy, auto: AgendaAuto, options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("agenda_auto", { by, auto }, options),
+	/** How the user groups their projects, which only the pages know. */
+	agendaGroups: (groups: ChatArea[], options?: InvokeOptions) => __TAURI_INVOKE<null>("agenda_groups", { groups }, options),
 	/** Opens a web address in the browser. */
 	linkOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("link_open", { url }, options),
 	/** Keeps the notes in one of the folders found on this computer. */
@@ -128,8 +148,8 @@ export const commands = {
 	notesPickPlace: (options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("notes_pick_place", undefined, options),
 	/** Makes a folder for the notes in the user's Documents. */
 	notesNewPlace: (options?: InvokeOptions) => __TAURI_INVOKE<ChatView>("notes_new_place", undefined, options),
-	/** The path of every note, the latest changed first. */
-	noteList: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("note_list", undefined, options),
+	/** Every note, the latest changed first. */
+	noteList: (options?: InvokeOptions) => __TAURI_INVOKE<NoteItem[]>("note_list", undefined, options),
 	/** A note by its path or its name, to read it in the chat window. */
 	noteRead: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<NoteText>("note_read", { name }, options),
 	/**
@@ -199,6 +219,62 @@ export type Account = {
 	claude: ToolView,
 	codex: ToolView,
 };
+
+/**  How the summary of the morning or of the week is set in Settings. */
+export type AgendaAuto = {
+	kind: AgendaKind,
+	on: boolean,
+	/**  "08:30". */
+	time: string,
+	days: number[],
+};
+
+/**  What an answer did in the agenda. */
+export type AgendaChange = {
+	did: AgendaDid,
+	item: AgendaItem,
+};
+
+export type AgendaDid = "added" | "changed" | "removed";
+
+/**  A reminder that has rung and that the user has not seen to yet. */
+export type AgendaDue = {
+	id: number,
+	text: string,
+	/**  When it was for. */
+	at: string,
+	/**  The one of the agenda it comes from, if it repeats. */
+	item: number,
+};
+
+export type AgendaEvery = "once" | "day" | 
+/**  On `days`. */
+"week" | "month";
+
+export type AgendaItem = {
+	id: number,
+	kind: AgendaKind,
+	text: string,
+	/**  The next time, "2026-12-24T15:00". */
+	at: string,
+	every: AgendaEvery,
+	/**  Of a weekly one: 1 is Monday and 7 Sunday. */
+	days: number[],
+	/**  Of a monthly one, the day of the month: the 31st is the 30th in April, not from then on. */
+	day: number,
+	/**  What it is about, for a planned task; none, everything. */
+	area?: ChatArea | null,
+};
+
+export type AgendaKind = 
+/**  Tells the user something. */
+"remind" | 
+/**  The agent does or looks at something by itself. */
+"do" | 
+/**  What there is for today. */
+"morning" | 
+/**  What the user did in the week. */
+"report";
 
 export type AgentEvent = {
 	id: string,
@@ -308,10 +384,16 @@ export type AppState = {
 	startMenu: boolean,
 	hotkey: string,
 	launcherHotkey: string,
+	quickHotkey: string,
 	prices: PriceTable,
 	widget: boolean,
 	notify: boolean,
 	weekly: boolean,
+	/**  What the watcher tells of the agents and of the projects. */
+	notifyAgents: boolean,
+	notifyProjects: boolean,
+	/**  Reminders that have rung and are still to be done. */
+	due: number,
 	/**  By "tool|account id". */
 	limitStats: { [key in string]: LimitStat },
 	staleDays: number,
@@ -426,6 +508,10 @@ export type ChatMessage = {
 	marks?: LineMark[],
 	/**  Its text with the lines where they go now, if any has moved. Only for the page. */
 	now?: Arranged | null,
+	/**  What it did in the agenda. */
+	agenda?: AgendaChange[],
+	/**  Nobody wrote it: it was in the agenda and its time came. */
+	planned?: AgendaKind | null,
 };
 
 /**  How far the agent can go. */
@@ -501,6 +587,10 @@ export type ChatView = {
 	/**  Something was filed since the user last finished. */
 	open: boolean,
 	speech: SpeechView,
+	/**  What is planned, the first one first. */
+	agenda: AgendaItem[],
+	/**  The reminders that have rung and are still to be done. */
+	due: AgendaDue[],
 };
 
 export type Counts = {
@@ -644,6 +734,16 @@ export type NoteChange = {
 	text: string,
 	/**  Name of the added project it belongs to, "" for none. */
 	project: string,
+};
+
+/**  A note in the list of the chat window. */
+export type NoteItem = {
+	/**  Path inside the folder of the notes. */
+	path: string,
+	/**  When it was last changed. */
+	at: number,
+	/**  The app writes it by itself: the log of a session. */
+	log: boolean,
 };
 
 /**  Something that was already in the notes. */

@@ -4,7 +4,7 @@ const back = vi.hoisted((): { notes: Record<string, string>; calls: unknown[][];
 vi.mock('../lib/api', () => ({
   errorText: (e: unknown) => String(e),
   commands: {
-    noteList: () => Promise.resolve(Object.keys(back.notes)),
+    noteList: () => Promise.resolve(Object.keys(back.notes).map((path) => ({ path, at: 0, log: false }))),
     noteRead: (name: string) => {
       const path = Object.keys(back.notes).find((p) => p === name || p.endsWith(`${name}.md`));
       return path ? Promise.resolve({ path, text: back.notes[path] }) : Promise.reject(new Error('none'));
@@ -19,7 +19,7 @@ vi.mock('../lib/api', () => ({
   },
 }));
 
-import { findHtml, initNotes, noteHtml, tick } from './notes';
+import { initNotes, noteHtml, tick } from './notes';
 import page from '../../chat.html?raw';
 
 const flush = () => new Promise((r) => setTimeout(r));
@@ -46,29 +46,24 @@ describe('a note', () => {
       `${text}${'\n'.repeat(7)}`,
     ]);
   });
-
-  it('is found by its name, with or without accents, before by its folder', () => {
-    document.body.innerHTML = findHtml(['Café/Menu.md', 'Home/Café.md', 'Home/<b>x.md'], 'cafe');
-    expect([...document.querySelectorAll<HTMLElement>('[data-note]')].map((l) => l.dataset.note)).toEqual(['Home/Café.md', 'Café/Menu.md']);
-    document.body.innerHTML = findHtml(['Home/<b>x.md'], '');
-    expect($('b')?.textContent).toBe('<b>x');
-    document.body.innerHTML = findHtml([], 'x');
-    expect($('.none')).not.toBeNull();
-  });
 });
 
 describe('the notes over the conversation', () => {
   const said: string[] = [];
+  let area = '';
+  Element.prototype.scrollIntoView = () => undefined;
   const press = (what: string) => ($(`[data-do="${what}"]`)?.click(), flush());
   function start() {
     document.body.innerHTML = /<body>([\s\S]*)<script/.exec(page)?.[1] ?? '';
-    return initNotes({ notice: (x) => said.push(x), closed: () => undefined });
+    return initNotes({ notice: (x) => said.push(x), area: () => area, closed: () => undefined });
   }
   beforeEach(() => {
     back.notes = { 'Work/Shop.md': '# Shop\n- [ ] pay\n\nsee [[Plan]]', 'Plan.md': 'the plan' };
     back.calls = [];
     back.fail = '';
     said.length = 0;
+    area = '';
+    localStorage.clear();
   });
 
   it('opens one, follows its links and goes back the same way', async () => {
@@ -143,5 +138,30 @@ describe('the notes over the conversation', () => {
     expect($('#note header b')?.textContent).toBe('Shop');
     await press('out');
     expect(back.calls).toEqual([['open', 'Work/Shop.md']]);
+  });
+
+  it('one folder at a time, with the mouse or with the keyboard', async () => {
+    back.notes = { 'Work/Shop.md': 'x', 'Home/Bills.md': 'y' };
+    const notes = start();
+    await notes.find();
+    const q = $<HTMLInputElement>('.find input');
+    const press = (key: string) => q?.dispatchEvent(new KeyboardEvent('keydown', { key }));
+    const shown = () => [...document.querySelectorAll('.find b')].map((b) => b.textContent);
+    expect([$('#note header b')?.textContent, shown()]).toEqual(['Your notes', ['Home', 'Work']]);
+    expect($('.find [aria-selected="true"]')).toBeNull();
+    $('.find [data-dir="Work"]')?.click();
+    expect(shown()).toEqual(['Home', 'Work', 'Shop']);
+    press('ArrowLeft');
+    expect(shown()).toEqual(['Home', 'Work']);
+    press('ArrowUp');
+    press('Enter');
+    expect(shown()).toEqual(['Home', 'Bills', 'Work']);
+    $('.find [data-note]')?.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    expect([...document.querySelectorAll('.find [aria-selected="true"] b')].map((b) => b.textContent)).toEqual(['Bills']);
+    // It is as it was left, with the folder of the company the chat is about.
+    notes.back();
+    area = 'work';
+    await notes.find();
+    expect(shown()).toEqual(['Home', 'Bills', 'Work', 'Shop']);
   });
 });

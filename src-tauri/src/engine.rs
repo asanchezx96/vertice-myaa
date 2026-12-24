@@ -21,6 +21,7 @@ use crate::util::{log, now_ms, Result};
 
 pub const HOTKEY_LABEL: &str = "Control+Alt+U";
 pub const LAUNCHER_HOTKEY_LABEL: &str = "Control+Alt+P";
+pub const QUICK_HOTKEY_LABEL: &str = "Control+Alt+J";
 
 #[derive(Default)]
 pub struct UsageState {
@@ -84,10 +85,16 @@ pub struct AppState {
     pub start_menu: bool,
     pub hotkey: String,
     pub launcher_hotkey: String,
+    pub quick_hotkey: String,
     pub prices: PriceTable,
     pub widget: bool,
     pub notify: bool,
     pub weekly: bool,
+    /// What the watcher tells of the agents and of the projects.
+    pub notify_agents: bool,
+    pub notify_projects: bool,
+    /// Reminders that have rung and are still to be done.
+    pub due: u32,
     /// By "tool|account id".
     pub limit_stats: BTreeMap<String, LimitStat>,
     pub stale_days: i64,
@@ -244,6 +251,7 @@ impl Core {
             start_menu: lock(&self.folders).start_menu(),
             hotkey: HOTKEY_LABEL.into(),
             launcher_hotkey: LAUNCHER_HOTKEY_LABEL.into(),
+            quick_hotkey: QUICK_HOTKEY_LABEL.into(),
             prices: crate::pricing::table().clone(),
             stale_days: STALE_DAYS,
             ..AppState::default()
@@ -391,6 +399,9 @@ pub fn state_for(app: &AppHandle) -> AppState {
     s.widget = crate::ui::widget_visible(app);
     s.notify = notifier.as_ref().is_some_and(|n| n.enabled());
     s.weekly = notifier.as_ref().is_some_and(|n| n.weekly_enabled());
+    s.notify_agents = notifier.as_ref().is_some_and(|n| n.agents_enabled());
+    s.notify_projects = notifier.as_ref().is_some_and(|n| n.projects_enabled());
+    s.due = app.try_state::<crate::agenda::Agenda>().map_or(0, |a| a.due().len() as u32);
     s.limit_stats = app.try_state::<crate::limits::Limits>().map(|l| l.stats()).unwrap_or_default();
     s.recent = lock(&core.recent)
         .iter()

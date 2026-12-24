@@ -46,11 +46,12 @@ vertice-myaa/
 ├─ tsconfig.json           strict TypeScript for ui/src
 ├─ eslint.config.js        typed ESLint rules
 ├─ .github/workflows/      CI: pages and app checks
-├─ ui/                     the four windows
+├─ ui/                     the five windows
 │  ├─ index.html           panel        ┐ static texts are data-i18n keys
 │  ├─ widget.html          widget       │ filled from the catalogs
 │  ├─ launcher.html        launcher     │ (Ctrl+Alt+P)
-│  ├─ chat.html            chat         ┘ (the widget's 💬 button)
+│  ├─ chat.html            chat         │ (the widget's 💬 button)
+│  ├─ quick.html           quick note   ┘ (Ctrl+Alt+J)
 │  ├─ styles/, *.css       tokens, layout, components and views
 │  └─ src/
 │     ├─ bindings.ts       GENERATED: typed commands, events and types of the backend
@@ -74,7 +75,8 @@ vertice-myaa/
 │     │  └─ views/         summary, usage, agents, accounts, folders, alerts, settings, chat (Settings › Chat)
 │     ├─ widget/main.ts    floating widget
 │     ├─ launcher/main.ts  project launcher
-│     ├─ chat/             chat window (main.ts), its conversation (conversation.ts), pasted images (images.ts), the bar under the pinned answer (split.ts) and the notes in it (notes.ts)
+│     ├─ quick/main.ts     quick note: a line that is sent to the chat
+│     ├─ chat/             chat window (main.ts), its conversation (conversation.ts), pasted images (images.ts), the bar under the pinned answer (split.ts), the notes in it (notes.ts) and their list (noteList.ts), what is planned (agenda.ts) and dictation (voice.ts)
 │     └─ **/*.test.ts      Vitest tests
 ├─ src-tauri/
 │  ├─ open.ps1             opens VS Code with an account (embedded in the .exe)
@@ -95,20 +97,26 @@ vertice-myaa/
 │     ├─ permit.rs         what the agent may do (the modes), how what it asks for is shown and what it is told
 │     ├─ rpc.rs            the conversation with Codex (app-server) and Antigravity (acp) when they can act
 │     ├─ context.rs        what the chat tells the agent beforehand: map of the project you name and running agents
+│     ├─ agenda.rs         reminders and planned tasks: what the agent asks for, when each goes off and what is still to be done (agenda.json)
+│     ├─ activity.rs       what the user did between two days: commits, what they asked the agents for and estimated time
+│     ├─ repos.rs          changes not committed or not pushed, and GitHub checks of what was just pushed (gh)
+│     ├─ machine.rs        what the computer tells the chat: open ports and whose they are, Docker, and who has used a program
+│     ├─ turns.rs          when an agent ends or waits for the user, from the end of its histories
+│     ├─ watch.rs          the thread that looks at all that every 5 s and tells the user
 │     ├─ pinned.rs         the answer that stays pinned: its lines and what is said of each one
 │     ├─ filing.rs         making, recording and undoing the changes to the notes that the agent asks for
 │     ├─ notebook.rs       the folder of the notes: reading it, choosing what to send and changing a file
 │     ├─ speech.rs         recordings to text: what suits the computer, installing it and using it
 │     ├─ folders.rs        accounts, projects → account, git status
 │     ├─ shell.rs          Explorer menu and Start-menu shortcuts (--open)
-│     ├─ ui.rs, tray.rs    windows (panel, launcher and chat on demand, widget), tray and icon; the "goto" event
-│     ├─ notify.rs         limit alerts, "use it or lose it" and weekly summary
+│     ├─ ui.rs, tray.rs    windows (panel, launcher, chat and quick note on demand, widget), tray and icon; the "goto" event
+│     ├─ notify.rs         limit alerts, "use it or lose it", weekly summary and reminders with buttons
 │     ├─ pricing.rs        estimated cost (reads prices.json)
 │     ├─ backup.rs         settings backup to a cloud folder
 │     ├─ limits.rs         history of limit hits and weekly peaks
 │     ├─ diag.rs           system check in Settings
 │     ├─ setup.rs          the .exe installs itself (setup.ps1); state and install of the VS Code extension
-│     ├─ win.rs            the only unsafe code: processes and Windows registry
+│     ├─ win.rs            the only unsafe code: processes, open ports and Windows registry
 │     └─ autostart.rs, paths.rs, util.rs
 └─ vscode/                 VS Code extension (extension.js, package.nls*.json, install-extension.ps1)
 ```

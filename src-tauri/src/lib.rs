@@ -9,7 +9,11 @@
 //! So does `chat`: the conversation of the widget's chat window with the installed agents (`cli`),
 //! about the projects (`context`) and the user's notes: `notebook` is their folder, `filing` what
 //! is written there, `pinned` the answer kept in view and `speech` turns recordings into text.
+//! `watch` is what goes on by itself: `agenda` (reminders and planned tasks), `turns` (the agents
+//! that end or wait) and `repos` (what was left halfway); `activity` is what the user did.
 mod accounts;
+mod activity;
+mod agenda;
 mod agents;
 mod autostart;
 mod backup;
@@ -23,6 +27,7 @@ mod filing;
 mod folders;
 mod i18n;
 mod limits;
+mod machine;
 mod notebook;
 mod notify;
 mod paths;
@@ -30,14 +35,17 @@ mod permit;
 mod pinned;
 mod pricing;
 mod providers;
+mod repos;
 mod rpc;
 mod setup;
 mod shell;
 mod speech;
 mod tray;
+mod turns;
 mod ui;
 mod usage;
 mod util;
+mod watch;
 #[cfg(windows)]
 mod win;
 
@@ -92,10 +100,13 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             set_widget,
             set_notify,
             set_weekly,
+            set_notify_agents,
+            set_notify_projects,
             set_language,
             log_get,
             data_dir_open,
             launcher_close,
+            quick_close,
             backup_get,
             backup_set,
             backup_pick_dir,
@@ -150,6 +161,12 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             chat_permit,
             chat_undo,
             chat_clear,
+            chat_dictate,
+            chat_listen,
+            agenda_seen,
+            agenda_remove,
+            agenda_auto,
+            agenda_groups,
             link_open,
             notes_place,
             notes_pick_place,
@@ -208,6 +225,8 @@ pub fn run() {
                     if e.state() == ShortcutState::Pressed {
                         if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::KeyP) {
                             ui::toggle_launcher(app);
+                        } else if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::KeyJ) {
+                            ui::toggle_quick(app);
                         } else {
                             ui::toggle_panel(app);
                         }
@@ -243,6 +262,7 @@ pub fn run() {
             app.manage(limits::Limits::load(&data_dir));
             app.manage(agents::Agents::default());
             app.manage(chat::Chat::load(&data_dir));
+            app.manage(agenda::Agenda::load(&data_dir));
             app.manage(speech::Speech::new(&app.path().app_local_data_dir()?));
             notify::on_click(app.handle());
             util::log(format!("Vértice {} started", env!("CARGO_PKG_VERSION")));
@@ -252,7 +272,7 @@ pub fn run() {
             app.on_menu_event(move |_, e| tray::on_menu(&handle, e.id().as_ref()));
             tray::create(app.handle())?;
             // Another program may own the hotkey: the app still works from the tray.
-            for (code, label) in [(Code::KeyU, engine::HOTKEY_LABEL), (Code::KeyP, engine::LAUNCHER_HOTKEY_LABEL)] {
+            for (code, label) in [(Code::KeyU, engine::HOTKEY_LABEL), (Code::KeyP, engine::LAUNCHER_HOTKEY_LABEL), (Code::KeyJ, engine::QUICK_HOTKEY_LABEL)] {
                 if let Err(e) = app.global_shortcut().register(Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), code)) {
                     util::log(format!("Hotkey {label} not available (another program uses it): {e}"));
                     engine::lock(&diag::HOTKEY_ERRORS).push(label.to_string());
@@ -266,6 +286,8 @@ pub fn run() {
             }
             let handle = app.handle().clone();
             std::thread::Builder::new().name("poll".into()).spawn(move || poll(handle))?;
+            let handle = app.handle().clone();
+            std::thread::Builder::new().name("watch".into()).spawn(move || watch::run(handle))?;
             Ok(())
         })
         .build(tauri::generate_context!())

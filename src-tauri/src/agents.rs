@@ -51,7 +51,7 @@ impl AgentTool {
             AgentTool::Gemini => "gemini",
         }
     }
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             AgentTool::Claude => "Claude Code",
             AgentTool::Codex => "Codex",
@@ -171,7 +171,7 @@ fn cut(s: &str, max: usize) -> String {
     }
 }
 
-fn one_line(s: &str, max: usize) -> String {
+pub fn one_line(s: &str, max: usize) -> String {
     let t = s.split_whitespace().collect::<Vec<_>>().join(" ");
     match t.char_indices().nth(max) {
         None => t,
@@ -180,7 +180,7 @@ fn one_line(s: &str, max: usize) -> String {
 }
 
 /// The text between `a` and `b` (to the end if `b` is missing).
-fn between<'a>(s: &'a str, a: &str, b: &str) -> Option<&'a str> {
+pub fn between<'a>(s: &'a str, a: &str, b: &str) -> Option<&'a str> {
     let rest = &s[s.find(a)? + a.len()..];
     Some(rest.find(b).map_or(rest, |j| &rest[..j]).trim())
 }
@@ -209,7 +209,7 @@ fn compact_json(v: &Value, max: usize) -> String {
 }
 
 /// A value Antigravity wrote as a JSON string inside a string: `"\"C:\\x\""` → `C:\x`.
-fn unquote(v: &Value) -> String {
+pub fn unquote(v: &Value) -> String {
     let Some(s) = v.as_str() else { return v.to_string() };
     if s.starts_with(['"', '[', '{']) {
         match serde_json::from_str::<Value>(s) {
@@ -260,6 +260,23 @@ fn related(a: &str, b: &str) -> bool {
 fn is_abs_path(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
+}
+
+/// The command of a `CommandExecution` of Codex.
+pub fn codex_command(it: &Value) -> String {
+    let parsed: Vec<&str> = it["parsed_cmd"].as_array().map(|a| a.iter().filter_map(|c| c["cmd"].as_str()).collect()).unwrap_or_default();
+    if parsed.is_empty() {
+        it["command"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")).unwrap_or_default()
+    } else {
+        parsed.join("\n")
+    }
+}
+
+/// The folder of the first file, outside the user's own folder, among what Antigravity gives a tool.
+pub fn gemini_dir<'a>(mut args: impl Iterator<Item = &'a str>) -> Option<String> {
+    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    let found = args.find(|v| is_abs_path(v) && (home.is_empty() || !within(v, &home)))?;
+    Path::new(found).parent().map(|p| p.to_string_lossy().into_owned())
 }
 
 fn file_ms(t: std::io::Result<std::time::SystemTime>) -> Option<i64> {
@@ -802,12 +819,7 @@ impl Watcher {
                 self.emit(key, &id, ts, AgentKind::Say, draft(label, text_of(&it["content"])));
             }
             "CommandExecution" => {
-                let parsed: Vec<&str> = it["parsed_cmd"].as_array().map(|a| a.iter().filter_map(|c| c["cmd"].as_str()).collect()).unwrap_or_default();
-                let cmd = if parsed.is_empty() {
-                    it["command"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")).unwrap_or_default()
-                } else {
-                    parsed.join("\n")
-                };
+                let cmd = codex_command(it);
                 let code = it["exit_code"].as_i64();
                 let meta = code.map(|c| if es() { format!("salida {c}") } else { format!("exit {c}") }).unwrap_or_default();
                 let d = Draft { out: str_of(it, "aggregated_output").to_string(), err: code.is_some_and(|c| c != 0), meta, ..draft(tr("Command", "Comando"), cmd) };
@@ -872,9 +884,7 @@ impl Watcher {
                     let args: Vec<(String, String)> = call["args"].as_object().map(|a| a.iter().map(|(k, v)| (k.clone(), unquote(v))).collect()).unwrap_or_default();
                     // Antigravity does not write its working folder: the first project file it touches tells.
                     if self.sessions.get(key).is_some_and(|s| s.view.cwd.is_empty()) {
-                        let home = std::env::var("USERPROFILE").unwrap_or_default();
-                        let found = args.iter().map(|(_, v)| v.as_str()).find(|v| is_abs_path(v) && (home.is_empty() || !within(v, &home)));
-                        if let Some(dir) = found.and_then(|v| Path::new(v).parent()).map(|p| p.to_string_lossy().into_owned()) {
+                        if let Some(dir) = gemini_dir(args.iter().map(|(_, v)| v.as_str())) {
                             self.set_cwd(key, &dir);
                         }
                     }
@@ -1215,11 +1225,11 @@ fn subdirs(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Conversation id, its transcript and, for a sub-agent, its owner and its .meta.json.
-type ClaudeFile = (String, PathBuf, Option<(String, PathBuf)>);
+pub type ClaudeFile = (String, PathBuf, Option<(String, PathBuf)>);
 
 /// Claude Code: <projects>/<project>/<session>.jsonl, in the normal place and in every account,
 /// and its sub-agents in <session>/subagents/agent-<id>.jsonl (with the owner and the .meta.json).
-fn claude_files() -> Vec<ClaudeFile> {
+pub fn claude_files() -> Vec<ClaudeFile> {
     let stem = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let mut out = Vec::new();
     for root in std::iter::once(paths::get().claude_projects.clone()).chain(paths::in_profiles("claude/projects")) {
@@ -1268,7 +1278,7 @@ fn codex_files() -> Vec<(String, PathBuf)> {
 }
 
 /// Antigravity: brain/<conversation>/.system_generated/logs/transcript.jsonl, IDE and CLI.
-fn gemini_files() -> Vec<(String, PathBuf, bool)> {
+pub fn gemini_files() -> Vec<(String, PathBuf, bool)> {
     let mut out = Vec::new();
     for (i, conversations) in paths::get().gemini_conversations.iter().enumerate() {
         let Some(brain) = conversations.parent().map(|p| p.join("brain")) else { continue };

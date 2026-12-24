@@ -46,11 +46,12 @@ vertice-myaa/
 ├─ tsconfig.json           TypeScript estricto para ui/src
 ├─ eslint.config.js        reglas de ESLint con tipos
 ├─ .github/workflows/      CI: comprobaciones de páginas y app
-├─ ui/                     las cuatro ventanas
+├─ ui/                     las cinco ventanas
 │  ├─ index.html           panel        ┐ los textos fijos son claves data-i18n
 │  ├─ widget.html          widget       │ que se llenan desde los catálogos
 │  ├─ launcher.html        lanzador     │ (Ctrl+Alt+P)
-│  ├─ chat.html            chat         ┘ (botón 💬 del widget)
+│  ├─ chat.html            chat         │ (botón 💬 del widget)
+│  ├─ quick.html           nota rápida  ┘ (Ctrl+Alt+J)
 │  ├─ styles/, *.css       tokens, layout, componentes y vistas
 │  └─ src/
 │     ├─ bindings.ts       GENERADO: comandos, eventos y tipos del backend, con tipos
@@ -74,7 +75,8 @@ vertice-myaa/
 │     │  └─ views/         summary, usage, agents, accounts, folders, alerts, settings, chat (Ajustes › Chat)
 │     ├─ widget/main.ts    widget flotante
 │     ├─ launcher/main.ts  lanzador de proyectos
-│     ├─ chat/             ventana de chat (main.ts), su conversación (conversation.ts), las imágenes pegadas (images.ts), la barra bajo la respuesta fijada (split.ts) y las notas en ella (notes.ts)
+│     ├─ quick/main.ts     nota rápida: una línea que se envía al chat
+│     ├─ chat/             ventana de chat (main.ts), su conversación (conversation.ts), las imágenes pegadas (images.ts), la barra bajo la respuesta fijada (split.ts), las notas en ella (notes.ts) y su lista (noteList.ts), lo programado (agenda.ts) y el dictado (voice.ts)
 │     └─ **/*.test.ts      pruebas de Vitest
 ├─ src-tauri/
 │  ├─ open.ps1             abre VS Code con una cuenta (va dentro del .exe)
@@ -95,20 +97,26 @@ vertice-myaa/
 │     ├─ permit.rs         lo que el agente puede hacer (los modos), cómo se muestra lo que pide y qué se le dice
 │     ├─ rpc.rs            la conversación con Codex (app-server) y Antigravity (acp) cuando pueden actuar
 │     ├─ context.rs        lo que el chat le adelanta al agente: mapa del proyecto que nombras y agentes en marcha
+│     ├─ agenda.rs         recordatorios y tareas programadas: lo que pide el agente, cuándo toca y lo pendiente (agenda.json)
+│     ├─ activity.rs       qué hizo el usuario entre dos días: commits, lo que pidió a los agentes y tiempo estimado
+│     ├─ repos.rs          cambios sin confirmar o sin subir, y revisiones de GitHub de lo que se acaba de subir (gh)
+│     ├─ machine.rs        lo que el equipo le cuenta al chat: puertos abiertos y de quién son, Docker y quién ha usado un programa
+│     ├─ turns.rs          cuándo un agente termina o espera al usuario, por el final de sus historiales
+│     ├─ watch.rs          el hilo que mira todo eso cada 5 s y avisa
 │     ├─ pinned.rs         la respuesta fijada: sus líneas y lo que se dice de cada una
 │     ├─ filing.rs         hacer, anotar y deshacer los cambios en las notas que pide el agente
 │     ├─ notebook.rs       la carpeta de las notas: leerla, elegir qué enviar y cambiar un archivo
 │     ├─ speech.rs         grabaciones a texto: qué le conviene al equipo, instalarlo y usarlo
 │     ├─ folders.rs        cuentas, proyectos → cuenta, estado de git
 │     ├─ shell.rs          menú del Explorador y accesos del menú Inicio (--open)
-│     ├─ ui.rs, tray.rs    ventanas (panel, lanzador y chat bajo demanda, widget), bandeja e icono; el evento "goto"
-│     ├─ notify.rs         avisos de límite, «úsalo o piérdelo» y resumen semanal
+│     ├─ ui.rs, tray.rs    ventanas (panel, lanzador, chat y nota rápida bajo demanda, widget), bandeja e icono; el evento "goto"
+│     ├─ notify.rs         avisos de límite, «úsalo o piérdelo», resumen semanal y recordatorios con botones
 │     ├─ pricing.rs        costo estimado (lee prices.json)
 │     ├─ backup.rs         copia de la configuración a una carpeta en la nube
 │     ├─ limits.rs         historial de topes y picos semanales
 │     ├─ diag.rs           comprobación del sistema en Ajustes
 │     ├─ setup.rs          el .exe se instala solo (setup.ps1); estado e instalación de la extensión de VS Code
-│     ├─ win.rs            el único código unsafe: procesos y registro de Windows
+│     ├─ win.rs            el único código unsafe: procesos, puertos abiertos y registro de Windows
 │     └─ autostart.rs, paths.rs, util.rs
 └─ vscode/                 extensión de VS Code (extension.js, package.nls*.json, install-extension.ps1)
 ```

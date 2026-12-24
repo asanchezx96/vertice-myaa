@@ -18,6 +18,7 @@ pub const WIDGET: &str = "widget";
 pub const WIDGET_SETTINGS: &str = "settings|settings:general";
 pub const LAUNCHER: &str = "launcher";
 pub const CHAT: &str = "chat";
+pub const QUICK: &str = "quick";
 const WIDGET_W: f64 = 540.0;
 /// Transparent margin of the widget window around its card (`#w` in widget.css).
 const WIDGET_EDGE: f64 = 6.0;
@@ -149,6 +150,47 @@ pub fn toggle_launcher(app: &AppHandle) {
 
 pub fn close_launcher(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(LAUNCHER) {
+        let _ = w.close();
+    }
+}
+
+// ---------------- quick note (Ctrl+Alt+J) ----------------
+
+/// One line to write down whatever comes up without leaving what the user is doing: it goes to
+/// the chat, and what became of it is told with a notice. It does not close by itself with
+/// something written.
+pub fn toggle_quick(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(QUICK) {
+        if w.is_focused().unwrap_or(false) {
+            close_quick(app);
+        } else {
+            let _ = w.set_focus();
+        }
+        return;
+    }
+    let built = WebviewWindowBuilder::new(app, QUICK, WebviewUrl::App("quick.html".into()))
+        .title(tr("Vértice — quick note", "Vértice — nota rápida"))
+        .additional_browser_args(BROWSER_ARGS)
+        .inner_size(620.0, 170.0)
+        .center()
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .focused(true)
+        .build();
+    match built {
+        Ok(w) => {
+            let _ = w.set_focus();
+        }
+        Err(e) => crate::util::log(format!("Could not open the quick note: {e}")),
+    }
+}
+
+pub fn close_quick(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(QUICK) {
         let _ = w.close();
     }
 }
@@ -300,6 +342,9 @@ pub fn open_chat(app: &AppHandle, toggle: bool) {
             w.on_window_event(move |e| {
                 if let WindowEvent::CloseRequested { .. } = e {
                     remember_chat_size(&app2);
+                    // Closed while the user was dictating.
+                    let app3 = app2.clone();
+                    std::thread::spawn(move || app3.state::<crate::speech::Speech>().forget());
                 }
             });
             let _ = w.set_focus();

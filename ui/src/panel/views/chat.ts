@@ -4,6 +4,7 @@ import {
   commands,
   errorText,
   events,
+  type AgendaKind,
   type ChatAgent,
   type ChatAgentInfo,
   type ChatModel,
@@ -11,7 +12,8 @@ import {
   type SpeechOption,
   type SpeechView,
 } from '../../lib/api';
-import { AGENT_NAMES, AGENTS, CHAT_PREFS_KEY, loadChatPrefs, saveChatPrefs, type ChatPrefs } from '../../lib/chatPrefs';
+import { loadCats, loadProjCats } from '../../lib/categories';
+import { AGENT_NAMES, AGENTS, CHAT_PREFS_KEY, chatBy, groupsOf, loadChatPrefs, saveChatPrefs, type ChatPrefs } from '../../lib/chatPrefs';
 import { esc } from '../../lib/format';
 import { locale, t } from '../../lib/i18n';
 import { pickerHtml, type PickEvent } from '../../lib/picker';
@@ -64,6 +66,42 @@ function whoHtml(P: ChatPrefs): string {
     ${row(s.agent, '', agent)}${row(s.model, '', model)}${row(s.account, s.accountText, account)}</div>`;
 }
 
+/** The two summaries that come by themselves: when each one does if the user has not said. */
+const AUTO = {
+  morning: { time: '08:30', days: '1,2,3,4,5' },
+  report: { time: '17:00', days: '5' },
+} as const satisfies Partial<Record<AgendaKind, { time: string; days: string }>>;
+type Auto = keyof typeof AUTO;
+
+/** How one of them is set. */
+export function autoOf(v: Pick<ChatView, 'agenda'>, kind: Auto): { on: boolean; time: string; days: string } {
+  const i = v.agenda.find((x) => x.kind === kind);
+  if (!i) return { on: false, ...AUTO[kind] };
+  return { on: true, time: i.at.slice(11, 16), days: (i.every === 'week' ? i.days : [1, 2, 3, 4, 5, 6, 7]).join() };
+}
+
+export function autoHtml(v: Pick<ChatView, 'agenda'>): string {
+  const s = t.chatSettings.auto;
+  const day = (n: number) => new Date(2024, 0, n).toLocaleDateString(locale(), { weekday: 'long' }); // 1: a Monday
+  const row = (kind: Auto) => {
+    const a = autoOf(v, kind);
+    const options =
+      kind === 'morning'
+        ? [
+            { v: '1,2,3,4,5', label: t.agenda.workdays },
+            { v: '1,2,3,4,5,6,7', label: t.agenda.everyDay },
+          ]
+        : [1, 2, 3, 4, 5, 6, 7].map((n) => ({ v: String(n), label: day(n) }));
+    // Said in the chat, it may be of other days.
+    if (!options.some((o) => o.v === a.days)) options.unshift({ v: a.days, label: a.days.split(',').map(Number).map(day).join(', ') });
+    const when = a.on
+      ? `<div class="cs-when">${pickerHtml({ value: a.days, attrs: `data-ca-days="${kind}"`, options })}<input type="time" data-ca-time="${kind}" value="${esc(a.time)}" aria-label="${esc(s.time)}" required /></div>`
+      : '';
+    return `<div class="row"><span><b>${esc(t.agenda.kinds[kind])}</b><span class="muted">${esc(s.text[kind])}</span>${when}</span><input type="checkbox" class="sw" data-ca-on="${kind}" aria-label="${esc(t.agenda.kinds[kind])}"${a.on ? ' checked' : ''} /></div>`;
+  };
+  return `<div class="panel settings"><h2 class="sh">${esc(s.title)}</h2><p class="note">${esc(s.intro)}</p>${row('morning')}${row('report')}</div>`;
+}
+
 export function placesHtml(v: ChatView): string {
   const s = t.chatSettings;
   const cur = v.place;
@@ -107,7 +145,7 @@ export function speechHtml(v: SpeechView, waiting: number): string {
 export function render(): void {
   const root = document.querySelector('#chatSettings');
   if (!root || !shown()) return;
-  const html = whoHtml(loadChatPrefs()) + (N ? placesHtml(N) + speechHtml(N.speech, N.waiting) : '');
+  const html = whoHtml(loadChatPrefs()) + (N ? autoHtml(N) + placesHtml(N) + speechHtml(N.speech, N.waiting) : '');
   if (html === painted) return;
   painted = html;
   root.innerHTML = html;
@@ -125,6 +163,18 @@ async function run(call: Promise<ChatView>): Promise<void> {
   } catch (e) {
     toast(t.common.error(errorText(e)));
   }
+}
+
+/** Turns one of the summaries on or off, or changes when it comes. */
+function setAuto(kind: Auto, change: Partial<ReturnType<typeof autoOf>>): void {
+  if (!N) return;
+  const { on, time, days } = { ...autoOf(N, kind), ...change };
+  painted = ''; // what was changed by hand is painted again, also if it could not be done
+  // By company or group: it comes with no page open to ask it.
+  void commands.agendaGroups(groupsOf(loadCats(), loadProjCats(), data.F?.entries ?? [])).catch(() => undefined);
+  void run(commands.agendaAuto(chatBy(loadChatPrefs(), data.F, null), { kind, on, time, days: days.split(',').map(Number) })).finally(
+    render,
+  );
 }
 
 async function loadModels(agent: ChatAgent): Promise<void> {
@@ -156,6 +206,8 @@ root?.addEventListener('pick', (e) => {
   e.stopPropagation();
   const what = (e.target as HTMLElement).dataset.cs;
   const v = (e as PickEvent).detail.value;
+  const days = (e.target as HTMLElement).dataset.caDays;
+  if (days) return setAuto(days as Auto, { days: v });
   const P = loadChatPrefs();
   // An open chat follows: it hears the change of localStorage.
   if (what === 'agent') saveChatPrefs({ ...P, agent: AGENTS.find((a) => a === v) ?? P.agent });
@@ -164,6 +216,13 @@ root?.addEventListener('pick', (e) => {
   painted = ''; // the picker changed by hand
   render();
   void loadModels(loadChatPrefs().agent);
+});
+root?.addEventListener('change', (e) => {
+  e.stopPropagation();
+  const box = e.target as HTMLInputElement;
+  const { caOn, caTime } = box.dataset;
+  if (caOn) setAuto(caOn as Auto, { on: box.checked });
+  else if (caTime && box.value) setAuto(caTime as Auto, { time: box.value });
 });
 root?.addEventListener('click', (e) => {
   const b = (e.target as Element).closest('button');

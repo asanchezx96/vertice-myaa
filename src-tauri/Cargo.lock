@@ -4214,6 +4214,7 @@ dependencies = [
  "tauri-plugin-notification",
  "tauri-plugin-single-instance",
  "tauri-specta",
+ "tauri-winrt-notification",
  "ureq",
  "windows-sys 0.59.0",
 ]

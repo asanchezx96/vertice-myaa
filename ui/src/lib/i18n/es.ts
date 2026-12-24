@@ -446,6 +446,7 @@ export const es: Messages = {
 
   widget: {
     chat: 'Chatear con un agente',
+    chatDue: (n: number) => (n === 1 ? 'Abrir el chat: hay 1 recordatorio pendiente' : `Abrir el chat: hay ${n} recordatorios pendientes`),
     chatProject: 'Preguntar sobre este proyecto',
     quota: 'Cuota',
     week: 'Sem.',
@@ -590,6 +591,14 @@ export const es: Messages = {
     notes: 'Buscar y abrir una nota',
     findNote: 'Buscar una nota…',
     noNotes: 'Ninguna nota se llama así.',
+    noteList: {
+      title: 'Tus notas',
+      recent: 'Recientes',
+      folders: 'Carpetas',
+      empty: 'Todavía no hay notas.',
+      yesterday: 'ayer',
+      found: (n: number) => (n === 1 ? '1 nota' : `${n} notas`),
+    },
     back: 'Volver (Esc)',
     edit: 'Editar',
     discard: 'Descartar',
@@ -613,8 +622,45 @@ export const es: Messages = {
     save: 'Guardar y terminar',
     leave: 'Dejar para después',
     record: 'Acomodar una grabación',
+    voice: {
+      start: 'Dictar: di el mensaje y se escribe aquí',
+      stop: 'Terminar y escribir lo que dije (Esc: descartar)',
+      writing: 'Escribiendo lo que dijiste…',
+      denied: 'No hay permiso para usar el micrófono: actívalo en Configuración de Windows › Privacidad › Micrófono.',
+      none: 'No se encontró ningún micrófono.',
+    },
     needSpeech: 'Para pasar grabaciones a texto, antes hay que instalar con qué hacerlo.',
     suits: (option: string, cost: string) => `Lo que más le conviene a esta computadora: ${option} (${cost}).`,
+  },
+  // What is planned (chat/agenda.ts).
+  agenda: {
+    title: 'En la agenda',
+    show: 'Recordatorios y tareas programadas',
+    reminder: 'Recordatorio',
+    came: '⏰ Programado',
+    byItself: 'Lo hace el agente',
+    kinds: { morning: 'Resumen de la mañana', report: 'Qué hice esta semana' },
+    added: { remind: 'Te lo recordaré:', do: 'Lo haré y te aviso:', morning: 'Te lo daré:', report: 'Te lo daré:' },
+    changed: 'Ahora será:',
+    removed: 'Quitado de la agenda',
+    remove: 'Quitar de la agenda',
+    done: 'Hecho',
+    snooze: { 10: 'En 10 min', 60: 'En 1 hora', 0: 'Mañana' },
+    today: (hour: string) => `hoy a las ${hour}`,
+    tomorrow: (day: string, hour: string) => `mañana, ${day}, a las ${hour}`,
+    yesterday: (hour: string) => `ayer a las ${hour}`,
+    on: (day: string, hour: string) => `${day} a las ${hour}`,
+    everyDay: 'cada día',
+    workdays: 'de lunes a viernes',
+    everyWeek: (days: string) => `cada ${days}`,
+    everyMonth: (day: number) => `cada mes, el día ${day}`,
+  },
+  quick: {
+    title: 'Vértice — nota rápida',
+    ask: 'Anota algo, pide un recordatorio o pregunta…',
+    send: '<kbd>Enter</kbd> enviar al chat',
+    line: '<kbd>Mayús</kbd>+<kbd>Enter</kbd> otra línea',
+    close: '<kbd>Esc</kbd> cerrar',
   },
   // Settings › Chat (panel/views/chat.ts).
   chatSettings: {
@@ -625,6 +671,16 @@ export const es: Messages = {
     account: 'Cuenta',
     accountText: 'Puede ser cualquiera: con ella se responde sobre todos los proyectos.',
     oneAccount: 'Antigravity tiene una cuenta por usuario de Windows',
+    auto: {
+      title: 'Por su cuenta',
+      intro:
+        'Llegan al chat, con un aviso, a la hora que elijas. Cada uno gasta de los límites de la cuenta, como un mensaje. Los recordatorios y otras tareas se piden en el chat: «recuérdame mañana a las 15:00…», «cada viernes a las 17:00 dime…».',
+      time: 'Hora',
+      text: {
+        morning: 'Lo que hay para hoy en tus notas, lo atrasado, tus recordatorios y los proyectos que quedaron a medias.',
+        report: 'Por empresa y proyecto, con tus commits, lo que pediste a los agentes y el tiempo estimado.',
+      },
+    },
     notes: 'Notas',
     whereText:
       'Puede ser una bóveda de Obsidian o cualquier carpeta con archivos de texto. Todo se queda ahí, en archivos tuyos. Empieza con una nota, «Reglas de mis notas», que el chat sigue y tú puedes cambiar.',
@@ -758,6 +814,10 @@ export const es: Messages = {
       '<b>Alertas de límite de uso</b><span class="muted">Recibe una notificación al alcanzar el 80 % y el 95 % de tu cuota, y al renovarse.</span>',
     weekly:
       '<b>Resumen semanal</b><span class="muted">Cada lunes por la mañana recibirás un resumen de tu actividad y proyecto principal.</span>',
+    notifyAgents:
+      '<b>Agentes que terminan o te esperan</b><span class="muted">Cuando Claude Code o Codex acaban un trabajo de más de un minuto, te preguntan algo o esperan tu permiso, si no los tienes delante.</span>',
+    notifyProjects:
+      '<b>Proyectos a medias</b><span class="muted">Cambios sin confirmar o sin subir desde hace días (una vez por semana cada uno) y revisiones de GitHub que fallan en lo que acabas de subir, si tienes <code>gh</code>.</span>',
     windows: 'Integración con Windows',
     explorer:
       '<b>Menú contextual en carpetas</b><span class="muted">Añade la opción «Abrir en VS Code con su cuenta» al hacer clic derecho en una carpeta.</span>',
@@ -767,6 +827,8 @@ export const es: Messages = {
     hotkey: '<b>Abrir u ocultar Vértice</b><span class="muted">Funciona desde cualquier aplicación.</span>',
     launcherHotkey:
       '<b>Buscador rápido de proyectos</b><span class="muted">Escribe parte del nombre y pulsa Enter para abrirlo con su cuenta.</span>',
+    quickHotkey:
+      '<b>Nota rápida</b><span class="muted">Anota, pide un recordatorio o pregunta sin salir de lo que haces. El resultado llega con un aviso.</span>',
     advanced: 'Diagnóstico y opciones avanzadas',
     check:
       '<b>Comprobación del sistema</b><span class="muted">Verifica que VS Code, tus cuentas y el historial estén configurados correctamente.</span>',

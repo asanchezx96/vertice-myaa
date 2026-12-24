@@ -11,6 +11,20 @@
       <div id="area"></div>
       <span class="grow"></span>
       <button type="button" class="btn small" id="end" data-i18n-title="chat.finishHelp" hidden></button>
+      <button
+        type="button"
+        class="ib"
+        id="plan"
+        data-i18n-title="agenda.show"
+        data-i18n-aria-label="agenda.show"
+        aria-expanded="false"
+        hidden
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M12 7.5V12l3 2" />
+        </svg>
+      </button>
       <button type="button" class="ib" id="notes" data-i18n-title="chat.notes" data-i18n-aria-label="chat.notes">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7" /></svg>
       </button>
@@ -24,6 +38,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
       </button>
     </header>
+    <section id="agenda" hidden></section>
     <section id="pin" data-i18n-aria-label="chat.pinned" hidden></section>
     <div
       id="split"
@@ -56,10 +71,14 @@
         <div id="mode"></div>
         <span class="grow"></span>
         <button type="button" class="ib" id="rec" data-i18n-title="chat.record" data-i18n-aria-label="chat.record">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" /></svg>
+        </button>
+        <button type="button" class="ib" id="mic">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <rect x="9" y="3" width="6" height="11" rx="3" />
             <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
           </svg>
+          <span></span>
         </button>
         <button type="submit" id="send"></button>
       </div>
@@ -82,7 +101,7 @@
       <textarea spellcheck="false" data-i18n-aria-label="chat.edit"></textarea>
       <div class="find">
         <input type="search" spellcheck="false" data-i18n-placeholder="chat.findNote" data-i18n-aria-label="chat.findNote" />
-        <ul role="listbox"></ul>
+        <ul role="tree" data-i18n-aria-label="chat.noteList.title"></ul>
       </div>
     </section>
     <script type="module" src="/src/chat/main.ts"></script>

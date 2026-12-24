@@ -1,0 +1,69 @@
+/* ==========================================================================
+   Vértice — Quick note: one box over whatever the user is doing. Colours: styles/tokens.css
+   ========================================================================== */
+@import './styles/tokens.css';
+
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+body {
+  padding: 10px;
+  color: var(--ink);
+  font: 13px/1.5 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+/* As tall as what is written: the rest of the window is not seen. */
+.box {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--bg-page);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+#q {
+  min-height: 52px;
+  padding: 14px 16px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  overflow-y: auto;
+  background: none;
+  color: inherit;
+  font: 15px/1.5 var(--font-sans);
+}
+#q::placeholder {
+  color: var(--ink-3);
+}
+#warn {
+  flex: none;
+  padding: 0 16px 10px;
+  color: var(--critical);
+}
+.foot {
+  flex: none;
+  display: flex;
+  gap: 16px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+.foot kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  font: inherit;
+}

@@ -22,8 +22,10 @@ import {
   AGENTS,
   areaNamed,
   areasOf,
+  chatBy,
   CHAT_ABOUT_KEY,
   CHAT_PREFS_KEY,
+  groupsOf,
   inProject,
   loadChatPrefs,
   mentionOf,
@@ -39,6 +41,7 @@ import { initPickers, pickerHtml, type PickEvent, type PickOption } from '../lib
 import { initConversation } from './conversation';
 import { initShots, pastedImages } from './images';
 import { initNotes } from './notes';
+import { initVoice } from './voice';
 
 // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the caller names the element type
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
@@ -54,22 +57,13 @@ const models: Partial<Record<ChatAgent, ChatModel[]>> = {};
 
 const q = $<HTMLTextAreaElement>('#q');
 
-/** The account chosen in Settings, or the normal one if `agent` is not used with it. */
-const accountId = (): string => (P.agent !== 'gemini' && F.profiles.find((p) => p.id === P.account)?.[P.agent] ? P.account : '');
-
 /** The main folders of the notes. */
 let folders: string[] = [];
 const areas = () => areasOf(loadCats(), folders);
 
-const notes = initNotes({ notice, closed: () => q.focus() });
+const notes = initNotes({ notice, area: () => P.area, closed: () => q.focus() });
 const chat = initConversation({
-  by: () => ({
-    agent: P.agent,
-    account: accountId(),
-    model: P.models[P.agent],
-    area: areaNamed(P.area, areas(), loadProjCats(), F.entries),
-    mode: P.mode,
-  }),
+  by: () => chatBy(P, F, areaNamed(P.area, areas(), loadProjCats(), F.entries)),
   note: (name) => void notes.open(name),
   areas: (list) => {
     folders = list;
@@ -85,6 +79,18 @@ const chat = initConversation({
     renderSend();
     void notes.refresh();
   },
+});
+
+const voice = initVoice($<HTMLButtonElement>('#mic'), {
+  ready: () => chat.hears(),
+  // Where the user was writing, for them to look it over before sending it.
+  text: (said) => {
+    const [before, after] = [q.value.slice(0, q.selectionStart), q.value.slice(q.selectionEnd)];
+    const from = before && !/\s$/.test(before) ? `${before} ` : before;
+    write(from + said + (after && !/^\s/.test(after) ? ` ${after}` : after), (from + said).length);
+    q.focus();
+  },
+  notice,
 });
 
 const shots = initShots($('#shots'), { changed: () => renderSend(), notice });
@@ -358,7 +364,7 @@ document.addEventListener('auxclick', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.defaultPrevented) return;
-  if (notes.back()) return;
+  if (notes.back() || voice.cancel() || chat.closeAgenda()) return;
   if (found.length) closeMention();
   else if (!chat.dropReply()) minimize();
 });
@@ -380,10 +386,21 @@ window.addEventListener('storage', (e) => {
     renderWho();
     renderMode();
     renderArea();
-  } else if (e.key === CATS_KEY || e.key === PROJ_CATS_KEY) renderArea();
+  } else if (e.key === CATS_KEY || e.key === PROJ_CATS_KEY) {
+    renderArea();
+    tellGroups();
+  }
 });
 
-const loadFolders = async (): Promise<void> => void (F = await commands.foldersGet().catch(() => F));
+/** What is planned runs without any page open: the backend has to know the groups. */
+const tellGroups = () => void commands.agendaGroups(groupsOf(loadCats(), loadProjCats(), F.entries)).catch(() => undefined);
+
+async function loadFolders(): Promise<void> {
+  const v = await commands.foldersGet().catch(() => null);
+  if (!v) return;
+  F = v;
+  tellGroups();
+}
 
 initPickers();
 applyTheme();
@@ -406,6 +423,7 @@ void commands
     renderMode();
     renderArea();
     renderSend();
+    voice.render();
     chat.render();
   })
   .catch(() => undefined);

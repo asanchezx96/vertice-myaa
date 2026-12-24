@@ -35,14 +35,23 @@ specta-typescript = "=0.0.16"
 specta = { version = "=2.0.0-rc.29", features = ["derive", "serde_json1"] }
 
 [target.'cfg(windows)'.dependencies]
+# The one the notification plugin uses; directly, for the reminders: they stay on the screen and
+# have buttons.
+tauri-winrt-notification = "0.8"
 windows-sys = { version = "0.59", features = [
+  "Wdk_System_Threading",
   "Win32_Foundation",
   "Win32_Globalization",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_Networking_WinSock",
   "Win32_Security",
   "Win32_Storage_FileSystem",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Registry",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
+  "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",
 ] }
 

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title data-i18n="quick.title">Vértice</title>
+    <link rel="icon" type="image/png" href="vertice-logo-color.png" />
+  </head>
+  <body>
+    <div class="box">
+      <textarea
+        id="q"
+        rows="1"
+        maxlength="30000"
+        spellcheck="false"
+        data-i18n-placeholder="quick.ask"
+        data-i18n-aria-label="quick.ask"
+      ></textarea>
+      <div id="warn" role="alert" hidden></div>
+      <div class="foot">
+        <span data-i18n="quick.send"></span>
+        <span data-i18n="quick.line"></span>
+        <span data-i18n="quick.close"></span>
+      </div>
+    </div>
+    <script type="module" src="/src/quick/main.ts"></script>
+  </body>
+</html>

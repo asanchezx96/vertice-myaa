@@ -1,7 +1,8 @@
 //! Windows notifications:
 //!  - a 5 h or weekly limit gets close (80 % and 95 %), and a limit that got close has reset;
 //!  - "use it or lose it": a weekly limit resets within a few hours with plenty left;
-//!  - the weekly summary (tokens and estimated cost of last week), once a week.
+//!  - the weekly summary (tokens and estimated cost of last week), once a week;
+//!  - what the chat and the watcher (watch.rs) have to say, and the reminders (`remind`).
 //!
 //! Each one is told once (per account and reset time, or per week), also across restarts:
 //! what was already told is kept in alerts.json.
@@ -13,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
+use crate::agenda::{self, Agenda, AgendaDue};
 use crate::engine::lock;
 use crate::i18n::{es, tr};
 use crate::util::{now_ms, write_atomic};
@@ -35,6 +37,9 @@ pub struct NotifyState {
     sent: BTreeMap<String, u8>,
     /// Weekly summary turned off in Settings.
     pub weekly_off: bool,
+    /// What the watcher tells of the agents and of the projects, turned off in Settings.
+    pub agents_off: bool,
+    pub projects_off: bool,
     /// ISO week ("2026-W51") whose Monday summary was already handled.
     week_told: String,
 }
@@ -253,6 +258,26 @@ impl Notifier {
         st.weekly_off = !on;
         self.save(&st);
     }
+
+    pub fn agents_enabled(&self) -> bool {
+        !lock(&self.st).agents_off
+    }
+
+    pub fn set_agents(&self, on: bool) {
+        let mut st = lock(&self.st);
+        st.agents_off = !on;
+        self.save(&st);
+    }
+
+    pub fn projects_enabled(&self) -> bool {
+        !lock(&self.st).projects_off
+    }
+
+    pub fn set_projects(&self, on: bool) {
+        let mut st = lock(&self.st);
+        st.projects_off = !on;
+        self.save(&st);
+    }
 }
 
 /// Called with every state the app sends out: shows what is new.
@@ -277,8 +302,75 @@ pub fn check(app: &AppHandle, s: &Value) {
     }
 }
 
-/// A Windows notification; clicking it (while it is on screen) opens the panel on `view`, or the
-/// chat.
+/// Rings a reminder: its notice stays on the screen until the user sees to it, and what they do
+/// there is done in the agenda.
+pub fn remind(app: &AppHandle, due: &AgendaDue) {
+    let now = agenda::now();
+    let at = agenda::parse_at(&due.at).unwrap_or(now);
+    // Late: the computer was off or asleep.
+    let late = now - at > chrono::Duration::minutes(5);
+    let was = agenda::when(at, now);
+    let when = if late {
+        if es() {
+            format!("Era para {was}")
+        } else {
+            format!("It was for {was}")
+        }
+    } else {
+        tr("Reminder", "Recordatorio").to_string()
+    };
+    crate::util::log(format!("Reminder of {}", due.at));
+    #[cfg(windows)]
+    {
+        use tauri_winrt_notification::{Scenario, Sound, Toast};
+        let (h, id) = (app.clone(), due.id);
+        let toast = Toast::new(&app_id(app))
+            .title(&due.text)
+            .text1(&when)
+            .scenario(Scenario::Reminder)
+            .sound(Some(Sound::Reminder))
+            .add_button(tr("Done", "Hecho"), "done")
+            .add_button(tr("In 10 min", "En 10 min"), "10")
+            .add_button(tr("In 1 hour", "En 1 hora"), "60")
+            .on_activated(move |action| {
+                let h2 = h.clone();
+                let _ = h.run_on_main_thread(move || match action.as_deref() {
+                    Some("done") => seen(&h2, id, None),
+                    Some(m) if m.parse::<u32>().is_ok() => seen(&h2, id, m.parse().ok()),
+                    _ => crate::ui::open_chat(&h2, false),
+                });
+                Ok(())
+            });
+        match toast.show() {
+            Ok(()) => return,
+            Err(e) => crate::util::log(format!("The reminder could not be shown as such: {e}")),
+        }
+    }
+    show(app, &due.text, &when, crate::ui::CHAT);
+}
+
+/// A reminder is done, or rings again in `minutes` (0: tomorrow).
+pub fn seen(app: &AppHandle, id: i64, minutes: Option<u32>) {
+    if app.state::<Agenda>().seen(id, minutes) {
+        app.state::<crate::chat::Chat>().push(app);
+        crate::engine::push_state(app);
+    }
+}
+
+/// Who Windows takes the notices as coming from, the same as the plugin does: a copy run from
+/// where it is built is not installed, and goes as PowerShell's.
+#[cfg(windows)]
+fn app_id(app: &AppHandle) -> String {
+    let built = std::env::current_exe().ok().is_some_and(|e| ["target\\debug", "target\\release"].iter().any(|t| e.parent().is_some_and(|d| d.ends_with(t))));
+    if built {
+        tauri_winrt_notification::Toast::POWERSHELL_APP_ID.into()
+    } else {
+        app.config().identifier.clone()
+    }
+}
+
+/// A Windows notification; clicking it (while it is on screen) opens the panel on `view`, the
+/// chat, or a page of the web in the browser.
 pub fn show(app: &AppHandle, title: &str, body: &str, view: &str) {
     use tauri_plugin_notification::NotificationExt;
     let _ = app.notification().builder().title(title).body(body).extra("view", view).show();
@@ -296,6 +388,9 @@ pub fn on_click(app: &AppHandle) {
         let h2 = h.clone();
         let _ = h.run_on_main_thread(move || match view.as_deref() {
             Some(crate::ui::CHAT) => crate::ui::open_chat(&h2, false),
+            Some(url) if url.starts_with("https://") => {
+                let _ = crate::chat::open_link(url);
+            }
             view => crate::ui::open_panel_at(&h2, view),
         });
     });

@@ -6,15 +6,31 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::agents::{AgentKind, AgentSession, Watcher};
+use crate::chat::ChatArea;
 use crate::folders::{folder_name, within, Project};
 use crate::notebook::fold;
 use crate::util::now_ms;
 
-fn git(dir: &Path, args: &[&str]) -> Option<String> {
+pub fn git(dir: &Path, args: &[&str]) -> Option<String> {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(dir).args(["-c", "core.quotepath=off"]).args(args).stdin(Stdio::null());
+    // Looking at a repository must not get in the way of who is working in it.
+    cmd.env("GIT_OPTIONAL_LOCKS", "0");
     let out = crate::cli::hidden(&mut cmd).output().ok().filter(|o| o.status.success())?;
     Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The company or group a project is in, by its folders; "" if in none.
+pub fn group_of<'a>(dirs: &[PathBuf], groups: &'a [ChatArea]) -> &'a str {
+    // Of a workspace what is kept is its file, which is in its folder.
+    let is = |entry: &Path| dirs.iter().any(|d| d == entry || (entry.parent() == Some(d.as_path()) && entry.extension().is_some_and(|x| x == "code-workspace")));
+    groups.iter().find(|g| g.projects.iter().any(|p| is(Path::new(p)))).map_or("", |g| g.name.as_str())
+}
+
+/// The project a folder is in: with one inside another, the inner one.
+pub fn project_of<'a>(projects: &'a [Project], dir: &Path) -> Option<&'a Project> {
+    let deepest = |p: &&Project| p.dirs.iter().filter(|d| within(dir, d)).map(|d| d.as_os_str().len()).max();
+    projects.iter().filter(|p| deepest(p).is_some()).max_by_key(deepest)
 }
 
 /// Words that many projects have in their name: they do not tell one from another.
@@ -171,6 +187,13 @@ mod tests {
         assert_eq!(named("roses: the list does not load"), ["roses-app"]);
         assert_eq!(named("the roses of the garden café"), ["Garden Café"]);
         assert!(named("buy milk").is_empty());
+    }
+
+    #[test]
+    fn the_group_of_a_project() {
+        let groups = [ChatArea { name: "Garden".into(), projects: vec![r"C:\p\roses\roses.code-workspace".into(), r"C:\p\web".into()] }];
+        let of = |d: &str| group_of(&[PathBuf::from(d)], &groups);
+        assert_eq!((of(r"C:\p\roses"), of(r"C:\p\web"), of(r"C:\p"), of(r"C:\p\till")), ("Garden", "Garden", "", ""));
     }
 
     #[test]

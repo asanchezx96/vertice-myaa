@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Panel, widget, launcher and chat: state events and dragging the widget. The app's own commands are in lib.rs.",
-  "windows": ["main", "widget", "launcher", "chat"],
+  "description": "Panel, widget, launcher, chat and quick note: state events and dragging the widget. The app's own commands are in lib.rs.",
+  "windows": ["main", "widget", "launcher", "chat", "quick"],
   "permissions": [
     "core:event:default",
     "core:window:allow-start-dragging",

@@ -12,7 +12,7 @@
 | Limits do not change | They are the last ones the tool left: they update when you use it with that account. Check "read … ago". |
 | Gemini has no limits | Open Antigravity: its limits are only read while it is open. |
 | A card says "unrecognized format" | The tool changed its format; the reader in `usage.rs` / `accounts.rs` needs an update. |
-| Ctrl+Alt+U or Ctrl+Alt+P do nothing | Another program owns that shortcut. The app still works from the tray. |
+| Ctrl+Alt+U, Ctrl+Alt+P or Ctrl+Alt+J do nothing | Another program owns that shortcut. The app still works from the tray. |
 | An account asks to sign in again | **Connect ↗** in Accounts. |
 | Totals look wrong | Delete `usage-cache.json` in the data folder; it is rebuilt. |
 | The interface is in the wrong language | Settings › General and alerts › Language. |

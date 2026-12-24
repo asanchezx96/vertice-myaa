@@ -141,21 +141,36 @@ fn is_guide(n: &Note) -> bool {
         .any(|k| name.split(|c: char| !(c.is_alphanumeric() || c == '-')).any(|w| w.starts_with(k)))
 }
 
-fn clip(s: &str, max: usize) -> &str {
+pub fn clip(s: &str, max: usize) -> &str {
     match s.char_indices().map(|(i, _)| i).take_while(|&i| i <= max).last() {
         Some(i) if s.len() > max => &s[..i],
         _ => s,
     }
 }
 
-/// Values of passwords and keys: they are not needed to file a note.
+/// Leaves out the values of passwords and keys: the agent does not need them. They are told by
+/// their name (`DB_PASSWORD=…`), by how a command takes them (`mysql -p…`, `ssh://ana:…@host`) or
+/// by how they begin (`ghp_…`).
 pub fn hide_secrets(s: &str) -> String {
-    static RE: OnceLock<regex_lite::Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| {
-        regex_lite::Regex::new(r"(?i)\b((?:password|passwd|pwd|contrase(?:ñ|n)a|clave|secret|token|api[ _-]?key|access[ _-]?key)[^\s:=]{0,20}[ \t]*[:=][ \t]*)[^\s,;]{4,}")
-            .expect("valid regex")
+    static RE: OnceLock<Vec<(regex_lite::Regex, &str)>> = OnceLock::new();
+    let all = RE.get_or_init(|| {
+        let value = r#"(?:"[^"\n]{4,}"|'[^'\n]{4,}'|[^\s,;]{4,})"#;
+        let name = r"(?:\w*(?:password|passwd|pwd|secret)|(?:\w*[_-])?(?:contrase(?:ñ|n)a|clave|token|api[ _-]?key|access[ _-]?key))[^\s:=]{0,20}|\w*pw|(?:\w*[_-])?pass";
+        [
+            (format!(r"(?i)\b((?:{name})[ \t]*[:=][ \t]*){value}"), "${1}[…]"),
+            (format!(r"(?i)(\s--?(?:password|passwd|pass|token|secret|api-?key)[ \t]+){value}"), "${1}[…]"),
+            (format!(r"\b((?:mysql|mariadb)\w*(?:\.exe)?\s(?:[^\n;|&]*?\s)?-p){value}"), "${1}[…]"),
+            (format!(r"\b(sshpass\s+-p[ \t]*){value}"), "${1}[…]"),
+            (r#"(\s(?:-u|--user)[ \t]*["']?[^\s:"']+:)[^\s"']{4,}"#.into(), "${1}[…]"),
+            (r#"(://[^\s/:@"']*:)[^\s/@"']+@"#.into(), "${1}[…]@"),
+            (r"(?i)\b((?:bearer|authorization[ \t]*:[ \t]*basic)[ \t]+)[\w.~+/=-]{16,}".into(), "${1}[…]"),
+            (r"\b(sk-|gh[opsu]_|github_pat_|glpat-|xox[abp]-|AKIA|AIza)[\w-]{12,}".into(), "${1}[…]"),
+        ]
+        .into_iter()
+        .map(|(re, to)| (regex_lite::Regex::new(&re).expect("valid regex"), to))
+        .collect()
     });
-    re.replace_all(s, "${1}[…]").into_owned()
+    all.iter().fold(s.to_string(), |s, (re, to)| re.replace_all(&s, *to).into_owned())
 }
 
 /// What an agent needs of the notes to file `about`: where everything is, and the text of the
@@ -631,6 +646,33 @@ mod tests {
         for (s, hidden) in [("API_KEY=abc12345", "abc12345"), ("contraseña: Perro123", "Perro123"), ("Access-key = AKIA99", "AKIA99")] {
             assert!(!hide_secrets(s).contains(hidden), "{s}");
         }
-        assert_eq!(hide_secrets("the token expires: check it"), "the token expires: check it");
+        // As they are written in commands.
+        for s in [
+            "docker exec -e MYSQL_PWD=example1 db mysql -uroot",
+            "docker run -e POSTGRES_PASSWORD=example1 postgres",
+            "PGPASSWORD='example1 example1' psql -U ana",
+            "$env:SSHPW='example1'; python run.py",
+            r#"SSH_PW="example1" ./up.sh"#,
+            "DB_PASS=example1 npm start",
+            "mysql -uroot -pexample1 shop",
+            "mysqldump --password example1 shop",
+            "sshpass -p example1 ssh ana@host",
+            "psql postgres://ana:example1@localhost/shop",
+            "redis-cli -u redis://:example1@localhost",
+            "curl -u ana:example1 http://localhost",
+            "curl -H 'Authorization: Bearer example1example1example1'",
+            "gh auth login ghp_example1example1example1",
+        ] {
+            assert!(!hide_secrets(s).contains("example1"), "{}", hide_secrets(s));
+        }
+        for s in [
+            "the token expires: check it",
+            "docker run -p 3307:3306 --name mysql-local mysql:8.0",
+            "docker compose -p shop up -d",
+            "mkdir -p build && curl http://localhost:3000/a",
+            "the basic plan has a pass for the day",
+        ] {
+            assert_eq!(hide_secrets(s), s);
+        }
     }
 }

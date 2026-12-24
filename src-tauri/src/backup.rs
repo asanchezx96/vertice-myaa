@@ -124,7 +124,7 @@ impl Backup {
             "created": now_ms(),
             "machine": machine(),
             "folders": read_json(&self.data_dir.join("folders.json")).unwrap_or(Value::Null),
-            "alerts": { "off": alerts["off"], "weekly_off": alerts["weekly_off"] },
+            "alerts": { "off": alerts["off"], "weekly_off": alerts["weekly_off"], "agents_off": alerts["agents_off"], "projects_off": alerts["projects_off"] },
         })
     }
 

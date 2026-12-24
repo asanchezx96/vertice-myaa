@@ -9,9 +9,10 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
+use crate::agenda::{Agenda, AgendaAuto};
 use crate::agents::AgentsDelta;
 use crate::backup::BackupView;
-use crate::chat::{Chat, ChatAnswer, ChatBy, ChatView, NoteText};
+use crate::chat::{Chat, ChatAnswer, ChatArea, ChatBy, ChatView, NoteItem, NoteText};
 use crate::cli::{ChatAgent, ChatAgentInfo, ChatModel};
 use crate::diag::DiagItem;
 use crate::engine::{lock, push_state, refresh_all, AppState, Core};
@@ -76,6 +77,24 @@ pub async fn set_weekly(app: AppHandle, on: bool) -> Result<AppState> {
     Ok(push_state(&app))
 }
 
+/// The notices of the agents that end or wait for the user.
+#[tauri::command]
+pub async fn set_notify_agents(app: AppHandle, on: bool) -> Result<AppState> {
+    if let Some(n) = app.try_state::<crate::notify::Notifier>() {
+        n.set_agents(on);
+    }
+    Ok(push_state(&app))
+}
+
+/// The notices of the projects left halfway or whose checks fail.
+#[tauri::command]
+pub async fn set_notify_projects(app: AppHandle, on: bool) -> Result<AppState> {
+    if let Some(n) = app.try_state::<crate::notify::Notifier>() {
+        n.set_projects(on);
+    }
+    Ok(push_state(&app))
+}
+
 // ---------------- log ----------------
 
 #[tauri::command]
@@ -96,6 +115,13 @@ pub async fn data_dir_open(app: AppHandle) -> Result<()> {
 #[tauri::command]
 pub async fn launcher_close(app: AppHandle) -> Result<()> {
     crate::ui::close_launcher(&app);
+    Ok(())
+}
+
+/// Closes the box to write something down quickly.
+#[tauri::command]
+pub async fn quick_close(app: AppHandle) -> Result<()> {
+    crate::ui::close_quick(&app);
     Ok(())
 }
 
@@ -167,6 +193,8 @@ pub async fn backup_restore(app: AppHandle, file: Option<String>) -> Result<bool
         if let Some(n) = app.try_state::<crate::notify::Notifier>() {
             n.set_enabled(alerts["off"] != true);
             n.set_weekly(alerts["weekly_off"] != true);
+            n.set_agents(alerts["agents_off"] != true);
+            n.set_projects(alerts["projects_off"] != true);
         }
         app.state::<Arc<Core>>().reload_folders();
         push_state(&app);
@@ -580,7 +608,7 @@ pub async fn chat_permit(app: AppHandle, id: i64, answer: PermitAnswer) -> Resul
 /// Leaves the notes as they were before the changes of a message.
 #[tauri::command]
 pub async fn chat_undo(app: AppHandle, id: i64) -> Result<ChatView> {
-    with_chat(app, move |_, c| c.undo(id)).await
+    with_chat(app, move |app, c| c.undo(&app.state::<Agenda>(), id)).await
 }
 
 /// Empties the conversation; the notes stay.
@@ -593,6 +621,60 @@ pub async fn chat_clear(app: AppHandle) -> Result<ChatView> {
 #[tauri::command]
 pub async fn link_open(url: String) -> Result<()> {
     crate::chat::open_link(&url)
+}
+
+/// Turns into text what the user has just said to the microphone, for the box. `audio`: a
+/// recording in base64.
+#[tauri::command]
+pub async fn chat_dictate(app: AppHandle, audio: String) -> Result<String> {
+    blocking(move || app.state::<Chat>().dictate(&app, &audio)).await
+}
+
+/// The user begins to dictate (`on`), so what listens gets ready, or drops it.
+#[tauri::command]
+pub async fn chat_listen(app: AppHandle, on: bool) -> Result<()> {
+    blocking(move || app.state::<Chat>().dictating(&app, on)).await
+}
+
+// ---------------- the agenda (agenda.rs) ----------------
+
+/// A reminder that has rung is done or, with `minutes`, rings again later (0: tomorrow).
+#[tauri::command]
+pub async fn agenda_seen(app: AppHandle, id: i64, minutes: Option<u32>) -> Result<ChatView> {
+    with_chat(app, move |app, _| {
+        app.state::<Agenda>().seen(id, minutes);
+        push_state(app);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn agenda_remove(app: AppHandle, id: i64) -> Result<ChatView> {
+    with_chat(app, move |app, _| {
+        app.state::<Agenda>().remove(id);
+        Ok(())
+    })
+    .await
+}
+
+/// Turns the summary of the morning or of the week on or off. `by`: who answers it.
+#[tauri::command]
+pub async fn agenda_auto(app: AppHandle, by: ChatBy, auto: AgendaAuto) -> Result<ChatView> {
+    with_chat(app, move |app, _| {
+        let agenda = app.state::<Agenda>();
+        agenda.set_auto(&auto)?;
+        agenda.set_by(&by);
+        Ok(())
+    })
+    .await
+}
+
+/// How the user groups their projects, which only the pages know.
+#[tauri::command]
+pub async fn agenda_groups(app: AppHandle, groups: Vec<ChatArea>) -> Result<()> {
+    app.state::<Agenda>().set_groups(groups);
+    Ok(())
 }
 
 // ---------------- what the chat is set up with ----------------
@@ -628,9 +710,9 @@ pub async fn notes_new_place(app: AppHandle) -> Result<ChatView> {
     with_chat(app, |app, c| c.new_place(&app.path().document_dir().map_err(|e| e.to_string())?)).await
 }
 
-/// The path of every note, the latest changed first.
+/// Every note, the latest changed first.
 #[tauri::command]
-pub async fn note_list(app: AppHandle) -> Result<Vec<String>> {
+pub async fn note_list(app: AppHandle) -> Result<Vec<NoteItem>> {
     blocking(move || app.state::<Chat>().note_list()).await
 }
 
