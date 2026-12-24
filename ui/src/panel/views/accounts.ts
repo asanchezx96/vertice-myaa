@@ -79,14 +79,15 @@ export function perUse(acc: Account, tool: SignInTool): string {
   const cost = usdHtml(costs.get(`${acc.id}|${tool}`) ?? { usd: 0, unpriced: 0 });
   const note = info.signIn === 'key' ? a.keyNote : info.signIn === 'cloud' ? a.cloudNote : a.otherNote;
   const cloud = info.signIn === 'cloud';
-  const key = cloud ? null : data.S?.windowsKey;
+  const key = tool === 'claude' && info.signIn === 'key' ? data.S?.windowsKey : null;
   const file = tool === 'claude' && info.signIn === 'key' && !key;
-  const howTo = cloud ? '' : key ? a.keyInWindows(esc(key)) : a.keyInFile;
+  const inWindows = key ? a.keyInWindows(esc(key)) : '';
+  const howTo = cloud ? '' : inWindows || a.keyInFile;
   const unused = info.planUnused
     ? `<div class="callout warn-box compact-callout"><span>⚠</span><span>${esc(a.planUnused(info.plan, cloud))} ${howTo}</span></div>`
     : '';
-  return `${unused}<div class="tb-limits"><span class="subtle">${note}</span></div>
-      <div class="pline"><span>${cost} ${a.last30}</span>${info.planUnused && key ? `<span><button class="linkbtn" data-fix="windows-vars">${a.openVars}</button></span>` : ''}${
+  return `${unused}<div class="tb-limits"><span class="subtle">${note}${info.planUnused || !inWindows ? '' : ` ${inWindows}`}</span></div>
+      <div class="pline"><span>${cost} ${a.last30}</span>${key ? `<span><button class="linkbtn" data-fix="windows-vars">${a.openVars}</button></span>` : ''}${
         file ? `<span><button class="linkbtn" data-a-key-file="${esc(acc.id)}">${a.openKeyFile}</button></span>` : ''
       }</div>`;
 }
@@ -111,7 +112,8 @@ function toolAccountCard(acc: Account, tool: SignInTool, normalName: string): st
       : `<span class="pill bad">${t.common.notConnected}</span>`;
 
   const loginBtn =
-    info.own && !paysPerUse(info)
+    // A key of Claude Code is changed in its file or in Windows; the one of Codex, in its panel.
+    info.own && (tool === 'codex' || !paysPerUse(info))
       ? needs
         ? `<button class="btn small primary" data-a-login="${id}" title="${esc(a.loginTitle)}">${a.connect}</button>`
         : `<button class="btn small" data-a-login="${id}" title="${esc(a.renewTitle)}">${a.renew}</button>`

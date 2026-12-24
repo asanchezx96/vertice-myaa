@@ -415,6 +415,8 @@ export type AppState = {
 	version: string,
 	updates: boolean,
 	update?: Update | null,
+	/**  The last look for a new version went well: without it, that there is none is not known. */
+	updateChecked: boolean,
 	/**  The Windows variable with a key that Claude Code uses in every account, if there is one. */
 	windowsKey?: string | null,
 };

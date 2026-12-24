@@ -101,6 +101,11 @@ impl Updates {
         lock(&self.seen).latest.clone().filter(newer)
     }
 
+    pub fn checked(&self) -> bool {
+        let s = lock(&self.seen);
+        s.asked > 0 && !s.failed
+    }
+
     /// Asks GitHub now.
     pub fn look(&self) -> Result<()> {
         // GitHub refuses requests that do not say what program makes them.
@@ -138,9 +143,10 @@ impl Updates {
     }
 }
 
-/// What the state tells of this: whether it looks for new versions, and the one it found.
-pub fn state(app: &AppHandle) -> (bool, Option<Update>) {
-    app.try_state::<Updates>().map_or((false, None), |u| (u.enabled(), u.found()))
+/// What the state tells of this: whether it looks for new versions, the one it found and whether
+/// the last look went well.
+pub fn state(app: &AppHandle) -> (bool, Option<Update>, bool) {
+    app.try_state::<Updates>().map_or((false, None, false), |u| (u.enabled(), u.found(), u.checked()))
 }
 
 #[cfg(test)]

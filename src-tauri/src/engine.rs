@@ -106,6 +106,8 @@ pub struct AppState {
     pub version: String,
     pub updates: bool,
     pub update: Option<Update>,
+    /// The last look for a new version went well: without it, that there is none is not known.
+    pub update_checked: bool,
     /// The Windows variable with a key that Claude Code uses in every account, if there is one.
     pub windows_key: Option<String>,
 }
@@ -412,7 +414,7 @@ pub fn state_for(app: &AppHandle) -> AppState {
     let mut s = core.state();
     let notifier = app.try_state::<crate::notify::Notifier>();
     s.widget = crate::ui::widget_visible(app);
-    (s.updates, s.update) = crate::update::state(app);
+    (s.updates, s.update, s.update_checked) = crate::update::state(app);
     s.notify = notifier.as_ref().is_some_and(|n| n.enabled());
     s.weekly = notifier.as_ref().is_some_and(|n| n.weekly_enabled());
     s.notify_agents = notifier.as_ref().is_some_and(|n| n.agents_enabled());

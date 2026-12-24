@@ -36,6 +36,14 @@ it('warns when a Windows key is charged instead of the plan', () => {
   expect(document.querySelector('[data-a-key-file]')).toBeNull();
 });
 
+it('says where the key is when it comes from Windows, without a warning if there is no plan', () => {
+  windowsKey('ANTHROPIC_AUTH_TOKEN');
+  show(claude('key'));
+  expect(document.querySelector('.warn-box')).toBeNull();
+  expect(document.querySelector('.tb-limits code')?.textContent).toBe('ANTHROPIC_AUTH_TOKEN');
+  expect(document.querySelector('[data-fix="windows-vars"]')).not.toBeNull();
+});
+
 it('does not speak of a key when it is a cloud provider that is used', () => {
   windowsKey('ANTHROPIC_API_KEY');
   show(claude('cloud', true));
